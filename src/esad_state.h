@@ -10,6 +10,12 @@
 #define ESAD_SIM_SST_MS        30000
 #define ESAD_SIM_ARM_WINDOW_MS (ESAD_SIM_PIN_PULL_MS + ESAD_SIM_SST_MS)
 
+/* Local extension: not part of the upstream MAVLINK_M_ESAD_ARMING_REQUEST
+ * enum (which only defines DISARM=0, ARM=1). See design doc addendum
+ * "Local extension: EXECUTE" in
+ * docs/superpowers/specs/2026-07-27-esad-mavlink-military-design.md. */
+#define ESAD_LOCAL_REQUEST_EXECUTE 2
+
 /* Fixed instance addressing for this bench harness (single simulated ESAD). */
 #define ESAD_SIM_ESAD_ID  1
 #define ESAD_SIM_STORE_ID 1
@@ -30,3 +36,9 @@ void esad_sim_init(struct esad_sim_state *s);
  * the same or an increasing value. Returns true if this call changed
  * pin_state or arm_delay_remaining_s. */
 bool esad_sim_tick(struct esad_sim_state *s, int64_t uptime_ms);
+
+/* Applies one ESAD_ARMING.arming_request value
+ * (MAVLINK_M_ESAD_REQUEST_DISARM, MAVLINK_M_ESAD_REQUEST_ARM, or
+ * ESAD_LOCAL_REQUEST_EXECUTE) to the state. Returns true if this call
+ * changed any field. */
+bool esad_sim_handle_arming_request(struct esad_sim_state *s, uint8_t arming_request);
