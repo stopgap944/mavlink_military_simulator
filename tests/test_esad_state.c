@@ -84,6 +84,17 @@ static void test_tick_stays_at_zero_after_window(void)
     CHECK(s.arm_delay_remaining_s == 0);
 }
 
+static void test_tick_window_not_yet_open_at_39999ms(void)
+{
+    struct esad_sim_state s;
+    esad_sim_init(&s);
+
+    esad_sim_tick(&s, 39999);
+
+    CHECK(s.arm_delay_remaining_s == 1);
+    CHECK(s.pin_state == MAVLINK_M_ESAD_PIN_REMOVED);
+}
+
 static void test_disarm_when_already_disarmed_is_noop(void)
 {
     struct esad_sim_state s;
@@ -250,6 +261,7 @@ int main(void)
     test_tick_mid_countdown();
     test_tick_window_opens_at_40s();
     test_tick_stays_at_zero_after_window();
+    test_tick_window_not_yet_open_at_39999ms();
     test_disarm_when_already_disarmed_is_noop();
     test_disarm_from_armed_reopens_ignition();
     test_arm_before_window_faults();
