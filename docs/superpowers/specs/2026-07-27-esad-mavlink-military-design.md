@@ -126,6 +126,24 @@ attempt," so `fault_flags` is **not** set to any of them for this
 condition — it stays `0`. The fault is fully represented by
 `arming_status = FAULT`.
 
+### Addendum: full `ignition_status` transitions
+
+The original design left `ignition_status`'s path to `CLOSED` (a
+prerequisite for the `CLOSED → FIRED` transition on EXECUTE) unstated.
+Resolved during implementation planning, since it's a real behavior
+decision:
+
+- Starts at `OPEN` (device boot).
+- A successful `ARM` (window open, not faulted) transitions
+  `OPEN → CLOSED`.
+- A `DISARM` while `ignition_status == CLOSED` reopens it,
+  `CLOSED → OPEN`. `FIRED` is terminal — `DISARM` does not change it once
+  fired.
+- The fault latch (premature ARM/EXECUTE) does not change
+  `ignition_status` — the fault occurs before any legitimate ARM ever
+  closed the circuit, so it's left wherever it was (`OPEN`, in every
+  reachable case, since faulting requires the window to not yet be open).
+
 ### Fields held constant (no dynamic behavior)
 
 | Field | Value |
@@ -138,6 +156,9 @@ condition — it stays `0`. The fault is fully represented by
 | `arming_challenge_hash` | `0` (fixed; unvalidated on input) |
 | `esad_id` | `1` |
 | `store_id` | `1` |
+| `arm_delay_setting` | `30S` (matches the simulated 30-second SST countdown) |
+| `input_1` / `input_2` | `0.0` (implementation-defined, unused) |
+| `sw_version_hash` | all-zero (unused) |
 
 ## Architecture
 
