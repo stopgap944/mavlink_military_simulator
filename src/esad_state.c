@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "esad_state.h"
 
 void esad_sim_init(struct esad_sim_state *s)
@@ -89,4 +91,27 @@ bool esad_sim_handle_arming_request(struct esad_sim_state *s, uint8_t arming_req
     }
 
     return false; /* unrecognized request value: no-op */
+}
+
+void esad_sim_fill_esad_state(const struct esad_sim_state *s,
+                               uint64_t time_usec,
+                               mavlink_esad_state_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->time_usec = time_usec;
+    out->esad_id = ESAD_SIM_ESAD_ID;
+    out->store_id = ESAD_SIM_STORE_ID;
+    out->arming_challenge_hash = 0;
+    out->fault_flags = 0;
+    out->input_1 = 0.0f;
+    out->input_2 = 0.0f;
+    out->arming_status = s->arming_status;
+    out->munition_status = MAVLINK_M_ESAD_MUNITION_READY;
+    out->ignition_status = s->ignition_status;
+    out->munition_type = 0;
+    out->pin_state = s->pin_state;
+    out->arm_delay_setting = MAVLINK_M_ESAD_ARM_DELAY_30S;
+    out->arm_delay_remaining_s = s->arm_delay_remaining_s;
+    out->trigger_distance_mode = MAVLINK_M_ESAD_TRIG_DIST_MANUAL;
+    /* sw_version_hash and track_uid already zeroed by memset above. */
 }

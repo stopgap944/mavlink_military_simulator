@@ -199,6 +199,49 @@ static void test_fire_is_terminal_disarm_does_not_reopen(void)
     CHECK(s.ignition_status == MAVLINK_M_ESAD_IGNITION_FIRED);
 }
 
+static void test_fill_esad_state_maps_fields(void)
+{
+    struct esad_sim_state s;
+    esad_sim_init(&s);
+    esad_sim_tick(&s, ESAD_SIM_ARM_WINDOW_MS);
+    esad_sim_handle_arming_request(&s, MAVLINK_M_ESAD_REQUEST_ARM);
+
+    mavlink_esad_state_t out;
+    esad_sim_fill_esad_state(&s, 123456789ULL, &out);
+
+    CHECK(out.time_usec == 123456789ULL);
+    CHECK(out.esad_id == ESAD_SIM_ESAD_ID);
+    CHECK(out.store_id == ESAD_SIM_STORE_ID);
+    CHECK(out.arming_status == MAVLINK_M_ESAD_ARMING_ARMED);
+    CHECK(out.ignition_status == MAVLINK_M_ESAD_IGNITION_CLOSED);
+    CHECK(out.munition_status == MAVLINK_M_ESAD_MUNITION_READY);
+    CHECK(out.pin_state == MAVLINK_M_ESAD_PIN_REMOVED);
+    CHECK(out.arm_delay_setting == MAVLINK_M_ESAD_ARM_DELAY_30S);
+    CHECK(out.arm_delay_remaining_s == 0);
+    CHECK(out.trigger_distance_mode == MAVLINK_M_ESAD_TRIG_DIST_MANUAL);
+    CHECK(out.arming_challenge_hash == 0);
+    CHECK(out.fault_flags == 0);
+    CHECK(out.munition_type == 0);
+    CHECK(out.input_1 == 0.0f);
+    CHECK(out.input_2 == 0.0f);
+
+    bool all_zero_sw = true;
+    for (int i = 0; i < 8; i++) {
+        if (out.sw_version_hash[i] != 0) {
+            all_zero_sw = false;
+        }
+    }
+    CHECK(all_zero_sw);
+
+    bool all_zero_track = true;
+    for (int i = 0; i < 16; i++) {
+        if (out.track_uid[i] != 0) {
+            all_zero_track = false;
+        }
+    }
+    CHECK(all_zero_track);
+}
+
 int main(void)
 {
     test_init_sets_boot_state();
@@ -216,6 +259,7 @@ int main(void)
     test_execute_while_armed_fires();
     test_fault_latches_and_ignores_further_requests();
     test_fire_is_terminal_disarm_does_not_reopen();
+    test_fill_esad_state_maps_fields();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

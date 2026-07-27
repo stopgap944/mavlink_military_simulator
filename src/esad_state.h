@@ -42,3 +42,9 @@ bool esad_sim_tick(struct esad_sim_state *s, int64_t uptime_ms);
  * ESAD_LOCAL_REQUEST_EXECUTE) to the state. Returns true if this call
  * changed any field. */
 bool esad_sim_handle_arming_request(struct esad_sim_state *s, uint8_t arming_request);
+
+/* Fills a mavlink_esad_state_t ready to pack/send, from the current
+ * simulated state plus a caller-supplied wall-clock timestamp. */
+void esad_sim_fill_esad_state(const struct esad_sim_state *s,
+                               uint64_t time_usec,
+                               mavlink_esad_state_t *out);
