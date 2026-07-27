@@ -3,9 +3,17 @@
 #include <stdio.h>
 #include <mavlink/v2.0/military/mavlink.h>
 
+#include "esad_state.h"
+
 #define CHUNK 64
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
+
+#define ESAD_MAV_SYSTEM_ID    1
+#define ESAD_MAV_COMPONENT_ID 1
+
+#define ESAD_HEARTBEAT_INTERVAL_MS 1000
+#define ESAD_TICK_TIMEOUT_MS       100
 
 struct rx_block {
     void *fifo_reserved;
@@ -39,45 +47,67 @@ void uart_cb(const struct device *dev, void *user_data) {
     }
 }
 
+static void send_esad_state(const struct esad_sim_state *sim)
+{
+    mavlink_esad_state_t wire_state;
+    esad_sim_fill_esad_state(sim, (uint64_t)k_uptime_get() * 1000ULL, &wire_state);
+
+    mavlink_message_t msg;
+    mavlink_msg_esad_state_pack(ESAD_MAV_SYSTEM_ID, ESAD_MAV_COMPONENT_ID, &msg,
+                                wire_state.time_usec, wire_state.esad_id,
+                                wire_state.arming_challenge_hash, wire_state.fault_flags,
+                                wire_state.input_1, wire_state.input_2,
+                                wire_state.sw_version_hash, wire_state.arming_status,
+                                wire_state.munition_status, wire_state.ignition_status,
+                                wire_state.munition_type, wire_state.store_id,
+                                wire_state.pin_state, wire_state.arm_delay_setting,
+                                wire_state.arm_delay_remaining_s, wire_state.trigger_distance_mode,
+                                wire_state.track_uid);
+
+    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
+    for (uint16_t i = 0; i < len; i++) {
+        uart_poll_out(mav_uart, buf[i]);
+    }
+}
+
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
+    struct esad_sim_state sim;
+    esad_sim_init(&sim);
+
+    int64_t last_heartbeat_ms = 0;
 
     while (1) {
-        struct rx_block *blk = k_fifo_get(&rx_fifo, K_FOREVER);
+        struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(ESAD_TICK_TIMEOUT_MS));
+        bool state_changed = false;
 
-        for (size_t i = 0; i < blk->len; i++) {
-            if (mavlink_parse_char(MAVLINK_COMM_0, blk->data[i], &msg, &status)) {
-                if (msg.msgid == MAVLINK_MSG_ID_RC_CHANNELS) {
-                    mavlink_rc_channels_t rc;
-                    mavlink_msg_rc_channels_decode(&msg, &rc);
-
-                    bool ch8_low  = rc.chan8_raw < 1100;
-                    bool ch8_high = rc.chan8_raw > 1900;
-                    bool ch9_low  = rc.chan9_raw < 1100;
-                    bool ch9_high = rc.chan9_raw > 1900;
-
-                    const char *state;
-                    if (!ch8_low && !ch8_high) {
-                        state = "PLD: ERROR\r";
-                    } else if (!ch9_low && !ch9_high) {
-                        state = "PLD: ERROR\r";
-                    } else if (ch8_low  && ch9_low)  {
-                        state = "PLD: READY\r";
-                    } else if (ch8_high && ch9_low)  {
-                        state = "PLD: ARMED\r";
-                    } else if (ch8_high && ch9_high) {
-                        state = "PLD: EXECUTE\r";
-                    } else {
-                        state = "PLD: ERROR\r";
+        if (blk != NULL) {
+            for (size_t i = 0; i < blk->len; i++) {
+                if (mavlink_parse_char(MAVLINK_COMM_0, blk->data[i], &msg, &status)) {
+                    if (msg.msgid == MAVLINK_MSG_ID_ESAD_ARMING) {
+                        mavlink_esad_arming_t arming;
+                        mavlink_msg_esad_arming_decode(&msg, &arming);
+                        if (esad_sim_handle_arming_request(&sim, arming.arming_request)) {
+                            state_changed = true;
+                        }
                     }
-
-                    for (const char *p = state; *p; p++) uart_poll_out(mav_uart, *p);
                 }
             }
+            k_mem_slab_free(&rx_slab, blk);
         }
 
-        k_mem_slab_free(&rx_slab, blk);
+        int64_t now_ms = k_uptime_get();
+        if (esad_sim_tick(&sim, now_ms)) {
+            state_changed = true;
+        }
+
+        bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
+        if (heartbeat_due || state_changed) {
+            send_esad_state(&sim);
+            last_heartbeat_ms = now_ms;
+        }
     }
 }
 
