@@ -1,7 +1,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/uart.h>
 #include <stdio.h>
-#include <lib/generated/include/mavlink/v2.0/military/mavlink.h>
+#include <mavlink/v2.0/military/mavlink.h>
 
 #define CHUNK 64
 #define MAV_STACK_SIZE 2048
