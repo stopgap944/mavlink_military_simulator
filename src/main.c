@@ -9,8 +9,8 @@
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
 
-#define ESAD_MAV_SYSTEM_ID    1
-#define ESAD_MAV_COMPONENT_ID 1
+#define ESAD_MAV_SYSTEM_ID    2
+#define ESAD_MAV_COMPONENT_ID 190
 
 #define ESAD_HEARTBEAT_INTERVAL_MS 1000
 #define ESAD_TICK_TIMEOUT_MS       100
@@ -71,6 +71,20 @@ static void send_esad_state(const struct esad_sim_state *sim)
     }
 }
 
+static void send_heartbeat(void)
+{
+    mavlink_message_t msg;
+    mavlink_msg_heartbeat_pack(ESAD_MAV_SYSTEM_ID, ESAD_MAV_COMPONENT_ID, &msg,
+                                MAV_TYPE_GENERIC, MAV_AUTOPILOT_INVALID,
+                                0, 0, MAV_STATE_ACTIVE);
+
+    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
+    for (uint16_t i = 0; i < len; i++) {
+        uart_poll_out(mav_uart, buf[i]);
+    }
+}
+
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
@@ -104,6 +118,9 @@ void mav_thread(void *p1, void *p2, void *p3) {
         }
 
         bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
+        if (heartbeat_due) {
+            send_heartbeat();
+        }
         if (heartbeat_due || state_changed) {
             send_esad_state(&sim);
             last_heartbeat_ms = now_ms;
