@@ -137,12 +137,12 @@ K_THREAD_DEFINE(mav_thread_id, MAV_STACK_SIZE, mav_thread,
                 MAV_PRIORITY, 0, 0);
 
 int main(void) {
+    gpio_pin_configure_dt(&arm_led, GPIO_OUTPUT_INACTIVE);
+
     while (!device_is_ready(mav_uart)) {
         k_sleep(K_MSEC(100));
     }
     uart_irq_callback_set(mav_uart, uart_cb);
     uart_irq_rx_enable(mav_uart);
-
-    gpio_pin_configure_dt(&arm_led, GPIO_OUTPUT_INACTIVE);
     return 0;
 }
