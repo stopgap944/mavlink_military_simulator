@@ -1,5 +1,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/uart.h>
+#include <zephyr/drivers/gpio.h>
 #include <stdio.h>
 #include <mavlink/v2.0/military/mavlink.h>
 
@@ -25,6 +26,7 @@ K_MEM_SLAB_DEFINE(rx_slab, sizeof(struct rx_block), 32, 4);
 K_FIFO_DEFINE(rx_fifo);
 
 static const struct device *const mav_uart = DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
+static const struct gpio_dt_spec arm_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
 void uart_cb(const struct device *dev, void *user_data) {
     uart_irq_update(dev);
@@ -49,6 +51,8 @@ void uart_cb(const struct device *dev, void *user_data) {
 
 static void send_esad_state(const struct esad_sim_state *sim)
 {
+    gpio_pin_set_dt(&arm_led, sim->arming_status == MAVLINK_M_ESAD_ARMING_ARMED);
+
     mavlink_esad_state_t wire_state;
     esad_sim_fill_esad_state(sim, (uint64_t)k_uptime_get() * 1000ULL, &wire_state);
 
@@ -138,5 +142,7 @@ int main(void) {
     }
     uart_irq_callback_set(mav_uart, uart_cb);
     uart_irq_rx_enable(mav_uart);
+
+    gpio_pin_configure_dt(&arm_led, GPIO_OUTPUT_INACTIVE);
     return 0;
 }
