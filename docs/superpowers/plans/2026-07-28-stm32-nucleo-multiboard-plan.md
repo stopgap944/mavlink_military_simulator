@@ -190,35 +190,20 @@ git commit -m "feat: add Nucleo-F103RB board support (usart1 MAVLink link, split
 - Produces: `send_heartbeat(void)` (new `static void` helper), called once
   per second from `mav_thread`.
 
-**Important build note discovered during planning:** this project's
-generated MAVLink headers (`lib/generated/include/mavlink/v2.0/`) build
-`military.h` on top of `common.h`, but `common.h` here does **not** pull in
-`minimal.h` — so `mavlink_msg_heartbeat_pack()` and the `MAV_TYPE`/
-`MAV_AUTOPILOT`/`MAV_STATE` enums are undefined if you only include
-`mavlink/v2.0/military/mavlink.h`. They live in
-`mavlink/v2.0/minimal/minimal.h`, which is safe to include afterward (it
-only requires `MAVLINK_H` to already be defined, which `military/mavlink.h`
-does, and its length/CRC table entry for msgid 0 is `#ifndef`-guarded so it
-doesn't conflict with the one `common.h` already defined). This was
-verified by compiling a standalone `mavlink_msg_heartbeat_pack()` call
-against these exact headers before writing this task.
+**Build note confirmed during planning:** `mavlink_msg_heartbeat_pack()` and
+the `MAV_TYPE`/`MAV_AUTOPILOT`/`MAV_STATE` enums it needs are already
+reachable from the existing `#include <mavlink/v2.0/military/mavlink.h>` —
+no new include required. (`military.h` includes `common/common.h`, which
+includes `standard/standard.h`, which includes `minimal/minimal.h` — the
+file that actually defines `HEARTBEAT` and those enums. An earlier pass of
+this research grepped `common.h` directly for the literal string
+`"minimal"` and found nothing, and wrongly concluded the include was
+missing; the real path is one hop further through `standard.h`. Verified
+by compiling a standalone `mavlink_msg_heartbeat_pack()` call against these
+exact headers using only the existing `military/mavlink.h` include, with no
+other change.)
 
-- [ ] **Step 1: Add the `minimal` dialect include**
-
-In `src/main.c`, change:
-
-```c
-#include <mavlink/v2.0/military/mavlink.h>
-```
-
-to:
-
-```c
-#include <mavlink/v2.0/military/mavlink.h>
-#include <mavlink/v2.0/minimal/minimal.h>
-```
-
-- [ ] **Step 2: Update the MAVLink system/component identity**
+- [ ] **Step 1: Update the MAVLink system/component identity**
 
 Change:
 
@@ -238,7 +223,7 @@ to:
 `ESAD_STATE` with — intentional: both messages must report the same
 MAVLink system/component, since both come from this one device.)
 
-- [ ] **Step 3: Add the `send_heartbeat()` helper**
+- [ ] **Step 2: Add the `send_heartbeat()` helper**
 
 Add this function above `mav_thread` in `src/main.c` (immediately after the
 existing `send_esad_state()` function):
@@ -259,7 +244,7 @@ static void send_heartbeat(void)
 }
 ```
 
-- [ ] **Step 4: Call it once per second from `mav_thread`**
+- [ ] **Step 3: Call it once per second from `mav_thread`**
 
 In `mav_thread`, change:
 
@@ -289,7 +274,7 @@ to:
 `ESAD_STATE` still also fires immediately on `state_changed`, independent
 of `HEARTBEAT`.)
 
-- [ ] **Step 5: Build both boards**
+- [ ] **Step 4: Build both boards**
 
 ```bash
 source /Users/user/zephyrproject/.venv/bin/activate
@@ -303,7 +288,7 @@ Expected: both succeed, with no undefined-reference or undeclared-enum
 errors for `MAV_TYPE_GENERIC`, `MAV_AUTOPILOT_INVALID`, `MAV_STATE_ACTIVE`,
 or `mavlink_msg_heartbeat_pack`.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add src/main.c
