@@ -1,0 +1,9 @@
+&usart1 {
+    current-speed = <57600>;
+};
+
+/ {
+    aliases {
+        mavlink-uart = &usart1;
+    };
+};
