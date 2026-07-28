@@ -24,7 +24,7 @@ struct rx_block {
 K_MEM_SLAB_DEFINE(rx_slab, sizeof(struct rx_block), 32, 4);
 K_FIFO_DEFINE(rx_fifo);
 
-static const struct device *const mav_uart = DEVICE_DT_GET(DT_NODELABEL(cdc_acm_uart0));
+static const struct device *const mav_uart = DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
 
 void uart_cb(const struct device *dev, void *user_data) {
     uart_irq_update(dev);

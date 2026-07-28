@@ -3,3 +3,9 @@
         compatible = "zephyr,cdc-acm-uart";
     };
 };
+
+/ {
+    aliases {
+        mavlink-uart = &cdc_acm_uart0;
+    };
+};
