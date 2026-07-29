@@ -1,3 +1,7 @@
+&usart2 {
+    current-speed = <57600>;
+};
+
 / {
     aliases {
         mavlink-uart = &usart2;
