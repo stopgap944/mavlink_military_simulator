@@ -16,6 +16,8 @@
 #define ESAD_HEARTBEAT_INTERVAL_MS 1000
 #define ESAD_TICK_TIMEOUT_MS       100
 
+#define ESAD_ARM_LED_BLINK_HALF_PERIOD_MS 100
+
 struct rx_block {
     void *fifo_reserved;
     size_t len;
@@ -51,8 +53,6 @@ void uart_cb(const struct device *dev, void *user_data) {
 
 static void send_esad_state(const struct esad_sim_state *sim)
 {
-    gpio_pin_set_dt(&arm_led, sim->arming_status == MAVLINK_M_ESAD_ARMING_ARMED);
-
     mavlink_esad_state_t wire_state;
     esad_sim_fill_esad_state(sim, (uint64_t)k_uptime_get() * 1000ULL, &wire_state);
 
@@ -72,6 +72,20 @@ static void send_esad_state(const struct esad_sim_state *sim)
     uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
     for (uint16_t i = 0; i < len; i++) {
         uart_poll_out(mav_uart, buf[i]);
+    }
+}
+
+static void update_arm_led(const struct esad_sim_state *sim, int64_t now_ms)
+{
+    static int64_t last_led_toggle_ms = 0;
+
+    if (sim->ignition_status == MAVLINK_M_ESAD_IGNITION_FIRED) {
+        if ((now_ms - last_led_toggle_ms) >= ESAD_ARM_LED_BLINK_HALF_PERIOD_MS) {
+            gpio_pin_toggle_dt(&arm_led);
+            last_led_toggle_ms = now_ms;
+        }
+    } else {
+        gpio_pin_set_dt(&arm_led, sim->arming_status == MAVLINK_M_ESAD_ARMING_ARMED);
     }
 }
 
@@ -120,6 +134,8 @@ void mav_thread(void *p1, void *p2, void *p3) {
         if (esad_sim_tick(&sim, now_ms)) {
             state_changed = true;
         }
+
+        update_arm_led(&sim, now_ms);
 
         bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
         if (heartbeat_due) {
