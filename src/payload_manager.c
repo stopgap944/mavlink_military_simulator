@@ -69,6 +69,106 @@ const struct pm_config pm_config_bomb = {
     },
 };
 
+/* The firearm payload table: two cargo-dispensing multiple-use Modes —
+ * semi-auto (one round per Activation) and full-auto (a configured burst) —
+ * both advertising the same capability set as the bomb's Functions and both
+ * drawing on one shared magazine. No self-activating and no protective flag;
+ * its own fault row and arm delay, not the bomb's. */
+const struct pm_config pm_config_firearm = {
+    .system_id = 2,
+    .component_id = 190,
+    .payload_id = 10,
+    .payload_category = PAYLOAD_CATEGORY_EFFECTOR,
+    .payload_label = "firearm",
+    .resource_id = 1,
+    .resource_capacity = 30, /* the magazine both Modes share */
+    .resource_replenishment_epoch = 1,
+    .safe_separation_duration_usec = 5000000,
+    .bench_time_scale = 1.0f,
+    .fault_profile = PM_FAULT_PROFILE_OFF,
+    .fault_seed = 0,
+    .fault_gap_min_usec = 4000000,
+    .fault_gap_max_usec = 15000000,
+    .fault_clear_hold_usec = 3000000,
+    .function_count = 2,
+    .functions = {
+        {
+            .function_id = 1,
+            .function_type = PAYLOAD_FUNCTION_TYPE_CARGO_DISPENSING,
+            .activation_pattern = PAYLOAD_ACTIVATION_PATTERN_MULTIPLE,
+            .capability_flags = PAYLOAD_CAPABILITY_FLAGS_ARM |
+                                PAYLOAD_CAPABILITY_FLAGS_DISARM |
+                                PAYLOAD_CAPABILITY_FLAGS_ACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_RESET |
+                                PAYLOAD_CAPABILITY_FLAGS_SELF_TEST |
+                                PAYLOAD_CAPABILITY_FLAGS_RESOURCE |
+                                PAYLOAD_CAPABILITY_FLAGS_INHIBIT |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
+            .valid_for_msec = 1000,
+            .function_label = "semi-auto",
+            .burst_size = 1,
+        },
+        {
+            .function_id = 2,
+            .function_type = PAYLOAD_FUNCTION_TYPE_CARGO_DISPENSING,
+            .activation_pattern = PAYLOAD_ACTIVATION_PATTERN_MULTIPLE,
+            .capability_flags = PAYLOAD_CAPABILITY_FLAGS_ARM |
+                                PAYLOAD_CAPABILITY_FLAGS_DISARM |
+                                PAYLOAD_CAPABILITY_FLAGS_ACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_RESET |
+                                PAYLOAD_CAPABILITY_FLAGS_SELF_TEST |
+                                PAYLOAD_CAPABILITY_FLAGS_RESOURCE |
+                                PAYLOAD_CAPABILITY_FLAGS_INHIBIT |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
+            .valid_for_msec = 1000,
+            .function_label = "full-auto",
+            .burst_size = 5,
+        },
+    },
+};
+
+/* The dropper payload table: one cargo-release multiple-use Function with its
+ * own item count. Its own fault row and arm delay. */
+const struct pm_config pm_config_dropper = {
+    .system_id = 2,
+    .component_id = 190,
+    .payload_id = 12,
+    .payload_category = PAYLOAD_CATEGORY_DELIVERY,
+    .payload_label = "dropper",
+    .resource_id = 1,
+    .resource_capacity = 8, /* the items to release */
+    .resource_replenishment_epoch = 1,
+    .safe_separation_duration_usec = 2000000,
+    .bench_time_scale = 1.0f,
+    .fault_profile = PM_FAULT_PROFILE_OFF,
+    .fault_seed = 0,
+    .fault_gap_min_usec = 6000000,
+    .fault_gap_max_usec = 25000000,
+    .fault_clear_hold_usec = 4000000,
+    .function_count = 1,
+    .functions = {
+        {
+            .function_id = 1,
+            .function_type = PAYLOAD_FUNCTION_TYPE_CARGO_RELEASE,
+            .activation_pattern = PAYLOAD_ACTIVATION_PATTERN_MULTIPLE,
+            .capability_flags = PAYLOAD_CAPABILITY_FLAGS_ARM |
+                                PAYLOAD_CAPABILITY_FLAGS_DISARM |
+                                PAYLOAD_CAPABILITY_FLAGS_ACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_RESET |
+                                PAYLOAD_CAPABILITY_FLAGS_SELF_TEST |
+                                PAYLOAD_CAPABILITY_FLAGS_RESOURCE |
+                                PAYLOAD_CAPABILITY_FLAGS_INHIBIT |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
+            .valid_for_msec = 1000,
+            .function_label = "release",
+            .burst_size = 1,
+        },
+    },
+};
+
 /* Defined with the seeded faults below: starts the fault timer from the
  * configured seed, so every Instance draws its own sequence from one number. */
 static void pm_fault_state_init(struct payload_manager *pm);
@@ -1569,11 +1669,18 @@ static void handle_operation_request(struct payload_manager *pm,
         result = PAYLOAD_OPERATION_RESULT_WRONG_STATE;
         report_pool = pool_dry;
     } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE) {
-        /* The run starts: the shared unit is spent now, the Function moves
-         * onto ACTIVATING, and the request stays open as EXECUTING until the
-         * run ends on a later tick or a stop preempts it first. */
+        /* The run starts: the units are spent now, the Function moves onto
+         * ACTIVATING, and the request stays open as EXECUTING until the run
+         * ends on a later tick or a stop preempts it first. A full-auto Mode
+         * spends a burst from the one shared pool in this single Activation;
+         * against a partly-filled magazine it spends what is left rather than
+         * refusing or overspending, so the count lands at zero and the run
+         * completes the magazine. */
         if (function_advertises_resource(fn)) {
-            pm->pool.remaining_count--;
+            uint32_t burst = fn->burst_size != 0 ? fn->burst_size : 1;
+            uint32_t spend = burst < pm->pool.remaining_count ? burst
+                                                              : pm->pool.remaining_count;
+            pm->pool.remaining_count -= spend;
         }
         st->activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVATING;
         st->activating_since_usec = now_usec;

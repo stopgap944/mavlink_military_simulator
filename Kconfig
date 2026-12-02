@@ -2,6 +2,25 @@
 
 menu "Payload manager application"
 
+choice "Simulated payload type"
+	default PGM_PAYLOAD_BOMB
+	help
+	  Which payload row one firmware image presents, selected at compile
+	  time: one image simulates any of the three and nothing else changes.
+	  The row is the single source of the identity, Functions, patterns,
+	  capability flags, capacity, burst size, labels, arm delay, default
+	  intervals and fault profile. Bomb is the default so a build that says
+	  nothing presents the same payload it always did.
+
+config PGM_PAYLOAD_BOMB
+	bool "Bomb (payload id 11)"
+config PGM_PAYLOAD_FIREARM
+	bool "Firearm (payload id 10)"
+config PGM_PAYLOAD_DROPPER
+	bool "Dropper (payload id 12)"
+
+endchoice
+
 config PGM_RESTART_INSTANCE_ONLY
 	bool "Restart the device-side instance only"
 	default n

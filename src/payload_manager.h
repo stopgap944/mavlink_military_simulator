@@ -102,6 +102,10 @@ struct pm_function_config {
     uint32_t capability_flags;  /* PAYLOAD_CAPABILITY_FLAGS bitmask */
     uint32_t valid_for_msec;
     const char *function_label;
+    /* Rounds an Activation of this Function spends from the payload's one
+     * pool: one for a single-shot Mode, a burst for a full-auto Mode. 0 is
+     * read as 1, so a Function that never heard of the field spends one. */
+    uint32_t burst_size;
 };
 
 /* The board's offer of non-volatile storage: the core computes the next
@@ -183,6 +187,15 @@ struct pm_config {
 /* The bomb: payload id 11, two vendor-defined single-use Functions —
  * command-detonate and proximity — sharing a one-unit resource pool. */
 extern const struct pm_config pm_config_bomb;
+
+/* The firearm: payload id 10, two cargo-dispensing multiple-use Modes —
+ * semi-auto and full-auto — sharing one magazine, full-auto spending a burst
+ * per Activation. */
+extern const struct pm_config pm_config_firearm;
+
+/* The dropper: payload id 12, one cargo-release multiple-use Function with its
+ * own item count. */
+extern const struct pm_config pm_config_dropper;
 
 /* Outbound messages the core wants sent, collected for the caller. Entry
  * points reset the set, then append; the caller drains msgs[0..count) after

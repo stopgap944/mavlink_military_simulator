@@ -192,10 +192,18 @@ void mav_thread(void *p1, void *p2, void *p3) {
     settings_subsys_init();
     settings_load();
 #endif
-    /* This boot's payload table: the epoch the board read from non-volatile
-     * storage, and the hook the core uses to push the raised epoch back
-     * there. */
+    /* This boot's payload table, chosen at compile time: one image simulates
+     * any of the three types and nothing else changes. The row carries the
+     * identity, Functions, patterns, capability flags, magazine or item count,
+     * burst size, labels, arm delay, default intervals and fault profile; the
+     * board only layers on the epoch and the bench knobs. */
+#if IS_ENABLED(CONFIG_PGM_PAYLOAD_FIREARM)
+    active_cfg = pm_config_firearm;
+#elif IS_ENABLED(CONFIG_PGM_PAYLOAD_DROPPER)
+    active_cfg = pm_config_dropper;
+#else
     active_cfg = pm_config_bomb;
+#endif
     active_cfg.persisted_instance_epoch = board_load_instance_epoch();
     active_cfg.persist_instance_epoch = board_persist_instance_epoch;
     /* The bench knobs: which class of misbehaviour the payload produces, the
