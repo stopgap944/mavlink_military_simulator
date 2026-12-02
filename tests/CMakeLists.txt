@@ -97,3 +97,13 @@ target_include_directories(test_epochs_restart PRIVATE
 target_compile_options(test_epochs_restart PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME epochs_restart COMMAND test_epochs_restart)
+
+add_executable(test_fault_injection
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_fault_injection.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_fault_injection PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_fault_injection PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME fault_injection COMMAND test_fault_injection)

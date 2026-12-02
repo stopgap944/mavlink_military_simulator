@@ -13,6 +13,36 @@ config PGM_RESTART_INSTANCE_ONLY
 	  the bench link, forces the host to re-enumerate, and shows the gap
 	  in the log — the failure mode an integrator meets first.
 
+config PGM_FAULT_PROFILE
+	int "Fault injection profile"
+	default 0
+	help
+	  Which class of misbehaviour the simulated payload produces: 0 off,
+	  1 a fault that clears itself on its timer, 2 a Fail-safe that holds
+	  until the payload restarts and refuses operations, 3 both classes in
+	  one log, self-clearing first. Off by default, so an image flashed for
+	  a drone behaves as it did before faults existed. The values mirror
+	  enum pm_fault_profile in the payload manager header.
+
+config PGM_FAULT_SEED
+	hex "Fault injection seed"
+	default 0
+	help
+	  The whole source of randomness for the fault timer. The core calls no
+	  random source of its own, so the same seed with the same clock and the
+	  same inbound traffic replays the same run exactly; a surprising bench
+	  run is reproducible by pinning this one number. 0 is read as a fixed
+	  nonzero start rather than as a random seed.
+
+config PGM_ARM_DELAY_SCALE_PERCENT
+	int "Scale for the arm delay, percent"
+	default 100
+	help
+	  A bench run's factor on the device-truth waits — the arm delay, which
+	  is this payload's Safe separation timer — so a full fault-and-rearm
+	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
+	  which is what an image for a drone carries; 50 halves the window.
+
 endmenu
 
 source "Kconfig.zephyr"
