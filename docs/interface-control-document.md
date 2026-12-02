@@ -532,6 +532,7 @@ Each of these is a deviation, with its reason. Do not repair one without reading
 | Only the long command carrier is accepted; the integer carrier is answered `COMMAND_LONG_ONLY`. | So a Client can retry once and move on rather than being ignored. |
 | Inhibit and measurement capabilities are advertised on every Function of every type. | The operator's countdown needs the record plus its linked remaining-time measurement. This reverses an earlier decision to leave both capabilities off, and it is the reason those capabilities appear at all in this branch. |
 | `PAYLOAD_OPERATION_STATUS` is the only answer to an operation request; a `COMMAND_ACK` is never sent for one. | The protocol's own correlation rules: operation status carries the Instance, the stage, the result and the preemption fields a `COMMAND_ACK` cannot. |
+| `ARMING`, `ACTIVE` and `DEACTIVATING` are never reported. What the device reports is `DISARMED`, `ARMED`, `ACTIVATING` (for one tick) and `COMPLETED`. | These are simulated device types: arming and firing are instantaneous, so the Activation run completes on the first tick strictly later than the request and the intermediate states have no duration to be seen in. They are reserved for hardware with real travel time — which needs the activation-duration field of §18 — not oversights. The renewal duty already treats all five live states as live, and the heartbeat mirror rule (§2) ranks the full ladder, so a type that does report them needs no rule change. Deliberate; confirm with the owner before any "fix" adds a fake duration. |
 
 ## 16. Payload type selection
 
@@ -583,6 +584,17 @@ of the bench link showing the expected message set.
 **Proven by build**: all three payload types compile for the Teensy 4.0, and the other supported
 boards (Teensy 4.1, Nucleo-F103RB) still compile; the headers regenerate from the pinned
 definition by the one script.
+
+**The rule the boot defect left behind.** The first real-hardware failure was a mav-thread
+stack overflow: a `struct pm_emit` — sixteen messages, 4657 bytes measured — as a plain local
+on a 2048-byte stack, with no overflow checking enabled, so the board died before USB
+enumeration without a sound. The emit is static storage now and a `BUILD_ASSERT` pins the
+emit-to-stack relationship, so the next size change fails the build instead of the boot.
+Checks are on: `CONFIG_INIT_STACKS` fills stacks so the high water mark is readable (or turn
+on `CONFIG_THREAD_ANALYZER` for it in the log), the Teensies check in hardware through
+`HW_STACK_PROTECTION`/`MPU_STACK_GUARD`, and `STACK_SENTINEL` covers boards without a
+hardware guard — this Zephyr no longer has a `THREAD_STACK_OVERFLOW_CHECK` option. For
+maintainers: nothing may live on the mav thread's 2048 bytes without fitting its budget.
 
 **Still pending on hardware** — bench-link acceptance, ticket 13, which has no capture recorded
 yet:
