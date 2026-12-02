@@ -737,6 +737,53 @@ static void test_the_fault_record_keeps_currency_by_pull_and_by_rule(void)
     CHECK(first_fault_record().inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
 }
 
+/* What the factor is for: a fault lands, clears itself, the payload is armed
+ * and activated, and the arm delay that follows is the scaled one — a full
+ * fault-and-rearm cycle inside a second of the run's injected clock instead of
+ * thirty seconds of the device's truth. */
+static void test_a_full_fault_and_rearm_cycle_fits_the_scaled_wait(void)
+{
+    const uint64_t scaled_window_usec = 30000000ULL / 32ULL;
+    const uint64_t fixed_gap_usec = 5000000ULL;
+
+    stored_instance_epoch = 0;
+    fault_configure(PM_FAULT_PROFILE_SELF_CLEARING, 90210u);
+    cfg_local.fault_gap_min_usec = (uint32_t)fixed_gap_usec;
+    cfg_local.fault_gap_max_usec = (uint32_t)fixed_gap_usec;
+    cfg_local.safe_separation_duration_usec = 30000000;
+    cfg_local.bench_time_scale = 1.0f / 32.0f;
+    payload_manager_init(&pm, &cfg_local);
+
+    uint64_t landed_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     fixed_gap_usec +
+                                                     TEST_STEP_USEC);
+    CHECK(landed_at != 0);
+    uint64_t cleared_at = walk_until_fault_record(landed_at + TEST_STEP_USEC, true,
+                                                  landed_at + TEST_CLEAR_HOLD_USEC +
+                                                      TEST_STEP_USEC);
+    CHECK(cleared_at - landed_at == TEST_CLEAR_HOLD_USEC);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 600, cleared_at + TEST_STEP_USEC);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    uint64_t activated_at = cleared_at + 2ULL * TEST_STEP_USEC;
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 601, activated_at);
+    CHECK(first_operation_status().stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+
+    /* The arm delay after that Activation is the scaled one: refused up to the
+     * end instant, taken one tick later, and all of it under a second. */
+    uint64_t scaled_end = activated_at + scaled_window_usec;
+    payload_manager_tick(&pm, scaled_end, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 602, scaled_end);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+
+    payload_manager_tick(&pm, scaled_end + 1ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 603, scaled_end + 1ULL);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(scaled_end + 1ULL - activated_at < 1000000ULL);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
@@ -746,6 +793,7 @@ int main(void)
     test_both_fault_classes_in_one_log();
     test_the_same_seed_replays_the_same_emitted_messages();
     test_the_fault_record_keeps_currency_by_pull_and_by_rule();
+    test_a_full_fault_and_rearm_cycle_fits_the_scaled_wait();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

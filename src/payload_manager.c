@@ -15,8 +15,8 @@ const struct pm_config pm_config_bomb = {
     .resource_capacity = 1,
     .resource_replenishment_epoch = 1,
     /* Device data, not the core's and not the legacy ESAD timeline's: the
-     * Safe separation timer's window, scalable per payload type so a later
-     * ticket can time-scale it for scripted bench runs. */
+     * Safe separation timer's window — this device's arm delay — which the
+     * bench factor below shortens for scripted runs. */
     .safe_separation_duration_usec = 30000000,
     /* The truth: this image is what a drone sees, so nothing is compressed.
      * A bench run scales the arm delay by lowering this one field. */
