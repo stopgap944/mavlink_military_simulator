@@ -32,6 +32,16 @@ static const struct gpio_dt_spec arm_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpio
  * object, and decides nothing about the protocol itself. */
 static struct payload_manager pm;
 
+/* The emit collection the core fills is sixteen MAVLink messages — measured
+ * at 4657 bytes against this thread's 2048-byte stack. An emit as a plain
+ * local overflowed the mav thread and faulted before USB enumeration, which
+ * is why it lives in static storage below: the assertion pins that
+ * relationship so a change to PM_MAX_EMIT, the message size or the stack
+ * fails the build loudly and the maintainer re-decides where the emit
+ * lives, rather than shipping a silent overflow the way the boot defect did. */
+BUILD_ASSERT(sizeof(struct pm_emit) > MAV_STACK_SIZE,
+	     "emit collection no longer exceeds the mav thread stack: re-decide where it lives");
+
 void uart_cb(const struct device *dev, void *user_data) {
     uart_irq_update(dev);
     while (uart_irq_rx_ready(dev)) {
@@ -174,7 +184,9 @@ static bool board_persist_instance_epoch(uint64_t epoch)
 static void board_restart(void)
 {
 #if IS_ENABLED(CONFIG_PGM_RESTART_INSTANCE_ONLY)
-    struct pm_emit emit;
+    /* Static like the mav thread's emit: this runs on that same 2048-byte
+     * stack, and mav_thread's own emit is still live when it is called. */
+    static struct pm_emit emit;
 
     payload_manager_restart_instance(&pm, (uint64_t)k_uptime_get() * 1000ULL,
                                      &emit);
@@ -217,7 +229,10 @@ void mav_thread(void *p1, void *p2, void *p3) {
     payload_manager_init(&pm, &active_cfg);
     wire_signing();
 
-    struct pm_emit emit;
+    /* Static like the message, status and configuration above: an emit is
+     * several times this thread's stack (see the build assertion), so a
+     * local here was what kept the board from ever enumerating. */
+    static struct pm_emit emit;
 
     while (1) {
         struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(MAV_TICK_TIMEOUT_MS));
