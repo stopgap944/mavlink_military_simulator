@@ -209,6 +209,31 @@ static bool decode_operation_status(const struct pm_emit *out, uint8_t *stage,
 static uint8_t stage;
 static uint16_t result;
 
+static bool near(float a, float b)
+{
+    float d = a - b;
+    if (d < 0.0f) {
+        d = -d;
+    }
+    return d < 1e-5f;
+}
+
+static const mavlink_message_t *ack_message(const struct pm_emit *out)
+{
+    return emit_first(out, MAVLINK_MSG_ID_COMMAND_ACK);
+}
+
+static uint8_t ack_result(const struct pm_emit *out)
+{
+    const mavlink_message_t *m = ack_message(out);
+    if (m == NULL) {
+        return 255;
+    }
+    mavlink_command_ack_t ack;
+    mavlink_msg_command_ack_decode(m, &ack);
+    return ack.result;
+}
+
 /* ---- the safe separation window opens on an Activation ---- */
 
 /* The Activation is the separation: the accepted request opens the window
@@ -284,10 +309,148 @@ static void test_window_duration_is_configuration_data(void)
     CHECK(pm_config_bomb.safe_separation_duration_usec == 30000000u);
 }
 
+/* ---- the countdown rides requests and rules, nothing else ---- */
+
+/* A measurement value is sent only on request or on schedule: with the
+ * window open and no rule installed, ticks stay quiet about the countdown
+ * even though the inhibit record says the payload is holding. */
+static void test_countdown_stays_quiet_without_a_rule(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+
+    payload_manager_tick(&pm, 1300000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+    payload_manager_tick(&pm, 1700000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+    payload_manager_tick(&pm, 2000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+}
+
+/* The Client installs a PAYLOAD_MEASUREMENT rule and the countdown starts
+ * to flow: remaining seconds, kind DURATION_REMAINING_S, one stream whose
+ * copies a Client deduplicates on measurement_id and report_sequence. */
+static void test_countdown_streams_once_a_rule_exists(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 300000.0f,
+                        0, PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                        1200000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+
+    /* First scheduled copy one interval after the install: 600 ms left. */
+    payload_manager_tick(&pm, 1500000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 2);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(m.measurement_id == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING);
+    CHECK(m.measurement_kind == PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S);
+    CHECK(m.measurement_validity == PAYLOAD_MEASUREMENT_VALIDITY_VALID);
+    CHECK(near(m.value, 0.6f));
+    CHECK(m.payload_id == 11);
+    CHECK(m.instance_epoch == 1);
+    CHECK(m.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(m.observation_time_usec == 1500000ULL);
+    CHECK(m.valid_for_msec == cfg_local.functions[0].valid_for_msec);
+    mavlink_payload_measurement_t m2;
+    CHECK(find_measurement(&out, 2, &m2));
+    CHECK(near(m2.value, 0.6f));
+    CHECK(m2.report_sequence == m.report_sequence); /* one stream, dedup key */
+
+    payload_manager_tick(&pm, 1800000ULL, &out);
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 0.3f));
+
+    /* At the window's end instant the value reads exactly zero and the
+     * record still holds — the zero value grants nothing by itself. */
+    payload_manager_tick(&pm, 2100000ULL, &out);
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 0.0f));
+
+    /* Closed on the first tick strictly later than the end: nothing left to
+     * count, so the countdown stream goes quiet. */
+    payload_manager_tick(&pm, 2400000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+}
+
+/* A one-shot pull answers with a fresh countdown reading — the request half
+ * of "on request or on schedule" — and a selector naming nothing is still
+ * answered accepted. */
+static void test_request_message_pulls_a_fresh_countdown(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    /* Nothing has opened a window yet: accepted, and quiet. */
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          1000000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          1500000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 2);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 0.6f));
+    CHECK(m.observation_time_usec == 1500000ULL);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0, 9,
+                          1600000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+}
+
+/* A one-shot pull of the inhibit records answers with the raised records
+ * and nothing else: a record that has never been raised is absent until it
+ * is, and a fresh pull shows the current state with a fresh sequence. */
+static void test_request_message_pulls_inhibit_records(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0, 0, 1200000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(rec.observation_time_usec == 1200000ULL);
+    /* Link loss has never been observed, so its record is absent. */
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0,
+                          PM_INHIBIT_ID_LINK_LOSS, 1210000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+}
+
 int main(void)
 {
     test_activation_opens_safe_separation_inhibit();
     test_window_duration_is_configuration_data();
+    test_countdown_stays_quiet_without_a_rule();
+    test_countdown_streams_once_a_rule_exists();
+    test_request_message_pulls_a_fresh_countdown();
+    test_request_message_pulls_inhibit_records();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
