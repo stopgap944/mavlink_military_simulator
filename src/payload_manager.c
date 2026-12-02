@@ -66,8 +66,21 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
         /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
         pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
     }
+    /* The Instance epoch rises from the highest value the board's storage
+     * ever held and is handed straight back to the board to persist, before
+     * a single report leaves the seam: a restarted payload is never mistaken
+     * for an older one, a power cycle included. The manager epoch snapshots
+     * that value for this device boot; the Client sees it in
+     * PAYLOAD_CATALOGUE_STATUS and knows its installed stream rules may be
+     * gone. */
+    pm->instance_epoch = cfg->persisted_instance_epoch + 1;
+    if (cfg->persist_instance_epoch != NULL) {
+        cfg->persist_instance_epoch(pm->instance_epoch);
+    }
+    pm->manager_epoch = pm->instance_epoch;
     /* The pool starts full at the epoch the board reports for the loaded
-     * store; a fresh store is a fresh Replenishment epoch, never a refund. */
+     * store, scoped to the Instance epoch raised just above; a fresh store
+     * is a fresh Replenishment epoch, never a refund. */
     pm->pool.remaining_count = cfg->resource_capacity;
     pm->pool.replenishment_epoch = cfg->resource_replenishment_epoch;
     /* The operator input starts driving the first Function; selection is local
@@ -88,13 +101,50 @@ static void pm_refresh_signing_clock(struct payload_manager *pm, uint64_t now_us
     }
 }
 
-/* ---- Stubs for later tickets ----
- * Epochs: the epoch ticket persists the instance epoch and bumps the manager
- * epoch on restart; both stay at their first-instance value here.
- * Activation state: the arming ticket adds per-Function state on the ladder;
- * every Function boots DISARMED until then. */
-#define PM_STUB_INSTANCE_EPOCH 1ULL
-#define PM_STUB_MANAGER_EPOCH 1ULL
+void payload_manager_restart_instance(struct payload_manager *pm,
+                                      uint64_t now_usec, struct pm_emit *out)
+{
+    out->count = 0;
+    pm_refresh_signing_clock(pm, now_usec);
+
+    /* The cheap restart the configuration option selects: a new Instance
+     * begins, so its epoch rises past every value seen and the board is
+     * asked to persist it. The stream rules and the manager epoch stay —
+     * that is what keeps a scripted run's schedule and log intact. */
+    pm->instance_epoch++;
+    if (pm->cfg->persist_instance_epoch != NULL) {
+        pm->cfg->persist_instance_epoch(pm->instance_epoch);
+    }
+
+    pm->next_operation_record = 0;
+    memset(pm->operation_records, 0, sizeof(pm->operation_records));
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+        pm->functions[i].report_sequence = 0;
+        /* The renewal duty and the Activation run are per-Instance state
+         * too: the new Instance boots quiet the way a fresh boot does, with
+         * no tail carried over and no run left in flight. Startup reports
+         * belong to the renewal duty, and a Function that never went live
+         * has no duty — so a restarted Instance renews nothing until its
+         * first change. */
+        pm->functions[i].resource_report_sequence = 0;
+        pm->functions[i].renewal_pending = false;
+        pm->functions[i].next_renewal_usec = 0;
+        pm->functions[i].renewal_until_usec = 0;
+        pm->functions[i].activating_since_usec = 0;
+    }
+    /* The pool is scoped to the payload and its instance epoch: the new
+     * Instance draws on a fresh pool at the Replenishment epoch the board
+     * reports for the loaded store, exactly as at init. */
+    pm->pool.remaining_count = pm->cfg->resource_capacity;
+    pm->pool.replenishment_epoch = pm->cfg->resource_replenishment_epoch;
+}
+
+/* ---- Stub for a later ticket ----
+ * Activation state: every Function boots DISARMED; the activation ticket
+ * moves it along the ladder beyond the arming exchange. Epochs are no
+ * longer stubbed: the core raises the instance epoch from the value the
+ * board persisted and asks the board to keep it (see init above). */
 
 /* custom_mode mirrors the most advanced activation state across the
  * Functions: the ladder codewords rise with ladder position, so the numeric
@@ -144,7 +194,7 @@ static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index
     mavlink_payload_info_t info;
     memset(&info, 0, sizeof(info));
     info.observation_time_usec = now_usec;
-    info.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    info.instance_epoch = pm->instance_epoch;
     info.capability_flags = fn->capability_flags;
     info.payload_id = pm->cfg->payload_id;
     info.function_id = fn->function_id;
@@ -228,7 +278,7 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
     mavlink_payload_state_t state;
     memset(&state, 0, sizeof(state));
     state.observation_time_usec = now_usec;
-    state.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    state.instance_epoch = pm->instance_epoch;
     state.report_sequence = ++st->report_sequence;
     state.valid_for_msec = fn->valid_for_msec;
     state.payload_id = pm->cfg->payload_id;
@@ -251,14 +301,14 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
 /* ---- The resource pool ----
  *
  * One payload-level pool, identified by the configuration's resource id and
- * scoped to the payload and its instance epoch — read here from the epoch
- * stub, which the restart ticket replaces. Activations spend it: both Modes
- * of the bomb draw on the same single unit. A report is filed under one of
- * the Functions that advertise the resource capability and never under
- * function id zero, because zero means unknown in a report rather than
- * payload-level; a client that sees the repeated report deduplicates on
- * resource id. Exhaustion shows as EXHAUSTED with a zero remaining count,
- * and only a changed replenishment epoch — a Replenishment — refills it.
+ * scoped to the payload and its instance epoch — read here from the
+ * persisted epoch the core now carries. Activations spend it: both Modes of
+ * the bomb draw on the same single unit. A report is filed under one of the
+ * Functions that advertise the resource capability and never under function
+ * id zero, because zero means unknown in a report rather than payload-level;
+ * a client that sees the repeated report deduplicates on resource id.
+ * Exhaustion shows as EXHAUSTED with a zero remaining count, and only a
+ * changed replenishment epoch — a Replenishment — refills it.
  */
 static bool function_advertises_resource(const struct pm_function_config *fn)
 {
@@ -276,7 +326,7 @@ static void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
     mavlink_payload_resource_t r;
     memset(&r, 0, sizeof(r));
     r.observation_time_usec = now_usec;
-    r.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    r.instance_epoch = pm->instance_epoch;
     r.report_sequence = ++st->resource_report_sequence;
     r.valid_for_msec = fn->valid_for_msec;
     r.replenishment_epoch = pm->pool.replenishment_epoch;
@@ -349,7 +399,7 @@ static void emit_catalogue_status(struct payload_manager *pm,
     }
     mavlink_payload_catalogue_status_t cs;
     memset(&cs, 0, sizeof(cs));
-    cs.manager_epoch = PM_STUB_MANAGER_EPOCH;
+    cs.manager_epoch = pm->manager_epoch;
     cs.observation_time_usec = now_usec;
     cs.report_sequence = ++pm->catalogue_report_sequence;
     /* request_id and session_id stay 0: no catalogue session exists here. */
@@ -844,7 +894,7 @@ static void emit_operation_status(const struct payload_manager *pm,
     memset(&s, 0, sizeof(s));
     s.result_time_usec = now_usec;
     s.requested_instance_epoch = rec->requested_instance_epoch;
-    s.current_instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    s.current_instance_epoch = pm->instance_epoch;
     s.cancel_time_usec = cancel_time_usec;
     s.request_id = rec->request_id;
     s.session_id = rec->session_id;

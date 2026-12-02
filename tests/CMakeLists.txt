@@ -77,3 +77,13 @@ target_include_directories(test_payload_manager_renewal PRIVATE
 target_compile_options(test_payload_manager_renewal PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME payload_manager_renewal COMMAND test_payload_manager_renewal)
+
+add_executable(test_epochs_restart
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_epochs_restart.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_epochs_restart PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_epochs_restart PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME epochs_restart COMMAND test_epochs_restart)

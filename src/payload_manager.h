@@ -68,6 +68,13 @@ struct pm_function_config {
     const char *function_label;
 };
 
+/* The board's offer of non-volatile storage: the core computes the next
+ * instance epoch and asks the board to keep it through this hook. The core
+ * carries no storage dependency of its own — the board binds the hook to its
+ * settings backend, and the host test drives it with a shim that outlives
+ * simulated restarts. Returns true when the value was stored. */
+typedef bool (*pm_persist_epoch_fn)(uint64_t epoch);
+
 /* One Payload presented by this manager: its identity, its Functions, and
  * the payload-level resource pool the resource ticket accounts against. */
 struct pm_config {
@@ -96,6 +103,15 @@ struct pm_config {
      * drops unsigned inbound frames (see payload_manager_accept_unsigned),
      * so the two can never disagree and strand the bench link. */
     bool signing_enabled;
+    /* The highest instance epoch the board has read from or written to
+     * non-volatile storage. Zero means storage holds nothing yet, so the
+     * first instance epoch the core issues is one. The core only ever raises
+     * the epoch from this value and hands the new value back through
+     * persist_instance_epoch, so every epoch is greater than every value seen
+     * before across restarts — power cycles included. The board owns storage;
+     * the core never reads or writes it directly. */
+    uint64_t persisted_instance_epoch;
+    pm_persist_epoch_fn persist_instance_epoch;
 };
 
 /* The bomb: payload id 11, two vendor-defined single-use Functions —
@@ -171,6 +187,14 @@ struct pm_operation_record {
 
 struct payload_manager {
     const struct pm_config *cfg;
+    /* The epoch this Instance reports under: raised from the persisted value
+     * at init, and again on an instance-only restart, then handed to the
+     * board to persist. The manager epoch is the device boot's snapshot of
+     * it: a real device reboot re-initialises and raises it, an instance-only
+     * restart leaves it alone, which is how the Client can tell its installed
+     * stream rules survived. Reported in PAYLOAD_CATALOGUE_STATUS. */
+    uint64_t instance_epoch;
+    uint64_t manager_epoch;
     /* Signing state the board exposes to the MAVLink channel
      * (mavlink_get_channel_status(..)->signing / ->signing_streams); the
      * board fills secret_key, the core decides everything else. */
@@ -194,6 +218,20 @@ struct payload_manager {
  * intervals default to zero, so heartbeat, change reports and the renewal
  * duty of a live Function are the only unsolicited traffic. */
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
+
+/* Restart the device-side Instance only — the cheap mode the configuration
+ * option selects for scripted runs. The instance epoch rises (and the board
+ * is asked to persist it), the Functions boot disarmed with fresh report
+ * sequences, no renewal duty and no Activation run in flight, the pool is
+ * re-scoped to the new epoch and refilled from the configured store, and the
+ * operation records are forgotten; the installed stream rules and the manager
+ * epoch stay, so a Client that reads PAYLOAD_CATALOGUE_STATUS sees the same
+ * manager epoch and keeps its schedule. A real device reboot is instead the
+ * board calling payload_manager_init again: every rule is gone and the
+ * manager epoch has moved on. Emits nothing itself; startup reports arrive
+ * with the renewal duty. */
+void payload_manager_restart_instance(struct payload_manager *pm,
+                                      uint64_t now_usec, struct pm_emit *out);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
  * clock in microseconds. Emits the heartbeat, ends any Activation run whose
