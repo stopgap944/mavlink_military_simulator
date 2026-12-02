@@ -193,16 +193,23 @@ static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
     return (uint64_t)fn->valid_for_msec * 1000ULL / 2ULL;
 }
 
+/* How long a Function that left the live condition keeps renewing the new
+ * state, so a client briefly out of step still catches it. */
+#define PM_RENEWAL_TAIL_VALIDITY_PERIODS 3
+
 /* Any state change re-anchors the renewal duty at the moment of the change:
- * indefinitely while the new state is live, and — for now, until the tail
- * test below this one demands it — indefinitely in any state. */
+ * indefinitely while the new state is live, for the tail window after it. */
 static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
                               uint64_t now_usec)
 {
     struct pm_function_state *st = &pm->functions[fn_index];
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    uint64_t valid_for_usec = (uint64_t)fn->valid_for_msec * 1000ULL;
     st->renewal_pending = true;
     st->next_renewal_usec = now_usec + renewal_interval_usec(fn);
+    st->renewal_until_usec = activation_state_is_live(st->activation_state)
+        ? UINT64_MAX
+        : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
 }
 
 static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
@@ -242,6 +249,10 @@ static void emit_renewals(struct payload_manager *pm, uint64_t now_usec,
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         if (!st->renewal_pending || now_usec < st->next_renewal_usec) {
+            continue;
+        }
+        if (now_usec > st->renewal_until_usec) {
+            st->renewal_pending = false; /* the tail ran out: quiet */
             continue;
         }
         emit_payload_state(pm, i, now_usec, out);
