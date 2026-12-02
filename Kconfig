@@ -2,7 +2,8 @@
 
 menu "Payload manager application"
 
-choice "Simulated payload type"
+choice
+	prompt "Simulated payload type"
 	default PGM_PAYLOAD_BOMB
 	help
 	  Which payload row one firmware image presents, selected at compile
