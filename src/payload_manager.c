@@ -51,9 +51,30 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
 {
     memset(pm, 0, sizeof(*pm));
     pm->cfg = cfg;
+    if (cfg->signing_enabled) {
+        pm->signing.flags = MAVLINK_SIGNING_FLAG_SIGN_OUTGOING;
+    }
+    /* The library's channel state is per translation unit, and the pack
+     * calls that sign live in this one: point this unit's channel at the
+     * manager's signing state so outbound frames carry the signature. The
+     * board points the parsing unit's channel at the same state. */
+    mavlink_status_t *status = mavlink_get_channel_status(MAVLINK_COMM_0);
+    status->signing = &pm->signing;
+    status->signing_streams = &pm->signing_streams;
     for (uint8_t i = 0; i < cfg->function_count; i++) {
         /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
         pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+    }
+}
+
+/* The signing timestamp rides the same monotonic clock the reports stamp:
+ * every entry point reloads it from now_usec, but never moves it backwards —
+ * mavlink_sign_packet increments it per signed packet, and a peer judges a
+ * repeated wire timestamp a replay. */
+static void pm_refresh_signing_clock(struct payload_manager *pm, uint64_t now_usec)
+{
+    if (now_usec > pm->signing.timestamp) {
+        pm->signing.timestamp = now_usec;
     }
 }
 
@@ -276,10 +297,21 @@ static void handle_command_long(struct payload_manager *pm,
     }
 }
 
+bool payload_manager_accept_unsigned(const struct payload_manager *pm,
+                                     uint32_t msgid)
+{
+    /* One switch for both directions: unsigned inbound is dropped only
+     * while signing is on, and then only outside the signing setup, so a
+     * receiver can never silently discard the only traffic the bench
+     * produces. */
+    return !pm->cfg->signing_enabled || msgid == MAVLINK_MSG_ID_SETUP_SIGNING;
+}
+
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
     out->count = 0;
+    pm_refresh_signing_clock(pm, now_usec);
 
     if ((now_usec - pm->last_heartbeat_usec) >= PM_HEARTBEAT_INTERVAL_USEC) {
         emit_heartbeat(pm, out);
@@ -311,6 +343,14 @@ void payload_manager_handle_message(struct payload_manager *pm,
                                     uint64_t now_usec, struct pm_emit *out)
 {
     out->count = 0;
+    pm_refresh_signing_clock(pm, now_usec);
+
+    /* The dialect drops an unsigned frame other than the signing setup
+     * without an answer — but only while the signing switch is on. */
+    if (!(msg->incompat_flags & MAVLINK_IFLAG_SIGNED) &&
+        !payload_manager_accept_unsigned(pm, msg->msgid)) {
+        return;
+    }
 
     switch (msg->msgid) {
     case MAVLINK_MSG_ID_COMMAND_LONG:
