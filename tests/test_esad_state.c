@@ -227,7 +227,7 @@ static void test_fill_esad_state_maps_fields(void)
     CHECK(out.ignition_status == MAVLINK_M_ESAD_IGNITION_CLOSED);
     CHECK(out.munition_status == MAVLINK_M_ESAD_MUNITION_READY);
     CHECK(out.pin_state == MAVLINK_M_ESAD_PIN_REMOVED);
-    CHECK(out.arm_delay_setting == MAVLINK_M_ESAD_ARM_DELAY_30S);
+    CHECK(out.arm_delay_setting == ESAD_SIM_ARM_DELAY_SETTING);
     CHECK(out.arm_delay_remaining_s == 0);
     CHECK(out.trigger_distance_mode == MAVLINK_M_ESAD_TRIG_DIST_MANUAL);
     CHECK(out.arming_challenge_hash == 0);

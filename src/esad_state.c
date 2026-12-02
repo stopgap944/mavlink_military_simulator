@@ -110,7 +110,7 @@ void esad_sim_fill_esad_state(const struct esad_sim_state *s,
     out->ignition_status = s->ignition_status;
     out->munition_type = 0;
     out->pin_state = s->pin_state;
-    out->arm_delay_setting = MAVLINK_M_ESAD_ARM_DELAY_30S;
+    out->arm_delay_setting = ESAD_SIM_ARM_DELAY_SETTING;
     out->arm_delay_remaining_s = s->arm_delay_remaining_s;
     out->trigger_distance_mode = MAVLINK_M_ESAD_TRIG_DIST_MANUAL;
     /* sw_version_hash and track_uid already zeroed by memset above. */

@@ -2,7 +2,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/gpio.h>
 #include <stdio.h>
-#include <mavlink/v2.0/military/mavlink.h>
+#include <military/mavlink.h>
 
 #include "esad_state.h"
 

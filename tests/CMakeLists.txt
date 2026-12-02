@@ -1,0 +1,19 @@
+cmake_minimum_required(VERSION 3.20.0)
+project(esad_host_tests C)
+enable_testing()
+
+set(DIALECT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lib/generated/include")
+if(NOT EXISTS "${DIALECT_INCLUDE_DIR}/military/mavlink.h")
+  message(FATAL_ERROR
+    "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")
+endif()
+
+add_executable(test_esad_state
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_esad_state.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/esad_state.c")
+target_include_directories(test_esad_state PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_esad_state PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME esad_state COMMAND test_esad_state)

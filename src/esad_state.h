@@ -3,12 +3,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <mavlink/v2.0/military/mavlink.h>
+#include <military/mavlink.h>
 
 /* Timeline constants, milliseconds since the sim clock starts (device boot). */
 #define ESAD_SIM_PIN_PULL_MS   10000
 #define ESAD_SIM_SST_MS        30000
 #define ESAD_SIM_ARM_WINDOW_MS (ESAD_SIM_PIN_PULL_MS + ESAD_SIM_SST_MS)
+
+/* Arm-delay setting reported in ESAD_STATE.arm_delay_setting. Device data, not
+ * a dialect constant: the new dialect names only which setting is selected
+ * (the delay itself lives in the device ICD), so this is a local value. A later
+ * ticket documents the arm-delay setting table in the interface contract. */
+#define ESAD_SIM_ARM_DELAY_SETTING 3
 
 /* Local extension: not part of the upstream MAVLINK_M_ESAD_ARMING_REQUEST
  * enum (which only defines DISARM=0, ARM=1). See design doc addendum
