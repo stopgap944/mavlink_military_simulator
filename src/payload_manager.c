@@ -125,6 +125,35 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
+static void emit_catalogue_status(const struct payload_manager *pm,
+                                  uint64_t now_usec, uint8_t requester_sysid,
+                                  uint8_t requester_compid, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    mavlink_payload_catalogue_status_t cs;
+    memset(&cs, 0, sizeof(cs));
+    cs.manager_epoch = PM_STUB_MANAGER_EPOCH;
+    cs.observation_time_usec = now_usec;
+    cs.report_sequence = pm->catalogue_report_sequence;
+    /* request_id and session_id stay 0: no catalogue session exists here. */
+    cs.payload_count = 1;
+    cs.function_count = pm->cfg->function_count;
+    cs.original_system_id = pm->cfg->system_id;
+    cs.original_component_id = pm->cfg->component_id;
+    cs.requester_system_id = requester_sysid;
+    cs.requester_component_id = requester_compid;
+    cs.catalogue_state = PAYLOAD_CATALOGUE_STATE_UNAVAILABLE;
+    cs.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    /* definition_manifest_sha256 stays all-zero: the manifest is unfilled. */
+    cs.target_system = requester_sysid;
+    cs.target_component = requester_compid;
+    mavlink_msg_payload_catalogue_status_encode(pm->cfg->system_id,
+                                                pm->cfg->component_id,
+                                                &out->msgs[out->count++], &cs);
+}
+
 static void emit_command_ack(const struct payload_manager *pm, uint16_t command,
                              uint8_t result, uint8_t requester_sysid,
                              uint8_t requester_compid, struct pm_emit *out)
@@ -169,6 +198,10 @@ static void handle_command_long(const struct payload_manager *pm,
                     continue;
                 }
                 emit_payload_info(pm, i, now_usec, out);
+            }
+        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
+            if (selector_matches(payload_selector, pm->cfg->payload_id)) {
+                emit_catalogue_status(pm, now_usec, msg->sysid, msg->compid, out);
             }
         }
         emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,

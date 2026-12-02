@@ -218,6 +218,48 @@ static void test_selector_naming_nothing_returns_no_record(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
 }
 
+static void test_catalogue_status_counts_state_and_digest(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE,
+                        MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS,
+                        0.0f, 0.0f, 3000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) == 1);
+
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS);
+    CHECK(m != NULL);
+    if (m == NULL) {
+        return;
+    }
+    mavlink_payload_catalogue_status_t cs;
+    mavlink_msg_payload_catalogue_status_decode(m, &cs);
+
+    /* How many payloads and functions a complete enumeration should reach. */
+    CHECK(cs.payload_count == 1);
+    CHECK(cs.function_count == 2);
+    /* No catalogue on the bench: clients fall back to PAYLOAD_INFO. */
+    CHECK(cs.catalogue_state == PAYLOAD_CATALOGUE_STATE_UNAVAILABLE);
+    bool digest_unfilled = true;
+    for (int i = 0; i < MAVLINK_MSG_PAYLOAD_CATALOGUE_STATUS_FIELD_DEFINITION_MANIFEST_SHA256_LEN; i++) {
+        if (cs.definition_manifest_sha256[i] != 0) {
+            digest_unfilled = false;
+        }
+    }
+    CHECK(digest_unfilled);
+    CHECK(cs.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(cs.observation_time_usec == 3000000ULL);
+    CHECK(cs.original_system_id == pm_config_bomb.system_id);
+    CHECK(cs.original_component_id == pm_config_bomb.component_id);
+    /* The answer goes back to the client that asked. */
+    CHECK(cs.requester_system_id == TEST_REQ_SYSTEM_ID);
+    CHECK(cs.requester_component_id == TEST_REQ_COMPONENT_ID);
+    CHECK(cs.target_system == TEST_REQ_SYSTEM_ID);
+    CHECK(cs.target_component == TEST_REQ_COMPONENT_ID);
+}
+
 int main(void)
 {
     test_heartbeat_keeps_generic_identity();
@@ -227,6 +269,7 @@ int main(void)
     test_payload_info_carries_identity_time_basis_and_labels();
     test_specific_function_selector_returns_that_record();
     test_selector_naming_nothing_returns_no_record();
+    test_catalogue_status_counts_state_and_digest();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

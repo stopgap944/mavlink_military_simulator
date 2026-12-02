@@ -63,6 +63,7 @@ struct pm_emit {
 struct payload_manager {
     const struct pm_config *cfg;
     uint64_t last_heartbeat_usec;
+    uint32_t catalogue_report_sequence;
 };
 
 /* Starts the manager against a configuration. Emits nothing yet; startup,
