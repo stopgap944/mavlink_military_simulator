@@ -243,9 +243,13 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                                      &out->msgs[out->count++], &state);
 }
 
-static void emit_renewals(struct payload_manager *pm, uint64_t now_usec,
-                          struct pm_emit *out)
+/* Run the renewal duty for this tick and return a bitmask of the Function
+ * indices whose state report was just emitted, so the scheduled pass can see
+ * that a due PAYLOAD_STATE rule is already answered. */
+static uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
+                             struct pm_emit *out)
 {
+    uint8_t renewed_mask = 0;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         if (!st->renewal_pending || now_usec < st->next_renewal_usec) {
@@ -257,7 +261,9 @@ static void emit_renewals(struct payload_manager *pm, uint64_t now_usec,
         }
         emit_payload_state(pm, i, now_usec, out);
         st->next_renewal_usec = now_usec + renewal_interval_usec(&pm->cfg->functions[i]);
+        renewed_mask |= (uint8_t)(1u << i);
     }
+    return renewed_mask;
 }
 
 static void emit_catalogue_status(struct payload_manager *pm,
@@ -440,10 +446,14 @@ static void handle_set_message_interval(struct payload_manager *pm,
 }
 
 /* The reports due under one rule now, each a new observation with its own
- * report_sequence and observation time. */
+ * report_sequence and observation time. A Function whose renewal already put
+ * this exact state report on the wire this tick (bit set in renewed_mask)
+ * gets no second identical copy: the rule takes the renewal's report as its
+ * scheduled observation. */
 static void emit_rule_reports(struct payload_manager *pm,
                               const struct pm_stream_rule *rule,
-                              uint64_t now_usec, struct pm_emit *out)
+                              uint64_t now_usec, uint8_t renewed_mask,
+                              struct pm_emit *out)
 {
     if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
         if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
@@ -464,6 +474,9 @@ static void emit_rule_reports(struct payload_manager *pm,
         if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
             emit_payload_info(pm, i, now_usec, out);
         } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            if ((renewed_mask >> i) & 1u) {
+                continue; /* the renewal already sent this report this tick */
+            }
             emit_payload_state(pm, i, now_usec, out);
         }
         /* Resource, inhibit and measurement reports carry a record selector
@@ -483,7 +496,7 @@ static uint32_t rule_interval_usec(const struct payload_manager *pm,
 }
 
 static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
-                                   struct pm_emit *out)
+                                   uint8_t renewed_mask, struct pm_emit *out)
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
         struct pm_stream_rule *rule = &pm->rules[i];
@@ -497,8 +510,11 @@ static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec
         if ((now_usec - rule->last_emitted_usec) < interval) {
             continue;
         }
+        /* The schedule advances whether the rule's own copy went out or the
+         * renewal's copy answered for it, so the collision does not shift the
+         * rule's rhythm. */
         rule->last_emitted_usec = now_usec;
-        emit_rule_reports(pm, rule, now_usec, out);
+        emit_rule_reports(pm, rule, now_usec, renewed_mask, out);
     }
 }
 
@@ -626,9 +642,9 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         pm->last_heartbeat_usec = now_usec;
     }
 
-    emit_renewals(pm, now_usec, out);
+    uint8_t renewed_mask = emit_renewals(pm, now_usec, out);
 
-    emit_scheduled_reports(pm, now_usec, out);
+    emit_scheduled_reports(pm, now_usec, renewed_mask, out);
 }
 
 void payload_manager_select_function(struct payload_manager *pm,

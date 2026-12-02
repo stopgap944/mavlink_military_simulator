@@ -154,13 +154,24 @@ struct payload_manager {
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
 };
 
-/* Starts the manager against a configuration. Emits nothing yet; startup,
- * change and renewal reports arrive with the renewal ticket. */
+/* Starts the manager against a configuration. Emits nothing yet: unsolicited
+ * intervals default to zero, so heartbeat, change reports and the renewal
+ * duty of a live Function are the only unsolicited traffic. */
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
- * clock in microseconds. Emits the heartbeat and every report due under an
- * installed stream rule.
+ * clock in microseconds. Emits the heartbeat, the state reports due from the
+ * renewal duty, and every report due under an installed stream rule.
+ *
+ * Renewal duty (contract): a Function in arming, armed, activating, active or
+ * deactivating renews its state report at no more than half the validity
+ * period the report carries; a Function that has left those conditions keeps
+ * renewing the new state for three validity periods, then goes quiet. The
+ * renewals come from the safety reserve — they are not stream rules and are
+ * unaffected by what the client installs. Where a renewal and a due
+ * PAYLOAD_STATE rule report collide on one tick for one Function, the renewal
+ * is sent and the rule takes that same copy as its scheduled observation:
+ * one report on the wire, and the rule's rhythm carries on.
  *
  * Heartbeat mirror rule (contract): HEARTBEAT.custom_mode mirrors activation
  * state as a convenience for a generic ground station, never an authority.
