@@ -37,3 +37,13 @@ target_include_directories(test_payload_manager_intervals PRIVATE
 target_compile_options(test_payload_manager_intervals PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME payload_manager_intervals COMMAND test_payload_manager_intervals)
+
+add_executable(test_per_function_arming
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_per_function_arming.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_per_function_arming PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_per_function_arming PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME per_function_arming COMMAND test_per_function_arming)

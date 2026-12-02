@@ -55,6 +55,11 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
         /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
         pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
     }
+    /* The operator input starts driving the first Function; selection is local
+     * and emits nothing, so moving it later never arms or disarms. */
+    if (cfg->function_count > 0) {
+        pm->selected_function_id = cfg->functions[0].function_id;
+    }
 }
 
 /* ---- Stubs for later tickets ----
@@ -527,6 +532,232 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
     emit_scheduled_reports(pm, now_usec, out);
 }
 
+void payload_manager_select_function(struct payload_manager *pm,
+                                     uint16_t function_id, struct pm_emit *out)
+{
+    out->count = 0;
+    pm->selected_function_id = function_id;
+}
+
+/* The capability a generic operation requires, 0 for an operation that is not
+ * one of the generic set (PROFILE, NONE, an unrecognised value). Never compare
+ * an operation value against a state or another enum: the codewords collide. */
+static uint32_t capability_for_operation(uint8_t operation)
+{
+    switch (operation) {
+    case PAYLOAD_OPERATION_ARM:
+        return PAYLOAD_CAPABILITY_FLAGS_ARM;
+    case PAYLOAD_OPERATION_DISARM:
+        return PAYLOAD_CAPABILITY_FLAGS_DISARM;
+    case PAYLOAD_OPERATION_ACTIVATE:
+        return PAYLOAD_CAPABILITY_FLAGS_ACTIVATE;
+    case PAYLOAD_OPERATION_DEACTIVATE:
+        return PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE;
+    case PAYLOAD_OPERATION_RESET:
+        return PAYLOAD_CAPABILITY_FLAGS_RESET;
+    case PAYLOAD_OPERATION_RUN_SELF_TEST:
+        return PAYLOAD_CAPABILITY_FLAGS_SELF_TEST;
+    default:
+        return 0;
+    }
+}
+
+/* Index of a recorded request matching the duplicate key, or -1. */
+static int8_t find_operation_record(const struct payload_manager *pm,
+                                    uint8_t req_sys, uint8_t req_comp,
+                                    uint32_t session, uint32_t request_id)
+{
+    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
+        const struct pm_operation_record *r = &pm->operation_records[i];
+        if (r->used && r->requester_system_id == req_sys &&
+            r->requester_component_id == req_comp && r->session_id == session &&
+            r->request_id == request_id) {
+            return (int8_t)i;
+        }
+    }
+    return -1;
+}
+
+/* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
+ * stage and result are passed so the same record answers a fresh request, a
+ * duplicate (UNKNOWN/DUPLICATE) and a cancel (recorded outcome, cancel time).
+ * preempting_change_source is an extension; left UNKNOWN it trims off the wire
+ * and a receiver reads it back as 0, so encode carries the whole struct. */
+static void emit_operation_status(const struct payload_manager *pm,
+                                  const struct pm_operation_record *rec,
+                                  uint8_t target_sys, uint8_t target_comp,
+                                  uint64_t now_usec, uint64_t cancel_time_usec,
+                                  uint8_t stage, uint16_t result,
+                                  struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    mavlink_payload_operation_status_t s;
+    memset(&s, 0, sizeof(s));
+    s.result_time_usec = now_usec;
+    s.requested_instance_epoch = rec->requested_instance_epoch;
+    s.current_instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    s.cancel_time_usec = cancel_time_usec;
+    s.request_id = rec->request_id;
+    s.session_id = rec->session_id;
+    s.descriptor_revision = rec->descriptor_revision;
+    s.payload_id = rec->payload_id;
+    s.function_id = rec->function_id;
+    s.profile_version = rec->profile_version;
+    s.action_id = rec->action_id;
+    s.property_id = rec->property_id;
+    s.binding_id = rec->binding_id;
+    s.result = result;
+    s.responder_system_id = pm->cfg->system_id;
+    s.responder_component_id = pm->cfg->component_id;
+    s.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    s.operation = rec->operation;
+    s.stage = stage;
+    s.progress_pct = 255; /* unknown / not applicable */
+    s.output_len = 0;     /* generic operations carry no output */
+    s.target_system = target_sys;
+    s.target_component = target_comp;
+    s.requester_system_id = rec->requester_system_id;
+    s.requester_component_id = rec->requester_component_id;
+    mavlink_msg_payload_operation_status_encode(pm->cfg->system_id,
+                                                pm->cfg->component_id,
+                                                &out->msgs[out->count++], &s);
+}
+
+static void handle_operation_request(struct payload_manager *pm,
+                                     const mavlink_message_t *msg,
+                                     uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_payload_operation_request_t req;
+    mavlink_msg_payload_operation_request_decode(msg, &req);
+
+    if (req.target_system != 0 && req.target_system != pm->cfg->system_id) {
+        return;
+    }
+    if (req.target_component != 0 && req.target_component != pm->cfg->component_id) {
+        return;
+    }
+
+    int8_t fn_index = -1;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (pm->cfg->functions[i].function_id == req.function_id) {
+            fn_index = i;
+            break;
+        }
+    }
+    if (fn_index < 0) {
+        return;
+    }
+
+    /* Copy the correlation fields up front; a fresh request stores them and any
+     * answer echoes them back unchanged. */
+    struct pm_operation_record rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.used = true;
+    rec.requester_system_id = req.requester_system_id;
+    rec.requester_component_id = req.requester_component_id;
+    rec.session_id = req.session_id;
+    rec.request_id = req.request_id;
+    rec.operation = req.operation;
+    rec.payload_id = req.payload_id;
+    rec.function_id = req.function_id;
+    rec.profile_version = req.profile_version;
+    rec.action_id = req.action_id;
+    rec.property_id = req.property_id;
+    rec.binding_id = req.binding_id;
+    rec.requested_instance_epoch = req.instance_epoch;
+    rec.descriptor_revision = req.descriptor_revision;
+
+    /* A resend on the same requester, session and request key is answered as a
+     * duplicate and never re-runs the operation, so a lossy link cannot
+     * double-answer or double-apply. */
+    if (find_operation_record(pm, req.requester_system_id, req.requester_component_id,
+                              req.session_id, req.request_id) >= 0) {
+        emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+                              PAYLOAD_OPERATION_STAGE_UNKNOWN,
+                              PAYLOAD_OPERATION_RESULT_DUPLICATE, out);
+        return;
+    }
+
+    struct pm_function_state *st = &pm->functions[fn_index];
+    uint32_t needed = capability_for_operation(req.operation);
+    uint8_t stage;
+    uint16_t result;
+    bool report_state = false;
+
+    if (needed == 0 || (pm->cfg->functions[fn_index].capability_flags & needed) == 0) {
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
+               st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED) {
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_WRONG_STATE;
+    } else {
+        /* Accepted. Arming moves the addressed Function on its own ladder and
+         * nothing fans out; an already-satisfied request changes no state. The
+         * real ACTIVATE run belongs to the activation ticket, so here an armed
+         * Function is accepted without changing state. */
+        if (req.operation == PAYLOAD_OPERATION_ARM &&
+            st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED) {
+            st->activation_state = PAYLOAD_ACTIVATION_STATE_ARMED;
+            report_state = true;
+        } else if (req.operation == PAYLOAD_OPERATION_DISARM &&
+                   st->activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED) {
+            st->activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+            report_state = true;
+        }
+        stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+        result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+    }
+    rec.stage = stage;
+    rec.result = result;
+
+    emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+                          stage, result, out);
+    if (report_state) {
+        emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
+    }
+
+    pm->operation_records[pm->next_operation_record] = rec;
+    pm->next_operation_record =
+        (uint8_t)((pm->next_operation_record + 1) % PM_MAX_OPERATION_RECORDS);
+}
+
+static void handle_operation_cancel(struct payload_manager *pm,
+                                    const mavlink_message_t *msg, uint64_t now_usec,
+                                    struct pm_emit *out)
+{
+    mavlink_payload_operation_cancel_t cancel;
+    mavlink_msg_payload_operation_cancel_decode(msg, &cancel);
+
+    if (cancel.target_system != 0 && cancel.target_system != pm->cfg->system_id) {
+        return;
+    }
+    if (cancel.target_component != 0 &&
+        cancel.target_component != pm->cfg->component_id) {
+        return;
+    }
+
+    int8_t idx = find_operation_record(pm, cancel.requester_system_id,
+                                       cancel.requester_component_id,
+                                       cancel.session_id, cancel.request_id);
+    if (idx < 0) {
+        return;
+    }
+    const struct pm_operation_record *rec = &pm->operation_records[idx];
+    if (rec->payload_id != cancel.payload_id || rec->function_id != cancel.function_id) {
+        return;
+    }
+
+    /* Answer under the target's status key with the cancel's own time, carrying
+     * the recorded outcome. Arming completes synchronously, so nothing is
+     * undone; a running activation is the activation ticket's to preempt. */
+    emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+                          cancel.request_time_usec, rec->stage, rec->result, out);
+}
+
+
 /* Answer a client's TIMESYNC request (tc1 == 0) from the same monotonic
  * clock the reports stamp, converted to the nanoseconds TIMESYNC carries, so
  * a client can age reports without a real-time clock. A TIMESYNC with tc1
@@ -561,6 +792,12 @@ void payload_manager_handle_message(struct payload_manager *pm,
         break;
     case MAVLINK_MSG_ID_TIMESYNC:
         handle_timesync(pm, msg, now_usec, out);
+        break;
+    case MAVLINK_MSG_ID_PAYLOAD_OPERATION_REQUEST:
+        handle_operation_request(pm, msg, now_usec, out);
+        break;
+    case MAVLINK_MSG_ID_PAYLOAD_OPERATION_CANCEL:
+        handle_operation_cancel(pm, msg, now_usec, out);
         break;
     default:
         break;

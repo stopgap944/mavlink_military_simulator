@@ -22,6 +22,10 @@
 #define PM_MAX_FUNCTIONS 4
 #define PM_MAX_EMIT 8
 #define PM_MAX_STREAM_RULES 8
+/* Recent operation requests held for duplicate suppression and to answer a
+ * cancellation from the recorded outcome. A single client on the bench link
+ * does not outrun this; the slot is reused round-robin once it wraps. */
+#define PM_MAX_OPERATION_RECORDS 4
 #define PM_HEARTBEAT_INTERVAL_USEC 1000000ULL
 
 /* The reports a client can install a stream rule for, in the order
@@ -99,10 +103,36 @@ struct pm_function_state {
     uint32_t report_sequence; /* rises with every state report for this Function */
 };
 
+/* One processed operation request, kept so a resend on the same requester,
+ * session and request key is answered as a duplicate rather than re-run, and
+ * so a cancellation can be answered from the recorded outcome. The correlation
+ * fields are copied from the request so any answer echoes them back. */
+struct pm_operation_record {
+    bool used;
+    uint8_t requester_system_id;   /* duplicate key: requester, session, request */
+    uint8_t requester_component_id;
+    uint32_t session_id;
+    uint32_t request_id;
+    uint8_t operation;             /* PAYLOAD_OPERATION, echoed in the status */
+    uint16_t payload_id;
+    uint16_t function_id;
+    uint16_t profile_version;
+    uint16_t action_id;
+    uint16_t property_id;
+    uint16_t binding_id;
+    uint64_t requested_instance_epoch;
+    uint32_t descriptor_revision;
+    uint8_t stage;                 /* PAYLOAD_OPERATION_STAGE, the recorded outcome */
+    uint16_t result;               /* PAYLOAD_OPERATION_RESULT, the recorded outcome */
+};
+
 struct payload_manager {
     const struct pm_config *cfg;
     uint64_t last_heartbeat_usec;
     uint32_t catalogue_report_sequence;
+    uint16_t selected_function_id; /* which Function the operator input drives */
+    uint8_t next_operation_record;
+    struct pm_operation_record operation_records[PM_MAX_OPERATION_RECORDS];
     struct pm_function_state functions[PM_MAX_FUNCTIONS];
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
@@ -115,15 +145,30 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
  * clock in microseconds. Emits the heartbeat and every report due under an
- * installed stream rule. */
+ * installed stream rule.
+ *
+ * Heartbeat mirror rule (contract): HEARTBEAT.custom_mode mirrors activation
+ * state as a convenience for a generic ground station, never an authority.
+ * Each Function reports its own ladder position in its own PAYLOAD_STATE; the
+ * single heartbeat cannot show two Functions at once, so where they differ
+ * custom_mode carries the most advanced activation state across them. A client
+ * that needs per-Function state reads PAYLOAD_STATE, not the heartbeat. */
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out);
 
+/* Moves which Function an operator input drives. This is a local act on the
+ * device: it changes no Function's arming and emits nothing at all, which is
+ * why changing the selected Mode can never arm or disarm anything. */
+void payload_manager_select_function(struct payload_manager *pm,
+                                     uint16_t function_id, struct pm_emit *out);
+
 /* One inbound MAVLink message from the bench link. The core answers what it
  * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,
- * TIMESYNC) into out, answers a command it cannot carry or does not know with
- * the matching COMMAND_ACK result, and ignores the rest, including the
- * ESAD-specific messages the board still consumes. */
+ * TIMESYNC, PAYLOAD_OPERATION_REQUEST and PAYLOAD_OPERATION_CANCEL) into out,
+ * answers a command it cannot carry or does not know with the matching
+ * COMMAND_ACK result, and ignores the rest, including the ESAD-specific
+ * messages the board still consumes. An operation request is answered with
+ * PAYLOAD_OPERATION_STATUS, never with a COMMAND_ACK. */
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,
                                     uint64_t now_usec, struct pm_emit *out);
