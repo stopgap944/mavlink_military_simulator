@@ -8,16 +8,6 @@ if(NOT EXISTS "${DIALECT_INCLUDE_DIR}/military/mavlink.h")
     "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")
 endif()
 
-add_executable(test_esad_state
-  "${CMAKE_CURRENT_SOURCE_DIR}/test_esad_state.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../src/esad_state.c")
-target_include_directories(test_esad_state PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
-  "${DIALECT_INCLUDE_DIR}")
-target_compile_options(test_esad_state PRIVATE -Wno-address-of-packed-member)
-
-add_test(NAME esad_state COMMAND test_esad_state)
-
 add_executable(test_payload_manager
   "${CMAKE_CURRENT_SOURCE_DIR}/test_payload_manager.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")

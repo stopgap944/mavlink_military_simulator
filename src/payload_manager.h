@@ -346,8 +346,10 @@ void payload_manager_select_function(struct payload_manager *pm,
  * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,
  * TIMESYNC, PAYLOAD_OPERATION_REQUEST and PAYLOAD_OPERATION_CANCEL) into out,
  * answers a command it cannot carry or does not know with the matching
- * COMMAND_ACK result, and ignores the rest, including the ESAD-specific
- * messages the board still consumes. An operation request is answered with
+ * COMMAND_ACK result, and ignores the rest — including an ESAD-specific frame
+ * a legacy client puts on the connector, which nothing consumes any more: the
+ * ESAD track lives below the connector, and the board neither assembles nor
+ * decodes it. An operation request is answered with
  * PAYLOAD_OPERATION_STATUS, never with a COMMAND_ACK. With the signing switch
  * on, an unsigned frame other than SETUP_SIGNING is dropped here without an
  * answer, per the dialect's signing rule. */

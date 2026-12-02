@@ -7,20 +7,14 @@
 #include <string.h>
 #include <military/mavlink.h>
 
-#include "esad_state.h"
 #include "payload_manager.h"
 
 #define CHUNK 64
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
 
-#define ESAD_MAV_SYSTEM_ID    2
-#define ESAD_MAV_COMPONENT_ID 190
-
-#define ESAD_HEARTBEAT_INTERVAL_MS 1000
-#define ESAD_TICK_TIMEOUT_MS       100
-
-#define ESAD_ARM_LED_BLINK_HALF_PERIOD_MS 100
+#define MAV_TICK_TIMEOUT_MS           100
+#define ARM_LED_BLINK_HALF_PERIOD_MS  100
 
 struct rx_block {
     void *fifo_reserved;
@@ -33,6 +27,10 @@ K_FIFO_DEFINE(rx_fifo);
 
 static const struct device *const mav_uart = DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
 static const struct gpio_dt_spec arm_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+
+/* The one Payload Manager this board runs: the board owns the wire and this
+ * object, and decides nothing about the protocol itself. */
+static struct payload_manager pm;
 
 void uart_cb(const struct device *dev, void *user_data) {
     uart_irq_update(dev);
@@ -55,31 +53,9 @@ void uart_cb(const struct device *dev, void *user_data) {
     }
 }
 
-static void send_esad_state(const struct esad_sim_state *sim)
-{
-    mavlink_esad_state_t wire_state;
-    esad_sim_fill_esad_state(sim, (uint64_t)k_uptime_get() * 1000ULL, &wire_state);
-
-    mavlink_message_t msg;
-    mavlink_msg_esad_state_pack(ESAD_MAV_SYSTEM_ID, ESAD_MAV_COMPONENT_ID, &msg,
-                                wire_state.time_usec, wire_state.esad_id,
-                                wire_state.arming_challenge_hash, wire_state.fault_flags,
-                                wire_state.input_1, wire_state.input_2,
-                                wire_state.sw_version_hash, wire_state.arming_status,
-                                wire_state.munition_status, wire_state.ignition_status,
-                                wire_state.munition_type, wire_state.store_id,
-                                wire_state.pin_state, wire_state.arm_delay_setting,
-                                wire_state.arm_delay_remaining_s, wire_state.trigger_distance_mode,
-                                wire_state.track_uid);
-
-    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
-    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-    for (uint16_t i = 0; i < len; i++) {
-        uart_poll_out(mav_uart, buf[i]);
-    }
-}
-
-/* The board transmits what the core wants sent; it decides nothing. */
+/* The board transmits what the core wants sent; it decides nothing. No
+ * ESAD-specific frame is assembled here: the connector carries the core's
+ * emit set and nothing else. */
 static void transmit_emit(struct pm_emit *out)
 {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
@@ -91,21 +67,36 @@ static void transmit_emit(struct pm_emit *out)
     }
 }
 
-static void update_arm_led(const struct esad_sim_state *sim, int64_t now_ms)
+/* Device-side indication only, never protocol: the led mirrors the payload's
+ * activation state the way the heartbeat's custom_mode does, taking the most
+ * advanced Function on the ladder. Lit while a Function is armed, blinking
+ * once an Activation has run, out while every Function is disarmed. */
+static uint8_t most_advanced_activation_state(void)
+{
+    uint8_t advanced = PAYLOAD_ACTIVATION_STATE_DISARMED;
+
+    for (uint8_t i = 0; i < pm.cfg->function_count; i++) {
+        if (pm.functions[i].activation_state > advanced) {
+            advanced = pm.functions[i].activation_state;
+        }
+    }
+    return advanced;
+}
+
+static void update_arm_led(int64_t now_ms)
 {
     static int64_t last_led_toggle_ms = 0;
+    uint8_t advanced = most_advanced_activation_state();
 
-    if (sim->ignition_status == MAVLINK_M_ESAD_IGNITION_FIRED) {
-        if ((now_ms - last_led_toggle_ms) >= ESAD_ARM_LED_BLINK_HALF_PERIOD_MS) {
+    if (advanced >= PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+        if ((now_ms - last_led_toggle_ms) >= ARM_LED_BLINK_HALF_PERIOD_MS) {
             gpio_pin_toggle_dt(&arm_led);
             last_led_toggle_ms = now_ms;
         }
     } else {
-        gpio_pin_set_dt(&arm_led, sim->arming_status == MAVLINK_M_ESAD_ARMING_ARMED);
+        gpio_pin_set_dt(&arm_led, advanced == PAYLOAD_ACTIVATION_STATE_ARMED);
     }
 }
-
-static struct payload_manager pm;
 
 /* Key material stays in the board layer. No well-known bench key is
  * invented and no assignment mechanism is assumed: the integrator fills
@@ -197,8 +188,6 @@ void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
     static struct pm_config active_cfg;
-    struct esad_sim_state sim;
-    esad_sim_init(&sim);
 #if IS_ENABLED(CONFIG_SETTINGS)
     settings_subsys_init();
     settings_load();
@@ -212,12 +201,10 @@ void mav_thread(void *p1, void *p2, void *p3) {
     payload_manager_init(&pm, &active_cfg);
     wire_signing();
 
-    int64_t last_heartbeat_ms = 0;
     struct pm_emit emit;
 
     while (1) {
-        struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(ESAD_TICK_TIMEOUT_MS));
-        bool state_changed = false;
+        struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(MAV_TICK_TIMEOUT_MS));
 
         int64_t now_ms = k_uptime_get();
         uint64_t now_usec = (uint64_t)now_ms * 1000ULL;
@@ -225,13 +212,8 @@ void mav_thread(void *p1, void *p2, void *p3) {
         if (blk != NULL) {
             for (size_t i = 0; i < blk->len; i++) {
                 if (mavlink_parse_char(MAVLINK_COMM_0, blk->data[i], &msg, &status)) {
-                    if (msg.msgid == MAVLINK_MSG_ID_ESAD_ARMING) {
-                        mavlink_esad_arming_t arming;
-                        mavlink_msg_esad_arming_decode(&msg, &arming);
-                        if (esad_sim_handle_arming_request(&sim, arming.arming_request)) {
-                            state_changed = true;
-                        }
-                    }
+                    /* The board decodes no frame of its own: every inbound
+                     * message goes to the core as it came off the wire. */
                     payload_manager_handle_message(&pm, &msg, now_usec, &emit);
                     transmit_emit(&emit);
                 }
@@ -239,20 +221,10 @@ void mav_thread(void *p1, void *p2, void *p3) {
             k_mem_slab_free(&rx_slab, blk);
         }
 
-        if (esad_sim_tick(&sim, now_ms)) {
-            state_changed = true;
-        }
-
-        update_arm_led(&sim, now_ms);
-
         payload_manager_tick(&pm, now_usec, &emit);
         transmit_emit(&emit);
 
-        bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
-        if (heartbeat_due || state_changed) {
-            send_esad_state(&sim);
-            last_heartbeat_ms = now_ms;
-        }
+        update_arm_led(now_ms);
     }
 }
 
