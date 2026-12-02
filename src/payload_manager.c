@@ -1492,6 +1492,15 @@ static void handle_operation_request(struct payload_manager *pm,
     if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (pm->fault.active) {
+        /* The payload's own fault refuses operations — a Fail-safe most of
+         * all, since nothing short of a restart commands it back into action.
+         * The refusal names the inhibited result rather than a bare
+         * unavailability, and the fault's record goes out beside the answer so
+         * the Client can see what is holding; the operation changes nothing. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_INHIBITED;
+        report_inhibit = true;
     } else if (req.operation == PAYLOAD_OPERATION_ARM && pm_inhibit_holds(pm)) {
         /* Arming before the window closes is refused, and the refusal names
          * an inhibited result rather than a bare unavailability; the
@@ -1598,6 +1607,10 @@ static void handle_operation_request(struct payload_manager *pm,
         }
         if (pm->link_loss.active) {
             emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
+                                          req.function_id, now_usec, out);
+        }
+        if (pm->fault.active) {
+            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_FAULT,
                                           req.function_id, now_usec, out);
         }
     }

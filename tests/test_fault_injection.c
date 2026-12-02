@@ -189,6 +189,97 @@ static mavlink_payload_inhibit_t first_fault_record(void)
     return rec;
 }
 
+static void inject_request_message(uint32_t message_id, uint64_t now_usec)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  MAV_CMD_REQUEST_MESSAGE, 0,
+                                  (float)message_id, 0.0f, 0.0f, 0.0f, 0.0f,
+                                  0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+}
+
+/* A fault landing while the other records are quiet still refuses with a
+ * reason: the status names the inhibited result and the fault's own record is
+ * filed beside it, so a Client is never told "unavailable" bare. */
+static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_FAIL_SAFE, 777u);
+
+    uint64_t landed_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     TEST_GAP_MAX_USEC +
+                                                     TEST_STEP_USEC);
+    CHECK(landed_at != 0);
+
+    mavlink_payload_state_t st = first_state_for(2);
+    CHECK(st.function_id == 2);
+    CHECK(st.health == PAYLOAD_HEALTH_FAULT);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_UNAVAILABLE);
+    mavlink_payload_inhibit_t rec = first_fault_record();
+    CHECK(rec.inhibit_id == PM_INHIBIT_ID_FAULT);
+    /* FAULT rather than ACTIVE: this record will not clear on a timer. */
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
+    CHECK(rec.inhibit_reason == PAYLOAD_INHIBIT_REASON_HEALTH);
+
+    /* The reboot the Fail-safe needs is the board's to perform: it asks. */
+    CHECK(payload_manager_needs_restart(&pm));
+
+    /* Every generic operation is refused while it holds, each naming the
+     * inhibited result beside the record that is holding. */
+    const uint8_t refused[] = {
+        PAYLOAD_OPERATION_ARM,        PAYLOAD_OPERATION_DISARM,
+        PAYLOAD_OPERATION_ACTIVATE,   PAYLOAD_OPERATION_DEACTIVATE,
+        PAYLOAD_OPERATION_RESET,      PAYLOAD_OPERATION_RUN_SELF_TEST,
+    };
+    bool all_refused = true;
+    bool all_name_the_record = true;
+    for (unsigned int i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        inject_operation_request(refused[i], 1, 100u + i,
+                                 landed_at + 10000ULL * (i + 1u));
+        mavlink_payload_operation_status_t s = first_operation_status();
+        if (s.stage != PAYLOAD_OPERATION_STAGE_REJECTED ||
+            s.result != PAYLOAD_OPERATION_RESULT_INHIBITED) {
+            all_refused = false;
+        }
+        if (emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) != 1 ||
+            first_fault_record().inhibit_state != PAYLOAD_INHIBIT_STATE_FAULT) {
+            all_name_the_record = false;
+        }
+    }
+    CHECK(all_refused);
+    CHECK(all_name_the_record);
+
+    /* Refusing did nothing to it: no operation commands a Fail-safe out, and
+     * the reboot is still owed. */
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, landed_at + 700000ULL);
+    mavlink_payload_state_t held = first_state_for(1);
+    CHECK(held.health == PAYLOAD_HEALTH_FAULT);
+    CHECK(held.availability == PAYLOAD_AVAILABILITY_UNAVAILABLE);
+    CHECK(payload_manager_needs_restart(&pm));
+
+    /* The real device reboot from the restart ticket is what clears it: the
+     * board re-initialises the core, the manager epoch moves on, and the fresh
+     * Instance reads nominal and takes an arm again. */
+    fault_boot(PM_FAULT_PROFILE_FAIL_SAFE, 777u);
+    CHECK(!payload_manager_needs_restart(&pm));
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 1500000ULL);
+    mavlink_payload_catalogue_status_t cs;
+    mavlink_msg_payload_catalogue_status_decode(
+        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
+    CHECK(cs.manager_epoch == 2);
+
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, 1520000ULL);
+    mavlink_payload_state_t rebooted = first_state_for(1);
+    CHECK(rebooted.health == PAYLOAD_HEALTH_NOMINAL);
+    CHECK(rebooted.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 200, 1540000ULL);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
 /* A self-clearing fault lands on the seeded timer, holds for its configured
  * time across all three axes at once, then expires on its own timer with no
  * client action, and the payload takes an arm again by itself. */
@@ -240,6 +331,7 @@ static void test_self_clearing_fault_expires_and_returns_to_service(void)
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
+    test_fail_safe_holds_until_restart_and_refuses_operations();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
