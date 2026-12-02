@@ -235,6 +235,12 @@ void mav_thread(void *p1, void *p2, void *p3) {
     active_cfg.fault_seed = CONFIG_PGM_FAULT_SEED;
     active_cfg.bench_time_scale =
         (float)CONFIG_PGM_ARM_DELAY_SCALE_PERCENT / 100.0f;
+    /* Signing, off by default: one build flag, not a table edit. The flag
+     * raises the table's signing_enabled for this image; a table that asks
+     * for signing keeps it either way, and the core turns the one field into
+     * both directions of the switch (see ADR-0006). */
+    active_cfg.signing_enabled = IS_ENABLED(CONFIG_PGM_SIGNING_ENABLED) ||
+                                 active_cfg.signing_enabled;
     payload_manager_init(&pm, &active_cfg);
     wire_signing();
 

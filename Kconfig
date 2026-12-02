@@ -63,6 +63,20 @@ config PGM_ARM_DELAY_SCALE_PERCENT
 	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
 	  which is what an image for a drone carries; 50 halves the window.
 
+config PGM_SIGNING_ENABLED
+	bool "Sign the MAVLink traffic on the bench link"
+	default n
+	help
+	  The signing switch at build time, off by default: the device speaks
+	  unsigned and accepts unsigned inbound. Turning it on signs outbound
+	  traffic and arms the rule that drops unsigned inbound frames except
+	  SETUP_SIGNING, so the two directions can never disagree and strand
+	  the link. It raises the payload table's signing_enabled for this
+	  build — a table that says nothing still boots unsigned — so signing
+	  is one configuration change, not an edit to the table. Key material
+	  stays the integrator-filled bench_secret_key in the board layer;
+	  see ADR-0006.
+
 endmenu
 
 source "Kconfig.zephyr"

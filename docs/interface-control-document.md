@@ -356,11 +356,12 @@ Freshness is the Client's to compute. A stale `ACTIVE` inhibit record means hold
 readiness; readiness is a fresh report showing `CLEAR`.
 
 **Signing sits behind one switch that is off** (`pm_config.signing_enabled`; see ADR-0006).
-Turning it on is a change to the payload table — there is no Kconfig knob for it. The same
-switch signs outbound traffic and arms the rule that drops unsigned inbound frames, so a
-receiver can never silently discard the only traffic the bench produces: while off, every
-unsigned frame is accepted; while on, only `SETUP_SIGNING` passes unsigned and a dropped frame
-gets no answer.
+For a bench run it is one build-time setting — `CONFIG_PGM_SIGNING_ENABLED`, default off,
+which raises the table field for that image; no table edit is needed and a table that
+declares signing keeps it either way. The same switch signs outbound traffic and arms the
+rule that drops unsigned inbound frames, so a receiver can never silently discard the only
+traffic the bench produces: while off, every unsigned frame is accepted; while on, only
+`SETUP_SIGNING` passes unsigned and a dropped frame gets no answer.
 
 Signing timestamp rules:
 

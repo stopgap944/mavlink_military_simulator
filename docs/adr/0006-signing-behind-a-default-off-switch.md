@@ -45,3 +45,13 @@ key material is a placeholder the integrator fills.
 - A Kconfig knob. Turning signing on is a change to the payload table, not a build-time
   option, so an image for a drone is unsigned without anyone having to remember to turn a
   option off.
+
+## Amendment (review round, 2026-12-02)
+
+The foreclosed item stands foreclosed only until the review round asked for signing to be
+one configuration change away. `CONFIG_PGM_SIGNING_ENABLED` (default off) raises
+`pm_config.signing_enabled` for that build, so a bench run turns signing on with one build
+flag and no edit to the payload table; a table that declares signing keeps it either way.
+Everything else in this record still holds: the switch is one and off by default, owns both
+directions, and an image that says nothing builds unsigned. Key provisioning, the clock
+basis and the freshness window are untouched by the knob.
