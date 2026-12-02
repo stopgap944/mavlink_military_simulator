@@ -108,9 +108,40 @@ static void test_first_boot_starts_at_epoch_one_and_persists_it(void)
     CHECK(info.instance_epoch == 1);
 }
 
+/* Every restart — a power cycle included, since the shimmed store outlives
+ * the manager the way the settings partition outlives the device — issues an
+ * instance epoch greater than every value seen before, and the reports carry
+ * exactly what storage holds. */
+static void test_instance_epoch_grows_monotonically_across_restarts(void)
+{
+    memset(&store, 0, sizeof(store));
+
+    uint64_t highest_seen = 0;
+    bool monotonic = true;
+    bool reports_match_storage = true;
+    for (unsigned int boot = 0; boot < 5; boot++) {
+        device_boot();
+        inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, 1000000ULL);
+        mavlink_payload_state_t st;
+        mavlink_msg_payload_state_decode(emit_first(MAVLINK_MSG_ID_PAYLOAD_STATE), &st);
+        if (st.instance_epoch <= highest_seen) {
+            monotonic = false;
+        }
+        if (store.instance_epoch != st.instance_epoch) {
+            reports_match_storage = false;
+        }
+        highest_seen = st.instance_epoch;
+    }
+    CHECK(monotonic);
+    CHECK(reports_match_storage);
+    CHECK(highest_seen == 5);
+    CHECK(store.write_count == 5);
+}
+
 int main(void)
 {
     test_first_boot_starts_at_epoch_one_and_persists_it();
+    test_instance_epoch_grows_monotonically_across_restarts();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
