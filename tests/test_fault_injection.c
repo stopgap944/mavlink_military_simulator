@@ -525,6 +525,183 @@ static void test_both_fault_classes_in_one_log(void)
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
 }
 
+static void inject_set_interval(uint32_t message_id, float interval_usec,
+                                uint64_t now_usec)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                  (float)message_id, interval_usec,
+                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+}
+
+/* ---- Replayability ----
+ *
+ * The claim a surprising bench run can be replayed exactly rests on this: the
+ * same seed, the same injected clock sequence and the same inbound traffic
+ * emit the same messages. One scripted session, captured message for message,
+ * run twice and compared. */
+#define REPLAY_LOG_MAX 400
+
+struct replay_log {
+    mavlink_message_t msgs[REPLAY_LOG_MAX];
+    unsigned count;
+    bool overflowed;
+};
+
+static struct replay_log log_a;
+static struct replay_log log_b;
+static struct replay_log log_c;
+
+static void replay_capture(struct replay_log *log)
+{
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (log->count == REPLAY_LOG_MAX) {
+            log->overflowed = true;
+            return;
+        }
+        log->msgs[log->count++] = out.msgs[i];
+    }
+}
+
+/* The scripted session: one clock sequence, one client, nothing random left to
+ * the runtime. */
+static void run_replay_session(struct replay_log *log, uint8_t profile,
+                               uint32_t seed)
+{
+    memset(log, 0, sizeof(*log));
+    stored_instance_epoch = 0;
+    fault_boot(profile, seed);
+
+    for (unsigned int step = 0; step < 40u; step++) {
+        uint64_t t = TEST_FIRST_TICK_USEC + (uint64_t)step * TEST_STEP_USEC;
+
+        payload_manager_tick(&pm, t, &out);
+        replay_capture(log);
+
+        switch (step) {
+        case 2:
+            inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 200000.0f, t);
+            replay_capture(log);
+            break;
+        case 5:
+            inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 11, t);
+            replay_capture(log);
+            break;
+        case 8:
+            payload_manager_report_link(&pm, true, t, &out);
+            replay_capture(log);
+            break;
+        case 11:
+            inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 12, t);
+            replay_capture(log);
+            break;
+        case 14:
+            payload_manager_report_link(&pm, false, t, &out);
+            replay_capture(log);
+            break;
+        case 17:
+            inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, t);
+            replay_capture(log);
+            break;
+        case 21:
+            inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 13, t);
+            replay_capture(log);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+/* Same messages, in the same order, each carrying the same fields. Compared on
+ * message content — kind and payload — not on the whole frame: the library
+ * counts packet sequence numbers per channel for the life of the process, so
+ * the counter keeps running across a restart and says where the frame sat in
+ * the log rather than what the Payload Manager decided to emit. The checksum is
+ * derived from the content, so equal payloads mean equal frames apart from it. */
+static bool replay_logs_equal(const struct replay_log *a, const struct replay_log *b)
+{
+    if (a->count != b->count || a->overflowed || b->overflowed || a->count == 0) {
+        return false;
+    }
+    for (unsigned int i = 0; i < a->count; i++) {
+        const mavlink_message_t *ma = &a->msgs[i];
+        const mavlink_message_t *mb = &b->msgs[i];
+        if (ma->msgid != mb->msgid || ma->len != mb->len) {
+            return false;
+        }
+        if (memcmp(_MAV_PAYLOAD(ma), _MAV_PAYLOAD(mb), ma->len) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The observation time of the first state report in the log that shows the
+ * payload not healthy: when the fault landed. */
+static uint64_t replay_first_unhealthy_time(const struct replay_log *log)
+{
+    for (unsigned int i = 0; i < log->count; i++) {
+        if (log->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            continue;
+        }
+        mavlink_payload_state_t st;
+        mavlink_msg_payload_state_decode(&log->msgs[i], &st);
+        if (st.health != PAYLOAD_HEALTH_NOMINAL) {
+            return st.observation_time_usec;
+        }
+    }
+    return 0;
+}
+
+/* Does this log hold both a fault landing and a fault clearing? A replay test
+ * that compared two empty runs would prove nothing. */
+static bool replay_log_holds_a_fault_and_a_clear(const struct replay_log *log)
+{
+    bool raised = false;
+    bool cleared = false;
+    for (unsigned int i = 0; i < log->count; i++) {
+        if (log->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&log->msgs[i], &r);
+        if (r.inhibit_id != PM_INHIBIT_ID_FAULT) {
+            continue;
+        }
+        if (r.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR) {
+            cleared = true;
+        } else {
+            raised = true;
+        }
+    }
+    return raised && cleared;
+}
+
+static void test_the_same_seed_replays_the_same_emitted_messages(void)
+{
+    const uint32_t seed = 0x5eed1234u;
+
+    run_replay_session(&log_a, PM_FAULT_PROFILE_SELF_CLEARING, seed);
+    run_replay_session(&log_b, PM_FAULT_PROFILE_SELF_CLEARING, seed);
+    run_replay_session(&log_c, PM_FAULT_PROFILE_SELF_CLEARING, seed ^ 0x1u);
+
+    CHECK(!log_a.overflowed && !log_b.overflowed && !log_c.overflowed);
+    /* A session worth replaying, not two empty runs agreeing. */
+    CHECK(log_a.count > 50u);
+    CHECK(replay_log_holds_a_fault_and_a_clear(&log_a));
+    CHECK(replay_logs_equal(&log_a, &log_b));
+    CHECK(replay_first_unhealthy_time(&log_a) == replay_first_unhealthy_time(&log_b));
+
+    /* A different seed draws a different run, so the equality above is the
+     * seed's doing rather than a timer that never varies. */
+    CHECK(replay_first_unhealthy_time(&log_c) != 0);
+    CHECK(replay_first_unhealthy_time(&log_a) != replay_first_unhealthy_time(&log_c));
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
@@ -532,6 +709,7 @@ int main(void)
     test_instance_only_restart_clears_the_fail_safe_and_its_demand();
     test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it();
     test_both_fault_classes_in_one_log();
+    test_the_same_seed_replays_the_same_emitted_messages();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
