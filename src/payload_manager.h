@@ -21,7 +21,37 @@
 
 #define PM_MAX_FUNCTIONS 4
 #define PM_MAX_EMIT 8
+#define PM_MAX_STREAM_RULES 8
 #define PM_HEARTBEAT_INTERVAL_USEC 1000000ULL
+
+/* The reports a client can install a stream rule for, in the order
+ * pm_config.default_interval_usec is filled in. PAYLOAD_OPERATION_* messages
+ * are neither queried nor streamed, so they are absent. */
+enum pm_stream_kind {
+    PM_STREAM_INFO,
+    PM_STREAM_STATE,
+    PM_STREAM_RESOURCE,
+    PM_STREAM_INHIBIT,
+    PM_STREAM_MEASUREMENT,
+    PM_STREAM_CATALOGUE_STATUS,
+    PM_STREAM_KIND_COUNT
+};
+
+/* One installed stream rule. The message id together with the full selector
+ * tuple identifies it, so two different tuples are two rules and the same
+ * tuple replaces what it found. A selector of 0 is a wildcard at that level;
+ * record_selector is resource_id, inhibit_id or measurement_id, whichever the
+ * message names. interval_usec of 0 means the payload type's own default for
+ * that report: unsolicited today, a data change otherwise. */
+struct pm_stream_rule {
+    bool in_use;
+    uint32_t message_id;
+    uint16_t payload_selector;
+    uint16_t function_selector;
+    uint16_t record_selector;
+    uint32_t interval_usec;
+    uint64_t last_emitted_usec;
+};
 
 /* One Function of a payload: numeric identity, meaning, how it activates,
  * what it accepts, its display label and how long its reports stay valid. */
@@ -46,6 +76,10 @@ struct pm_config {
     uint32_t resource_capacity;
     uint8_t function_count;
     struct pm_function_config functions[PM_MAX_FUNCTIONS];
+    /* The interval an interval of 0 restores, per report type. All zero is
+     * the unsolicited default: startup, change and renewal only, so giving a
+     * payload type a default stream is a data change here. */
+    uint32_t default_interval_usec[PM_STREAM_KIND_COUNT];
 };
 
 /* The bomb: payload id 11, two vendor-defined single-use Functions —
@@ -70,6 +104,9 @@ struct payload_manager {
     uint64_t last_heartbeat_usec;
     uint32_t catalogue_report_sequence;
     struct pm_function_state functions[PM_MAX_FUNCTIONS];
+    /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
+     * every tick so a rule change takes effect without a restart. */
+    struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
 };
 
 /* Starts the manager against a configuration. Emits nothing yet; startup,
@@ -77,13 +114,16 @@ struct payload_manager {
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
- * clock in microseconds. Heartbeat is the tracer's only periodic emit. */
+ * clock in microseconds. Emits the heartbeat and every report due under an
+ * installed stream rule. */
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out);
 
 /* One inbound MAVLink message from the bench link. The core answers what it
- * knows (REQUEST_MESSAGE report pulls, TIMESYNC) into out and ignores the
- * rest, including the ESAD-specific messages the board still consumes. */
+ * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,
+ * TIMESYNC) into out, answers a command it cannot carry or does not know with
+ * the matching COMMAND_ACK result, and ignores the rest, including the
+ * ESAD-specific messages the board still consumes. */
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,
                                     uint64_t now_usec, struct pm_emit *out);

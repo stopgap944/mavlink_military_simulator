@@ -213,6 +213,234 @@ static void emit_command_ack(const struct payload_manager *pm, uint16_t command,
                                  requester_sysid, requester_compid);
 }
 
+/* ---- Stream rules: MAV_CMD_SET_MESSAGE_INTERVAL ----
+ *
+ * The dialect puts the selectors of this command one place over from the
+ * one-shot request, because parameter 2 carries the interval there:
+ * parameter 1 message id, 2 interval in microseconds, 3 payload_id,
+ * 4 function_id, 5 the record selector (resource_id, inhibit_id or
+ * measurement_id), 6 unused. Zero is a wildcard at every selector level,
+ * -1 removes the identical rule and 0 restores this payload type's default
+ * for that report. */
+
+/* Command parameters arrive as floats and the dialect lets a client leave an
+ * unused one at NaN, which the receiver reads as 0. Settling NaN first keeps
+ * every float-to-integer conversion defined. */
+static bool param_is_nan(float p)
+{
+    return p != p;
+}
+
+static uint32_t message_id_param(float p)
+{
+    return param_is_nan(p) ? 0u : (uint32_t)p;
+}
+
+static uint16_t selector_param(float p)
+{
+    return param_is_nan(p) ? 0u : (uint16_t)p;
+}
+
+static int32_t interval_param(float p)
+{
+    return param_is_nan(p) ? 0 : (int32_t)p;
+}
+
+/* Which streamable report a message id names, or -1 when the id is not a
+ * report this manager can put on a schedule. */
+static int pm_stream_kind_of(uint32_t message_id)
+{
+    switch (message_id) {
+    case MAVLINK_MSG_ID_PAYLOAD_INFO:
+        return PM_STREAM_INFO;
+    case MAVLINK_MSG_ID_PAYLOAD_STATE:
+        return PM_STREAM_STATE;
+    case MAVLINK_MSG_ID_PAYLOAD_RESOURCE:
+        return PM_STREAM_RESOURCE;
+    case MAVLINK_MSG_ID_PAYLOAD_INHIBIT:
+        return PM_STREAM_INHIBIT;
+    case MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT:
+        return PM_STREAM_MEASUREMENT;
+    case MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS:
+        return PM_STREAM_CATALOGUE_STATUS;
+    default:
+        return -1;
+    }
+}
+
+static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
+                                               uint32_t message_id,
+                                               uint16_t payload_selector,
+                                               uint16_t function_selector,
+                                               uint16_t record_selector)
+{
+    for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+        struct pm_stream_rule *rule = &pm->rules[i];
+        if (!rule->in_use) {
+            continue;
+        }
+        if (rule->message_id == message_id &&
+            rule->payload_selector == payload_selector &&
+            rule->function_selector == function_selector &&
+            rule->record_selector == record_selector) {
+            return rule;
+        }
+    }
+    return NULL;
+}
+
+/* The rule table is fixed-size and no capacity is budgeted here, so an
+ * install always answers accepted and the first slot makes way. */
+static struct pm_stream_rule *claim_stream_rule(struct payload_manager *pm)
+{
+    for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+        if (!pm->rules[i].in_use) {
+            return &pm->rules[i];
+        }
+    }
+    return &pm->rules[0];
+}
+
+static void handle_set_message_interval(struct payload_manager *pm,
+                                        const mavlink_message_t *msg,
+                                        uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_command_long_t cmd;
+    mavlink_msg_command_long_decode(msg, &cmd);
+
+    uint32_t message_id = message_id_param(cmd.param1);
+    int kind = pm_stream_kind_of(message_id);
+    if (kind < 0) {
+        emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
+                         msg->sysid, msg->compid, out);
+        return;
+    }
+
+    int32_t interval = interval_param(cmd.param2);
+    uint16_t payload_selector = selector_param(cmd.param3);
+    uint16_t function_selector = selector_param(cmd.param4);
+    uint16_t record_selector = selector_param(cmd.param5);
+
+    struct pm_stream_rule *rule = find_stream_rule(pm, message_id,
+                                                   payload_selector,
+                                                   function_selector,
+                                                   record_selector);
+    if (interval < 0) {
+        /* Removal takes out the identical rule and answers accepted even when
+         * that rule is already absent or its target has gone. */
+        if (rule != NULL) {
+            rule->in_use = false;
+        }
+    } else if (rule != NULL) {
+        rule->interval_usec = (uint32_t)interval;
+        rule->last_emitted_usec = now_usec;
+    } else {
+        rule = claim_stream_rule(pm);
+        rule->in_use = true;
+        rule->message_id = message_id;
+        rule->payload_selector = payload_selector;
+        rule->function_selector = function_selector;
+        rule->record_selector = record_selector;
+        rule->interval_usec = (uint32_t)interval;
+        rule->last_emitted_usec = now_usec;
+    }
+
+    emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
+                     msg->sysid, msg->compid, out);
+}
+
+/* The reports due under one rule now, each a new observation with its own
+ * report_sequence and observation time. */
+static void emit_rule_reports(struct payload_manager *pm,
+                              const struct pm_stream_rule *rule,
+                              uint64_t now_usec, struct pm_emit *out)
+{
+    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
+        if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
+            /* An unsolicited report is broadcast: requester and target 0. */
+            emit_catalogue_status(pm, now_usec, 0, 0, out);
+        }
+        return;
+    }
+
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (!selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
+            break;
+        }
+        if (!selector_matches(rule->function_selector,
+                              pm->cfg->functions[i].function_id)) {
+            continue;
+        }
+        if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
+            emit_payload_info(pm, i, now_usec, out);
+        } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            emit_payload_state(pm, i, now_usec, out);
+        }
+        /* Resource, inhibit and measurement reports carry a record selector
+         * and arrive with the tickets that produce them. */
+    }
+}
+
+static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
+                                   struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+        struct pm_stream_rule *rule = &pm->rules[i];
+        if (!rule->in_use) {
+            continue;
+        }
+        uint32_t interval = rule->interval_usec != 0
+                                ? rule->interval_usec
+                                : pm->cfg->default_interval_usec[pm_stream_kind_of(rule->message_id)];
+        if (interval == 0) {
+            continue; /* the default for this report is unsolicited */
+        }
+        if ((now_usec - rule->last_emitted_usec) < interval) {
+            continue;
+        }
+        rule->last_emitted_usec = now_usec;
+        emit_rule_reports(pm, rule, now_usec, out);
+    }
+}
+
+static bool command_for_this_manager(const struct payload_manager *pm,
+                                     uint8_t target_system,
+                                     uint8_t target_component)
+{
+    if (target_system != 0 && target_system != pm->cfg->system_id) {
+        return false;
+    }
+    if (target_component != 0 && target_component != pm->cfg->component_id) {
+        return false;
+    }
+    return true;
+}
+
+static bool command_is_known(uint16_t command)
+{
+    return command == MAV_CMD_REQUEST_MESSAGE ||
+           command == MAV_CMD_SET_MESSAGE_INTERVAL;
+}
+
+/* Only the long carrier is accepted here, so a command the manager knows but
+ * cannot carry still gets an answer: the defined long-only result, which lets
+ * the client retry once and move on. A command it does not know at all is
+ * unsupported whichever carrier brought it. */
+static void handle_command_int(const struct payload_manager *pm,
+                               const mavlink_message_t *msg, struct pm_emit *out)
+{
+    mavlink_command_int_t cmd;
+    mavlink_msg_command_int_decode(msg, &cmd);
+
+    if (!command_for_this_manager(pm, cmd.target_system, cmd.target_component)) {
+        return;
+    }
+    emit_command_ack(pm, cmd.command,
+                     command_is_known(cmd.command) ? MAV_RESULT_COMMAND_LONG_ONLY
+                                                   : MAV_RESULT_UNSUPPORTED,
+                     msg->sysid, msg->compid, out);
+}
+
 static void handle_command_long(struct payload_manager *pm,
                                 const mavlink_message_t *msg, uint64_t now_usec,
                                 struct pm_emit *out)
@@ -220,10 +448,12 @@ static void handle_command_long(struct payload_manager *pm,
     mavlink_command_long_t cmd;
     mavlink_msg_command_long_decode(msg, &cmd);
 
-    if (cmd.target_system != 0 && cmd.target_system != pm->cfg->system_id) {
+    if (!command_for_this_manager(pm, cmd.target_system, cmd.target_component)) {
         return;
     }
-    if (cmd.target_component != 0 && cmd.target_component != pm->cfg->component_id) {
+
+    if (cmd.command == MAV_CMD_SET_MESSAGE_INTERVAL) {
+        handle_set_message_interval(pm, msg, now_usec, out);
         return;
     }
 
@@ -285,6 +515,8 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         emit_heartbeat(pm, out);
         pm->last_heartbeat_usec = now_usec;
     }
+
+    emit_scheduled_reports(pm, now_usec, out);
 }
 
 /* Answer a client's TIMESYNC request (tc1 == 0) from the same monotonic
@@ -315,6 +547,9 @@ void payload_manager_handle_message(struct payload_manager *pm,
     switch (msg->msgid) {
     case MAVLINK_MSG_ID_COMMAND_LONG:
         handle_command_long(pm, msg, now_usec, out);
+        break;
+    case MAVLINK_MSG_ID_COMMAND_INT:
+        handle_command_int(pm, msg, out);
         break;
     case MAVLINK_MSG_ID_TIMESYNC:
         handle_timesync(pm, msg, now_usec, out);
