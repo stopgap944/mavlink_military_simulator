@@ -79,6 +79,106 @@ static void emit_heartbeat(const struct payload_manager *pm, struct pm_emit *out
                                MAV_STATE_ACTIVE);
 }
 
+static void copy_label(char *dst, size_t dst_len, const char *src)
+{
+    size_t i = 0;
+    for (; src[i] != '\0' && i + 1 < dst_len; i++) {
+        dst[i] = src[i];
+    }
+    for (; i < dst_len; i++) {
+        dst[i] = '\0';
+    }
+}
+
+static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
+                              uint64_t now_usec, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    mavlink_payload_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.observation_time_usec = now_usec;
+    info.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    info.capability_flags = fn->capability_flags;
+    info.payload_id = pm->cfg->payload_id;
+    info.function_id = fn->function_id;
+    info.function_type = fn->function_type;
+    info.original_system_id = pm->cfg->system_id;
+    info.original_component_id = pm->cfg->component_id;
+    info.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    info.payload_category = pm->cfg->payload_category;
+    info.activation_pattern = fn->activation_pattern;
+    copy_label(info.payload_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_PAYLOAD_LABEL_LEN,
+               pm->cfg->payload_label);
+    copy_label(info.function_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_FUNCTION_LABEL_LEN,
+               fn->function_label);
+    mavlink_msg_payload_info_encode(pm->cfg->system_id, pm->cfg->component_id,
+                                    &out->msgs[out->count++], &info);
+}
+
+/* A selector of 0 selects every payload or Function, matching the reports'
+ * rule that 0 means unspecified. */
+static bool selector_matches(uint16_t selector, uint16_t id)
+{
+    return selector == 0 || selector == id;
+}
+
+static void emit_command_ack(const struct payload_manager *pm, uint16_t command,
+                             uint8_t result, uint8_t requester_sysid,
+                             uint8_t requester_compid, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    mavlink_msg_command_ack_pack(pm->cfg->system_id, pm->cfg->component_id,
+                                 &out->msgs[out->count++],
+                                 command, result,
+                                 255, /* progress: unknown */
+                                 0,   /* result_param2 */
+                                 requester_sysid, requester_compid);
+}
+
+static void handle_command_long(const struct payload_manager *pm,
+                                const mavlink_message_t *msg, uint64_t now_usec,
+                                struct pm_emit *out)
+{
+    mavlink_command_long_t cmd;
+    mavlink_msg_command_long_decode(msg, &cmd);
+
+    if (cmd.target_system != 0 && cmd.target_system != pm->cfg->system_id) {
+        return;
+    }
+    if (cmd.target_component != 0 && cmd.target_component != pm->cfg->component_id) {
+        return;
+    }
+
+    if (cmd.command == MAV_CMD_REQUEST_MESSAGE) {
+        uint32_t requested = (uint32_t)cmd.param1;
+        uint16_t payload_selector = (uint16_t)cmd.param2;
+        uint16_t function_selector = (uint16_t)cmd.param3;
+
+        if (requested == MAVLINK_MSG_ID_PAYLOAD_INFO) {
+            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
+                    break;
+                }
+                if (!selector_matches(function_selector,
+                                      pm->cfg->functions[i].function_id)) {
+                    continue;
+                }
+                emit_payload_info(pm, i, now_usec, out);
+            }
+        }
+        emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
+                         msg->sysid, msg->compid, out);
+    } else {
+        emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
+                         msg->sysid, msg->compid, out);
+    }
+}
+
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
@@ -87,5 +187,20 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
     if ((now_usec - pm->last_heartbeat_usec) >= PM_HEARTBEAT_INTERVAL_USEC) {
         emit_heartbeat(pm, out);
         pm->last_heartbeat_usec = now_usec;
+    }
+}
+
+void payload_manager_handle_message(struct payload_manager *pm,
+                                    const mavlink_message_t *msg,
+                                    uint64_t now_usec, struct pm_emit *out)
+{
+    out->count = 0;
+
+    switch (msg->msgid) {
+    case MAVLINK_MSG_ID_COMMAND_LONG:
+        handle_command_long(pm, msg, now_usec, out);
+        break;
+    default:
+        break;
     }
 }

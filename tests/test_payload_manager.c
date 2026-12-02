@@ -24,6 +24,37 @@ static void pm_setup(void)
     payload_manager_init(&pm, &pm_config_bomb);
 }
 
+/* Send a COMMAND_LONG from the client, addressed to this manager. */
+static void inject_command_long(uint16_t command, float p1, float p2, float p3,
+                                uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
+                                  command, 0, p1, p2, p3, 0.0f, 0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+static bool find_payload_info(const struct pm_emit *out, uint16_t function_id,
+                              mavlink_payload_info_t *info)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INFO) {
+            continue;
+        }
+        mavlink_msg_payload_info_decode(&out->msgs[i], info);
+        if (info->function_id == function_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool label_is(const char *field, const char *want)
+{
+    return strncmp(field, want, MAVLINK_MSG_PAYLOAD_INFO_FIELD_FUNCTION_LABEL_LEN) == 0;
+}
+
 /* Count emitted messages of one kind. */
 static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
 {
@@ -95,10 +126,107 @@ static void test_heartbeat_custom_mode_mirrors_activation_state(void)
     CHECK(hb.custom_mode == PAYLOAD_ACTIVATION_STATE_DISARMED);
 }
 
+static void test_wildcard_payload_info_returns_one_record_per_function(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 0.0f, 5000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+
+    mavlink_payload_info_t info;
+
+    CHECK(find_payload_info(&out, 1, &info));
+    CHECK(info.payload_id == 11);
+    CHECK(info.function_type == PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED);
+    CHECK(info.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_SINGLE);
+    /* arm | disarm | activate | deactivate | reset | self-test | resource */
+    CHECK(info.capability_flags == 505u);
+    CHECK(label_is(info.function_label, "command-detonate"));
+
+    CHECK(find_payload_info(&out, 2, &info));
+    CHECK(info.function_type == PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED);
+    CHECK(info.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_SINGLE);
+    /* the above plus self-activating; proximity can stop on its own account */
+    CHECK(info.capability_flags == 1017u);
+    CHECK(label_is(info.function_label, "proximity"));
+}
+
+static void test_every_function_advertises_deactivate(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 0.0f, 5000000ULL, &out);
+
+    mavlink_payload_info_t info;
+    CHECK(find_payload_info(&out, 1, &info));
+    CHECK((info.capability_flags & PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE) != 0);
+    CHECK(find_payload_info(&out, 2, &info));
+    CHECK((info.capability_flags & PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE) != 0);
+}
+
+static void test_payload_info_carries_identity_time_basis_and_labels(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 0.0f, 5000000ULL, &out);
+
+    mavlink_payload_info_t info;
+    CHECK(find_payload_info(&out, 1, &info));
+    CHECK(info.observation_time_usec == 5000000ULL);
+    CHECK(info.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(info.original_system_id == pm_config_bomb.system_id);
+    CHECK(info.original_component_id == pm_config_bomb.component_id);
+    CHECK(info.payload_category == PAYLOAD_CATEGORY_EFFECTOR);
+    CHECK(strncmp(info.payload_label, "bomb",
+                  MAVLINK_MSG_PAYLOAD_INFO_FIELD_PAYLOAD_LABEL_LEN) == 0);
+}
+
+static void test_specific_function_selector_returns_that_record(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 2.0f, 2000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 1);
+    mavlink_payload_info_t info;
+    CHECK(find_payload_info(&out, 2, &info));
+    CHECK(!find_payload_info(&out, 1, &info));
+}
+
+static void test_selector_naming_nothing_returns_no_record(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* A function this payload does not have. */
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 99.0f, 2000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+
+    /* A payload this manager does not present. */
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        12.0f, 0.0f, 2000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+}
+
 int main(void)
 {
     test_heartbeat_keeps_generic_identity();
     test_heartbeat_custom_mode_mirrors_activation_state();
+    test_wildcard_payload_info_returns_one_record_per_function();
+    test_every_function_advertises_deactivate();
+    test_payload_info_carries_identity_time_basis_and_labels();
+    test_specific_function_selector_returns_that_record();
+    test_selector_naming_nothing_returns_no_record();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

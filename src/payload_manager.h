@@ -73,3 +73,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
  * clock in microseconds. Heartbeat is the tracer's only periodic emit. */
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out);
+
+/* One inbound MAVLink message from the bench link. The core answers what it
+ * knows (REQUEST_MESSAGE report pulls, TIMESYNC) into out and ignores the
+ * rest, including the ESAD-specific messages the board still consumes. */
+void payload_manager_handle_message(struct payload_manager *pm,
+                                    const mavlink_message_t *msg,
+                                    uint64_t now_usec, struct pm_emit *out);
