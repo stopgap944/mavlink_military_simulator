@@ -57,3 +57,13 @@ target_include_directories(test_payload_manager_signing PRIVATE
 target_compile_options(test_payload_manager_signing PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME payload_manager_signing COMMAND test_payload_manager_signing)
+
+add_executable(test_payload_manager_renewal
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_payload_manager_renewal.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_payload_manager_renewal PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_payload_manager_renewal PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME payload_manager_renewal COMMAND test_payload_manager_renewal)
