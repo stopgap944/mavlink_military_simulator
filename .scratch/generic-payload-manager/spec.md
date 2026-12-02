@@ -123,11 +123,11 @@ burst size where relevant, and its fault-injection profile.
 
 | Payload | Function | Type | Pattern | Flags | Pool |
 | --- | --- | --- | --- | --- | --- |
-| Firearm | semi-auto | cargo dispensing | multiple | arm, disarm, activate, reset, self-test, resource | capacity = magazine |
+| Firearm | semi-auto | cargo dispensing | multiple | arm, disarm, activate, deactivate, reset, self-test, resource | capacity = magazine |
 | Firearm | full-auto | cargo dispensing | multiple | as above; one activation spends a burst of N | shared |
-| Bomb | command detonate | vendor defined | single | arm, disarm, activate, reset, self-test, resource | capacity = 1 |
+| Bomb | command detonate | vendor defined | single | arm, disarm, activate, deactivate, reset, self-test, resource | capacity = 1 |
 | Bomb | proximity | vendor defined | single | as above, plus self-activating | shared |
-| Dropper | release | cargo release | multiple | arm, disarm, activate, reset, self-test, resource | capacity = items |
+| Dropper | release | cargo release | multiple | arm, disarm, activate, deactivate, reset, self-test, resource | capacity = items |
 
 `PROTECTIVE` is not used for the bomb: the flag means the armed state protects the vehicle, and its
 practical effect would be to cancel the stop semantics chosen for a disarm. The on-the-ground caution
@@ -145,12 +145,16 @@ arming state; the dialect has no payload-level state message, and per-Function r
 over mirroring because it is more expressive and avoids duplicated renewal traffic.
 
 **Operation handling.** The accepted generic operations are the probe with no operation, arm, disarm,
-activate, reset and self-test; everything else is answered unsupported. A repeated request under the
-same requester, session and request key is answered as a duplicate, while an already-satisfied arm
-under a fresh key is accepted. A disarm arriving while the addressed Function is activating is
-treated as a stop and reported as preempted with its cause named. Operation requests are answered
-with operation status, never with a command acknowledgement. Both directions of the operation
-exchange are correlated on the keys the protocol defines, and cancellation is accepted and answered.
+activate, deactivate, reset and self-test; everything else is answered unsupported. Deactivate is not
+optional decoration: the dialect requires a function that can report active, or whose discrete
+activations can be stopped while they run, to advertise the deactivate capability, whatever started it, so
+that a client can always make it safe or stop it from payload info alone. A repeated request under the
+same requester, session and request key is answered as a duplicate, while an already-satisfied arm under
+a fresh key is accepted. A stop arriving while the addressed Function is activating ends the operation as
+preempted with its cause named; both deactivate and disarm act as that stop, deactivate leaving the
+Function armed and disarm taking it to disarmed. Operation requests are answered with operation status,
+never with a command acknowledgement. Both directions of the operation exchange are correlated on the keys
+the protocol defines, and cancellation is accepted and answered.
 
 **Resource pools.** A resource is a pool scoped to the payload and its instance epoch, identified by
 resource id, not a per-Function quantity. One pool per payload; the pool report is emitted under
@@ -181,10 +185,14 @@ synchronisation messages are handled so a client can age reports without a real-
 device. The same monotonic clock backs the signing timestamp when signing is enabled.
 
 **Epochs and restart.** The instance epoch is persisted so that every new value is greater than every
-earlier one across restarts, using the board's settings storage in internal flash since the device has
-no EEPROM. The manager epoch changes on every restart and is reported in catalogue status. A restart
-may discard the client's stream rules, which the client reinstalls when it notices the manager epoch
-change.
+earlier one across restarts, and a power cycle counts as a restart. The device has no EEPROM and nothing
+is persisted out of the box: what the board does offer is two megabytes of external quad-SPI NOR flash that
+the firmware itself executes from, currently declared with no partitions at all, so reserving a partition
+for it and enabling the settings backend on top of the flash map is a prerequisite of this behaviour rather
+than something to discover late. The battery-backed register on the processor survives a warm reset but not
+a power cycle, which makes it a cache rather than the answer. The manager epoch changes on every restart and
+is reported in catalogue status. A restart may discard the client's stream rules, which the client reinstalls
+when it notices the manager epoch change.
 
 **Fault injection.** Faults are triggered from a seeded timer so runs are reproducible, and come in
 two classes: a self-clearing fault that expires on a timer, and a fail-safe that holds until restart
@@ -210,9 +218,13 @@ arriving without a catalogue is answered with the defined unsupported or mismatc
 
 **Signing.** Signing exists behind a configuration switch that defaults to off, with the rule to drop
 unsigned inbound frames tied to the same switch so it cannot strand the device. The dialect mandates
-signing for the link but explicitly names a bench or simulation as a setup without authentication,
-which is the basis for the deviation. Key distribution is out of scope; there is no well-known bench
-key and no standard assignment mechanism.
+signing for the link but explicitly names a bench or simulation as a setup without authentication, which
+is the basis for the deviation. Key distribution is out of scope; there is no well-known bench key and no
+standard assignment mechanism. The freshness window is a trap worth naming in the contract: the library
+compares a per-packet counter against a configured limit whose comment claims a minute while the arithmetic
+only works out to a minute for one particular choice of tick, so the units the device feeds the signing
+timestamp are a deliberate decision rather than a default. A device whose counter starts near zero against a
+peer whose is wall-clock time is rejected outright, not merely judged stale.
 
 **Board layer.** The Zephyr layer stays a thin shell: the serial device, the led, the reboot call,
 settings storage and the periodic poll. It is not unit tested, as today. Only the Teensy 4.0 is a

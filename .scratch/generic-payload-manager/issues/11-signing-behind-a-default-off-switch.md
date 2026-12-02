@@ -13,8 +13,11 @@ today, and it cannot be half-enabled in a way that strands the bench link.
       discard the only traffic the bench produces.
 - [ ] The signing timestamp comes from the same monotonic clock the reports use, so there is one time
       source on the device.
-- [ ] The contract warns that on enabling, the timestamp must not start far behind the peer's, since a
-      frame outside the window is dropped.
+- [ ] The freshness window is chosen, not inherited: the library compares a counter against a limit whose
+      comment claims a minute while the arithmetic only reaches a minute for one particular choice of tick,
+      so the units fed to the signing timestamp are decided here and tested.
+- [ ] A timestamp starting near zero is proven not to be silently rejected by a peer whose counter starts at
+      wall-clock time; the contract records the choice and the consequence.
 - [ ] Key distribution stays out of scope: no well-known bench key is invented and no assignment mechanism
       is assumed.
 - [ ] The bench host interoperates with the device in both switch positions.

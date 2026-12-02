@@ -16,8 +16,11 @@ out — and reduces the board layer to serial, led, periodic poll, reboot and st
       existing state-module tests, with the clock supplied by the test.
 - [ ] The payload config table exists and is populated for one type: the bomb, presenting two
       vendor-defined Functions — command-detonate and proximity — each single-use, each advertising arm,
-      disarm, activate, reset, self-test and resource, with display labels, a validity period and a
-      one-unit resource pool.
+      disarm, activate, deactivate, reset, self-test and resource, with display labels, a validity period
+      and a one-unit resource pool.
+- [ ] Any Function that can report active, or whose discrete activation can be stopped while it runs,
+      advertises the deactivate capability, which the dialect requires so a client can always make it safe
+      or stop it from payload info alone.
 - [ ] A wildcard payload info request returns one info record per Function, each carrying numeric
       identity, function type, activation pattern, capability flags and display label.
 - [ ] A request naming a specific Function returns that record; a selector naming no Function this

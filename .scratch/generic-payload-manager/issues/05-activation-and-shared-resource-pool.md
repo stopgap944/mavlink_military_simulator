@@ -21,5 +21,9 @@ with nothing to spend either. Rearming the store visibly refills it.
 - [ ] A client can deduplicate those repeated reports on resource id.
 - [ ] Pool reports never file the pool under a Function selector of zero, since zero means unknown in a
       report rather than payload-level.
+- [ ] A stop arriving while the Function is activating ends that operation as preempted, naming the cause
+      and, where the stop came over the link, identifying who sent it.
+- [ ] Both deactivate and disarm act as that stop: a deactivate leaves the Function armed, a disarm takes it
+      to disarmed, and neither reverses an activation that has already completed.
 - [ ] An activation against a completed, spent Function is refused with a wrong-state result naming the
       exhausted condition.
