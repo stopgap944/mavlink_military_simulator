@@ -4,8 +4,37 @@
     };
 };
 
+/* The 2 MB external quad-SPI NOR the firmware executes from, today declared
+ * with no partitions at all. Carve it before the instance epoch is ever
+ * written: the XIP image links from chip offset 0 (~60 KB today), the
+ * settings region sits at a fixed high offset clear of it, on 4 KB erase
+ * boundaries. */
+&w25q16jvuxim {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        partition@0 {
+            label = "application";
+            reg = <0x0 0x1c0000>; /* 1.75 MB XIP image region */
+        };
+
+        /* 256 KB for settings — the instance epoch — on ZMS over the flash
+         * map, far more than its two-sector minimum. */
+        settings_partition: partition@1c0000 {
+            label = "settings";
+            reg = <0x1c0000 0x40000>;
+        };
+    };
+};
+
 / {
     aliases {
         mavlink-uart = &cdc_acm_uart0;
+    };
+
+    chosen {
+        zephyr,settings-partition = &settings_partition;
     };
 };

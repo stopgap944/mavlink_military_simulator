@@ -1,0 +1,18 @@
+# Application options for the simulated payload.
+
+menu "Payload manager application"
+
+config PGM_RESTART_INSTANCE_ONLY
+	bool "Restart the device-side instance only"
+	default n
+	help
+	  A restart raises the instance epoch and keeps the installed stream
+	  rules and the running manager, instead of rebooting the whole
+	  device, so scripted runs keep their log and their rules. Off by
+	  default: the default restart is a real device reboot, which drops
+	  the bench link, forces the host to re-enumerate, and shows the gap
+	  in the log — the failure mode an integrator meets first.
+
+endmenu
+
+source "Kconfig.zephyr"

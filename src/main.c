@@ -1,6 +1,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/settings/settings.h>
+#include <zephyr/sys/reboot.h>
 #include <stdio.h>
 #include <string.h>
 #include <military/mavlink.h>
@@ -131,12 +133,83 @@ static void wire_signing(void)
     status->signing_streams = &pm.signing_streams;
 }
 
+/* ---- Instance epoch persistence (a board concern) ----
+ *
+ * The core receives the epoch as configuration and asks the board to keep
+ * it; this board keeps it in the settings backend on the reserved partition
+ * of the quad-SPI NOR (see boards/teensy40.overlay). The FlexSPI NOR driver
+ * suspends execute-in-place around every erase and program, so writing from
+ * this thread is safe; the settings hooks must never run from an ISR.
+ */
+#if IS_ENABLED(CONFIG_SETTINGS)
+#define PM_INSTANCE_EPOCH_SETTING "pm/instance_epoch"
+
+static uint64_t board_load_instance_epoch(void)
+{
+    uint64_t stored = 0;
+    if (settings_load_one(PM_INSTANCE_EPOCH_SETTING, &stored, sizeof(stored)) !=
+        (ssize_t)sizeof(stored)) {
+        return 0; /* nothing stored yet: the core starts the epochs at one */
+    }
+    return stored;
+}
+
+static bool board_persist_instance_epoch(uint64_t epoch)
+{
+    return settings_save_one(PM_INSTANCE_EPOCH_SETTING, &epoch, sizeof(epoch)) == 0;
+}
+#else
+/* A board compiled without a settings backend keeps the epoch in RAM only,
+ * so it resets every boot. The core does not care where it came from. */
+static uint64_t board_load_instance_epoch(void)
+{
+    return 0;
+}
+
+static bool board_persist_instance_epoch(uint64_t epoch)
+{
+    ARG_UNUSED(epoch);
+    return false;
+}
+#endif
+
+/* A restart is a real device reboot by default: sys_reboot drops the USB
+ * bench link, the host re-enumerates, and the log shows the gap — what an
+ * integrator meets first. The PGM_RESTART_INSTANCE_ONLY option restarts the
+ * device-side Instance alone instead: the instance epoch rises and the
+ * installed stream rules stay, so scripted runs keep their log and their
+ * rules. The fault-injection ticket is what triggers restarts; this is the
+ * mechanism it will call. */
+static __maybe_unused void board_restart(void)
+{
+#if IS_ENABLED(CONFIG_PGM_RESTART_INSTANCE_ONLY)
+    struct pm_emit emit;
+
+    payload_manager_restart_instance(&pm, (uint64_t)k_uptime_get() * 1000ULL,
+                                     &emit);
+    transmit_emit(&emit);
+#else
+    sys_reboot(SYS_REBOOT_WARM);
+#endif
+}
+
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
+    static struct pm_config active_cfg;
     struct esad_sim_state sim;
     esad_sim_init(&sim);
-    payload_manager_init(&pm, &pm_config_bomb);
+#if IS_ENABLED(CONFIG_SETTINGS)
+    settings_subsys_init();
+    settings_load();
+#endif
+    /* This boot's payload table: the epoch the board read from non-volatile
+     * storage, and the hook the core uses to push the raised epoch back
+     * there. */
+    active_cfg = pm_config_bomb;
+    active_cfg.persisted_instance_epoch = board_load_instance_epoch();
+    active_cfg.persist_instance_epoch = board_persist_instance_epoch;
+    payload_manager_init(&pm, &active_cfg);
     wire_signing();
 
     int64_t last_heartbeat_ms = 0;
