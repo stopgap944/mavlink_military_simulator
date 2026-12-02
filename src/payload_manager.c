@@ -1344,14 +1344,17 @@ static void handle_command_long(struct payload_manager *pm,
     }
 
     if (cmd.command == MAV_CMD_REQUEST_MESSAGE) {
-        uint32_t requested = (uint32_t)cmd.param1;
-        uint16_t payload_selector = (uint16_t)cmd.param2;
-        uint16_t function_selector = (uint16_t)cmd.param3;
+        /* The same NaN-safe reading the interval command uses: a client may
+         * leave any unused parameter at NaN, the receiver reads it as 0, and
+         * every float-to-integer conversion stays defined. */
+        uint32_t requested = message_id_param(cmd.param1);
+        uint16_t payload_selector = selector_param(cmd.param2);
+        uint16_t function_selector = selector_param(cmd.param3);
         /* The record selector sits at parameter 4 for the one-shot reading,
          * one place left of the interval command's parameter 5: inhibit_id
          * or measurement_id, whichever the named message carries, zero
          * wildcard. */
-        uint16_t record_selector = (uint16_t)cmd.param4;
+        uint16_t record_selector = selector_param(cmd.param4);
         bool can_produce = requested == MAVLINK_MSG_ID_PAYLOAD_INFO ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_STATE ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE ||

@@ -17,6 +17,10 @@ static int g_failures = 0;
 #define TEST_REQ_SYSTEM_ID    1
 #define TEST_REQ_COMPONENT_ID 0
 
+/* The dialect's unused-parameter marker: the standard NaN literal avoids a
+ * math.h dependency, the same way the intervals suite builds it. */
+#define NAN_PARAM (0.0f / 0.0f)
+
 static struct payload_manager pm;
 
 static void pm_setup(void)
@@ -218,6 +222,41 @@ static void test_selector_naming_nothing_returns_no_record(void)
     inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
                         12.0f, 0.0f, 2000000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+}
+
+/* The dialect lets a client leave an unused command parameter at NaN and says
+ * the receiver reads it as 0, the wildcard at every selector level. The
+ * interval command settled NaN before converting it from the start; the
+ * request-message path converted its selectors raw. This pins the defined
+ * behaviour for both commands, at the selector levels and the message id. */
+static void test_request_message_nan_params_read_as_zero(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* Selectors left at NaN read as the wildcard. */
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm_config_bomb.system_id,
+                                  pm_config_bomb.component_id,
+                                  MAV_CMD_REQUEST_MESSAGE, 0,
+                                  (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                                  NAN_PARAM, NAN_PARAM, NAN_PARAM,
+                                  0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, 5000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+    mavlink_command_ack_t ack;
+    mavlink_msg_command_ack_decode(emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    CHECK(ack.result == MAV_RESULT_ACCEPTED);
+
+    /* NaN on the requested message id settles to 0 like any other parameter,
+     * and 0 names no report this manager can produce. */
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, NAN_PARAM,
+                        0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_COMMAND_ACK) == 1);
+    mavlink_msg_command_ack_decode(emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    CHECK(ack.result == MAV_RESULT_UNSUPPORTED);
 }
 
 static void test_catalogue_status_counts_state_and_digest(void)
@@ -450,6 +489,7 @@ int main(void)
     test_payload_info_carries_identity_time_basis_and_labels();
     test_specific_function_selector_returns_that_record();
     test_selector_naming_nothing_returns_no_record();
+    test_request_message_nan_params_read_as_zero();
     test_catalogue_status_counts_state_and_digest();
     test_request_state_returns_one_fresh_copy();
     test_state_wildcard_reports_every_function();
