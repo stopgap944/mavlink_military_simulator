@@ -13,6 +13,7 @@ const struct pm_config pm_config_bomb = {
     .payload_label = "bomb",
     .resource_id = 1,
     .resource_capacity = 1,
+    .resource_replenishment_epoch = 1,
     .function_count = 2,
     .functions = {
         {
@@ -65,6 +66,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
         /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
         pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
     }
+    /* The pool starts full at the epoch the board reports for the loaded
+     * store; a fresh store is a fresh Replenishment epoch, never a refund. */
+    pm->pool.remaining_count = cfg->resource_capacity;
+    pm->pool.replenishment_epoch = cfg->resource_replenishment_epoch;
     /* The operator input starts driving the first Function; selection is local
      * and emits nothing, so moving it later never arms or disarms. */
     if (cfg->function_count > 0) {
@@ -193,6 +198,73 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
             : PAYLOAD_SELF_ACTIVATION_DISABLED;
     mavlink_msg_payload_state_encode(pm->cfg->system_id, pm->cfg->component_id,
                                      &out->msgs[out->count++], &state);
+}
+
+/* ---- The resource pool ----
+ *
+ * One payload-level pool, identified by the configuration's resource id and
+ * scoped to the payload and its instance epoch — read here from the epoch
+ * stub, which the restart ticket replaces. Activations spend it: both Modes
+ * of the bomb draw on the same single unit. A report is filed under one of
+ * the Functions that advertise the resource capability and never under
+ * function id zero, because zero means unknown in a report rather than
+ * payload-level; a client that sees the repeated report deduplicates on
+ * resource id. Exhaustion shows as EXHAUSTED with a zero remaining count,
+ * and only a changed replenishment epoch — a Replenishment — refills it.
+ */
+static bool function_advertises_resource(const struct pm_function_config *fn)
+{
+    return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_RESOURCE) != 0;
+}
+
+static void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
+                                  uint64_t now_usec, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    struct pm_function_state *st = &pm->functions[fn_index];
+    mavlink_payload_resource_t r;
+    memset(&r, 0, sizeof(r));
+    r.observation_time_usec = now_usec;
+    r.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    r.report_sequence = ++st->resource_report_sequence;
+    r.valid_for_msec = fn->valid_for_msec;
+    r.replenishment_epoch = pm->pool.replenishment_epoch;
+    r.remaining_count = pm->pool.remaining_count;
+    r.capacity = pm->cfg->resource_capacity;
+    r.payload_id = pm->cfg->payload_id;
+    r.function_id = fn->function_id;
+    r.resource_id = pm->cfg->resource_id;
+    r.original_system_id = pm->cfg->system_id;
+    r.original_component_id = pm->cfg->component_id;
+    r.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    r.resource_state = pm->pool.remaining_count == 0
+                           ? PAYLOAD_RESOURCE_STATE_EXHAUSTED
+                           : PAYLOAD_RESOURCE_STATE_AVAILABLE;
+    mavlink_msg_payload_resource_encode(pm->cfg->system_id, pm->cfg->component_id,
+                                        &out->msgs[out->count++], &r);
+}
+
+/* A changed replenishment epoch in the configuration is a Replenishment:
+ * the pool refills and completed Functions, which leave completion only
+ * when the resource is replenished, return to their safe state. Neither a
+ * reset nor a state change reaches this path, so neither replenishes. The
+ * refresh is bookkeeping; reports stay pull-driven until the renewal ticket
+ * puts unsolicited change reports on the wire. */
+static void pm_refresh_replenishment(struct payload_manager *pm)
+{
+    if (pm->cfg->resource_replenishment_epoch == pm->pool.replenishment_epoch) {
+        return;
+    }
+    pm->pool.replenishment_epoch = pm->cfg->resource_replenishment_epoch;
+    pm->pool.remaining_count = pm->cfg->resource_capacity;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (pm->functions[i].activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED) {
+            pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+        }
+    }
 }
 
 static void emit_catalogue_status(struct payload_manager *pm,
@@ -400,9 +472,17 @@ static void emit_rule_reports(struct payload_manager *pm,
             emit_payload_info(pm, i, now_usec, out);
         } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
             emit_payload_state(pm, i, now_usec, out);
+        } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+            /* The pool report is filed under each advertising Function; the
+             * rule's record selector is the resource id it names. */
+            if (!selector_matches(rule->record_selector, pm->cfg->resource_id) ||
+                !function_advertises_resource(&pm->cfg->functions[i])) {
+                continue;
+            }
+            emit_payload_resource(pm, i, now_usec, out);
         }
-        /* Resource, inhibit and measurement reports carry a record selector
-         * and arrive with the tickets that produce them. */
+        /* Inhibit and measurement reports arrive with the tickets that
+         * produce them. */
     }
 }
 
@@ -497,6 +577,7 @@ static void handle_command_long(struct payload_manager *pm,
         uint16_t function_selector = (uint16_t)cmd.param3;
         bool can_produce = requested == MAVLINK_MSG_ID_PAYLOAD_INFO ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_STATE ||
+                           requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
 
         if (!can_produce) {
@@ -527,6 +608,21 @@ static void handle_command_long(struct payload_manager *pm,
                 }
                 emit_payload_state(pm, i, now_usec, out);
             }
+        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+            /* One fresh pool report per Function that advertises the
+             * resource capability, so a Function-scoped query always
+             * answers; the copies name one pool through their resource id. */
+            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
+                    break;
+                }
+                if (!selector_matches(function_selector,
+                                      pm->cfg->functions[i].function_id) ||
+                    !function_advertises_resource(&pm->cfg->functions[i])) {
+                    continue;
+                }
+                emit_payload_resource(pm, i, now_usec, out);
+            }
         } else if (requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
             if (selector_matches(payload_selector, pm->cfg->payload_id)) {
                 emit_catalogue_status(pm, now_usec, msg->sysid, msg->compid, out);
@@ -550,16 +646,24 @@ bool payload_manager_accept_unsigned(const struct payload_manager *pm,
     return !pm->cfg->signing_enabled || msgid == MAVLINK_MSG_ID_SETUP_SIGNING;
 }
 
+/* Defined with the operation records below: ends the Activation runs whose
+ * time is up, answering each recorded request and reporting its Function. */
+static void pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
+                                   struct pm_emit *out);
+
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
     out->count = 0;
     pm_refresh_signing_clock(pm, now_usec);
+    pm_refresh_replenishment(pm);
 
     if ((now_usec - pm->last_heartbeat_usec) >= PM_HEARTBEAT_INTERVAL_USEC) {
         emit_heartbeat(pm, out);
         pm->last_heartbeat_usec = now_usec;
     }
+
+    pm_advance_activations(pm, now_usec, out);
 
     emit_scheduled_reports(pm, now_usec, out);
 }
@@ -610,11 +714,31 @@ static int8_t find_operation_record(const struct payload_manager *pm,
     return -1;
 }
 
+/* Index of the record of this Function's Activation run in flight — the one
+ * recorded EXECUTING and not yet answered — or -1. One run at a time per
+ * Function: ACTIVATE is refused while the Function is already ACTIVATING. */
+static int8_t find_running_activation(const struct payload_manager *pm,
+                                      uint16_t function_id)
+{
+    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
+        const struct pm_operation_record *r = &pm->operation_records[i];
+        if (r->used && r->payload_id == pm->cfg->payload_id &&
+            r->function_id == function_id &&
+            r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING) {
+            return (int8_t)i;
+        }
+    }
+    return -1;
+}
+
 /* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
  * stage and result are passed so the same record answers a fresh request, a
  * duplicate (UNKNOWN/DUPLICATE) and a cancel (recorded outcome, cancel time).
- * preempting_change_source is an extension; left UNKNOWN it trims off the wire
- * and a receiver reads it back as 0, so encode carries the whole struct. */
+ * The preemption fields ride with the recorded outcome: the message carries
+ * preempting_system_id and preempting_component_id in its base block (wire
+ * offsets 69 and 70, who sent the stop) and preempting_change_source as its
+ * single extension (offset 135, the cause — REQUEST for a stop); left zero
+ * they trim off the wire and a receiver reads them back as 0. */
 static void emit_operation_status(const struct payload_manager *pm,
                                   const struct pm_operation_record *rec,
                                   uint8_t target_sys, uint8_t target_comp,
@@ -652,6 +776,9 @@ static void emit_operation_status(const struct payload_manager *pm,
     s.target_component = target_comp;
     s.requester_system_id = rec->requester_system_id;
     s.requester_component_id = rec->requester_component_id;
+    s.preempting_system_id = rec->preempting_system_id;
+    s.preempting_component_id = rec->preempting_component_id;
+    s.preempting_change_source = rec->preempting_change_source;
     mavlink_msg_payload_operation_status_encode(pm->cfg->system_id,
                                                 pm->cfg->component_id,
                                                 &out->msgs[out->count++], &s);
@@ -713,29 +840,92 @@ static void handle_operation_request(struct payload_manager *pm,
     }
 
     struct pm_function_state *st = &pm->functions[fn_index];
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    rec.target_system_id = msg->sysid;
+    rec.target_component_id = msg->compid;
+
+    /* A Function that draws on the pool cannot start an Activation run with
+     * nothing to spend, whoever armed it and whatever the other Modes did. */
+    bool pool_dry = function_advertises_resource(fn) &&
+                    pm->pool.remaining_count == 0;
+
     uint32_t needed = capability_for_operation(req.operation);
     uint8_t stage;
     uint16_t result;
     bool report_state = false;
+    bool report_pool = false;
 
-    if (needed == 0 || (pm->cfg->functions[fn_index].capability_flags & needed) == 0) {
+    if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
     } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
-               st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED) {
+               (st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED ||
+                pool_dry)) {
+        /* Not armed is not activatable, which covers the completed, spent
+         * Function too, and an armed Function with nothing left to spend is
+         * refused the same way. Where the pool is spent the co-issued pool
+         * report names the exhausted condition beside the wrong-state
+         * result. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_WRONG_STATE;
+        report_pool = pool_dry;
+    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE) {
+        /* The run starts: the shared unit is spent now, the Function moves
+         * onto ACTIVATING, and the request stays open as EXECUTING until the
+         * run ends on a later tick or a stop preempts it first. */
+        if (function_advertises_resource(fn)) {
+            pm->pool.remaining_count--;
+        }
+        st->activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVATING;
+        st->activating_since_usec = now_usec;
+        stage = PAYLOAD_OPERATION_STAGE_EXECUTING;
+        result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
+        report_state = true;
+        report_pool = function_advertises_resource(fn);
+    } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
+                req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+               st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+        /* A stop arriving while the Function is activating ends that
+         * operation as preempted, on the activation's own status key: the
+         * cause is named (a request) and, over the link, the stop's sender
+         * is identified. Deactivate leaves the Function armed, disarm takes
+         * it to disarmed. The unit the run spent stays spent — a stop is not
+         * a Replenishment. */
+        int8_t run = find_running_activation(pm, req.function_id);
+        if (run >= 0) {
+            struct pm_operation_record *running = &pm->operation_records[run];
+            running->stage = PAYLOAD_OPERATION_STAGE_CANCELLED;
+            running->result = PAYLOAD_OPERATION_RESULT_PREEMPTED;
+            running->preempting_change_source = PAYLOAD_CHANGE_SOURCE_REQUEST;
+            running->preempting_system_id = req.requester_system_id;
+            running->preempting_component_id = req.requester_component_id;
+            emit_operation_status(pm, running,
+                                  running->target_system_id,
+                                  running->target_component_id,
+                                  now_usec, 0,
+                                  PAYLOAD_OPERATION_STAGE_CANCELLED,
+                                  PAYLOAD_OPERATION_RESULT_PREEMPTED, out);
+        }
+        st->activation_state = req.operation == PAYLOAD_OPERATION_DISARM
+                                   ? PAYLOAD_ACTIVATION_STATE_DISARMED
+                                   : PAYLOAD_ACTIVATION_STATE_ARMED;
+        stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+        result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+        report_state = true;
     } else {
         /* Accepted. Arming moves the addressed Function on its own ladder and
-         * nothing fans out; an already-satisfied request changes no state. The
-         * real ACTIVATE run belongs to the activation ticket, so here an armed
-         * Function is accepted without changing state. */
+         * nothing fans out; an already-satisfied request changes no state.
+         * Completed yields only to Replenishment, so a stop or an arm against
+         * a completed, spent Function succeeds where it stands and neither
+         * reverses the activation that completed. */
         if (req.operation == PAYLOAD_OPERATION_ARM &&
-            st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED) {
+            st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED &&
+            st->activation_state != PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             st->activation_state = PAYLOAD_ACTIVATION_STATE_ARMED;
             report_state = true;
         } else if (req.operation == PAYLOAD_OPERATION_DISARM &&
-                   st->activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED) {
+                   st->activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED &&
+                   st->activation_state != PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             st->activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
             report_state = true;
         }
@@ -749,6 +939,9 @@ static void handle_operation_request(struct payload_manager *pm,
                           stage, result, out);
     if (report_state) {
         emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
+    }
+    if (report_pool) {
+        emit_payload_resource(pm, (uint8_t)fn_index, now_usec, out);
     }
 
     pm->operation_records[pm->next_operation_record] = rec;
@@ -784,9 +977,46 @@ static void handle_operation_cancel(struct payload_manager *pm,
 
     /* Answer under the target's status key with the cancel's own time, carrying
      * the recorded outcome. Arming completes synchronously, so nothing is
-     * undone; a running activation is the activation ticket's to preempt. */
+     * undone; a running activation ends preempted to a stop, not to a cancel. */
     emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                           cancel.request_time_usec, rec->stage, rec->result, out);
+}
+
+/* End the Activation runs whose time is up. A run that spent the last unit
+ * of the shared pool leaves its Function completed; one with units left
+ * returns to armed, ready for the next discrete activation. Each ending
+ * answers its recorded request under the key it was opened with and reports
+ * the Function's new ladder position. */
+static void pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
+                                   struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        struct pm_function_state *st = &pm->functions[i];
+        if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+            continue;
+        }
+        if (now_usec <= st->activating_since_usec) {
+            continue;
+        }
+        st->activation_state =
+            (function_advertises_resource(&pm->cfg->functions[i]) &&
+             pm->pool.remaining_count == 0)
+                ? PAYLOAD_ACTIVATION_STATE_COMPLETED
+                : PAYLOAD_ACTIVATION_STATE_ARMED;
+        int8_t run = find_running_activation(pm, pm->cfg->functions[i].function_id);
+        if (run >= 0) {
+            struct pm_operation_record *running = &pm->operation_records[run];
+            running->stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+            running->result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+            emit_operation_status(pm, running,
+                                  running->target_system_id,
+                                  running->target_component_id,
+                                  now_usec, 0,
+                                  PAYLOAD_OPERATION_STAGE_COMPLETED,
+                                  PAYLOAD_OPERATION_RESULT_SUCCESS, out);
+        }
+        emit_payload_state(pm, i, now_usec, out);
+    }
 }
 
 
@@ -815,6 +1045,7 @@ void payload_manager_handle_message(struct payload_manager *pm,
 {
     out->count = 0;
     pm_refresh_signing_clock(pm, now_usec);
+    pm_refresh_replenishment(pm);
 
     /* The dialect drops an unsigned frame other than the signing setup
      * without an answer — but only while the signing switch is on. */

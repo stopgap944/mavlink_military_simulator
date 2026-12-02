@@ -48,6 +48,16 @@ target_compile_options(test_per_function_arming PRIVATE -Wno-address-of-packed-m
 
 add_test(NAME per_function_arming COMMAND test_per_function_arming)
 
+add_executable(test_activation_resource_pool
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_activation_resource_pool.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_activation_resource_pool PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_activation_resource_pool PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME activation_resource_pool COMMAND test_activation_resource_pool)
+
 add_executable(test_payload_manager_signing
   "${CMAKE_CURRENT_SOURCE_DIR}/test_payload_manager_signing.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
