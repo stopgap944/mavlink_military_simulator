@@ -182,6 +182,18 @@ deduplicates on (`inhibit_id`, `report_sequence`) and
 zero: zero means unknown in a report, not payload-level. A record that has never been raised
 is absent from pulls and from rules — the device says nothing about it.
 
+**What link loss means on this board.** The MAVLink UART on both Teensies is the USB CDC-ACM
+virtual port, and a CDC-ACM device-side port cannot see the cable — what it can see is the
+host data-terminal signal. The board reads DTR with `uart_line_ctrl_get` on each 100 ms poll
+and reports it through `payload_manager_report_link`: set while the host holds the virtual
+port open, clear when the host closes the port and on USB reset and disconnect. That is the
+honest form of the condition — without a host holding the port no byte flows in either
+direction — with two consequences a Client must expect: after a device boot the link-loss
+record is raised until the host opens the port, and a peer that opens the port without
+asserting DTR reads down, with arming inhibited until it does. The Nucleo's real UART has no
+such line state: an unsupported read is skipped rather than reported, so its link-loss record
+is never raised.
+
 **Currency is by change and by rule, both.** Opening and closing a record emits a report of
 its own, as any state change does. An installed `PAYLOAD_INHIBIT` rule then keeps a raised
 record current at the Client's chosen interval, each scheduled copy a fresh observation; that
@@ -586,9 +598,11 @@ yet:
   and counts, and the deliberately-not-sent list of §14 verified absent.
 - a fault run showing the fault expressed across health, availability and its inhibit record on
   the wire rather than only in the core's state.
-- one board gap: nothing on the device yet calls `payload_manager_report_link`, so on the device
-  today the link-loss record is never raised. The seam proves the record when the board reports
-  its observation of the link; the trigger is unwired.
+- the link-loss trigger is wired: the board polls the CDC-ACM DTR line on each 100 ms poll
+  and reports it as the observation (§5) — the only link state a CDC-ACM device-side port
+  can actually see, not a signal invented to read always present. What remains for the
+  bench capture is the record raising and clearing around the host really closing and
+  reopening the port.
 
 ## 18. Left open
 

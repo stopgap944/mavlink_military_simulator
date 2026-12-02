@@ -185,6 +185,26 @@ static void board_restart(void)
 #endif
 }
 
+/* The board's link observation, reported so the core's link-loss record can
+ * raise and clear in reality and not only in the host test. On a USB CDC-ACM
+ * serial link — the mav link on both Teensies — the device side cannot see
+ * the cable; what it can see is the host data-terminal signal. DTR is set
+ * while the host holds the virtual port open and drops when the host closes
+ * it and on USB reset and disconnect, which is the honest form of "no Client
+ * can be talking to us": no byte flows either way without a host holding the
+ * port. A driver with no line state to report (the Nucleo's real UART) is
+ * skipped rather than invented as always-present. */
+static void report_link_observation(uint64_t now_usec, struct pm_emit *emit)
+{
+    uint32_t dtr = 0;
+
+    if (uart_line_ctrl_get(mav_uart, UART_LINE_CTRL_DTR, &dtr) != 0) {
+        return;
+    }
+    payload_manager_report_link(&pm, dtr == 0, now_usec, emit);
+    transmit_emit(emit);
+}
+
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
@@ -240,6 +260,11 @@ void mav_thread(void *p1, void *p2, void *p3) {
             }
             k_mem_slab_free(&rx_slab, blk);
         }
+
+        /* Report the link before the periodic duty, so a record that opened
+         * or closed on this observation is current for everything the tick
+         * emits. Repeats of the state already recorded emit nothing. */
+        report_link_observation(now_usec, &emit);
 
         payload_manager_tick(&pm, now_usec, &emit);
         transmit_emit(&emit);
