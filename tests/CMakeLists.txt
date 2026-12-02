@@ -97,3 +97,13 @@ target_include_directories(test_fault_injection PRIVATE
 target_compile_options(test_fault_injection PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME fault_injection COMMAND test_fault_injection)
+
+add_executable(test_firearm_and_dropper
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_firearm_and_dropper.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_firearm_and_dropper PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_firearm_and_dropper PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME firearm_and_dropper COMMAND test_firearm_and_dropper)
