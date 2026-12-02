@@ -471,12 +471,67 @@ static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(
     CHECK(closed.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
 }
 
+/* One log, both classes: the self-clearing fault lands and expires, the Client
+ * arms again, and the next strike is a Fail-safe that holds. */
+static void test_both_fault_classes_in_one_log(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_BOTH_IN_ONE_LOG, 20261202u);
+
+    uint64_t first_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                TEST_FIRST_TICK_USEC +
+                                                    TEST_GAP_MAX_USEC +
+                                                    TEST_STEP_USEC);
+    CHECK(first_at != 0);
+    CHECK(first_fault_record().inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(first_state_for(1).health == PAYLOAD_HEALTH_DEGRADED);
+
+    uint64_t first_cleared_at = walk_until_fault_record(first_at + TEST_STEP_USEC,
+                                                        true,
+                                                        first_at +
+                                                            TEST_CLEAR_HOLD_USEC +
+                                                            TEST_STEP_USEC);
+    CHECK(first_cleared_at - first_at == TEST_CLEAR_HOLD_USEC);
+
+    /* The Client recovers from the first one inside the same log. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 500,
+                             first_cleared_at + TEST_STEP_USEC);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    /* The next strike is the Fail-safe, and it holds. */
+    uint64_t second_at = walk_until_fault_record(first_cleared_at + 2ULL * TEST_STEP_USEC,
+                                                 false,
+                                                 first_cleared_at +
+                                                     TEST_GAP_MAX_USEC +
+                                                     10ULL * TEST_STEP_USEC);
+    CHECK(second_at != 0);
+    CHECK(first_fault_record().inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
+    mavlink_payload_state_t held = first_state_for(1);
+    CHECK(held.health == PAYLOAD_HEALTH_FAULT);
+    /* A Fail-safe is not a lifecycle state of its own: the Function stays where
+     * its own ladder left it and simply refuses. */
+    CHECK(held.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
+    CHECK(payload_manager_needs_restart(&pm));
+
+    /* It holds through time the self-clearing fault would have survived, and
+     * the next operation is still refused with the reason. */
+    uint64_t much_later = second_at + 3ULL * TEST_CLEAR_HOLD_USEC;
+    for (uint64_t t = second_at + TEST_STEP_USEC; t <= much_later;
+         t += TEST_STEP_USEC) {
+        payload_manager_tick(&pm, t, &out);
+    }
+    CHECK(payload_manager_needs_restart(&pm));
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 510, much_later + 1000ULL);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
     test_fail_safe_holds_until_restart_and_refuses_operations();
     test_instance_only_restart_clears_the_fail_safe_and_its_demand();
     test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it();
+    test_both_fault_classes_in_one_log();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

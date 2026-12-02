@@ -798,10 +798,13 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
         return 0;
     }
 
+    /* The class is decided from the strikes before this one, so the
+     * both-classes profile really does start with the self-clearing fault. */
+    bool fail_safe = pm_fault_strike_is_fail_safe(pm);
     pm->fault_state.strikes++;
     pm->fault_state.active = true;
     pm->fault_state.raised_at_usec = now_usec;
-    pm->fault_state.holds_until_restart = pm_fault_strike_is_fail_safe(pm);
+    pm->fault_state.holds_until_restart = fail_safe;
     if (pm->fault_state.holds_until_restart) {
         /* The reboot is the board's to perform, so the core asks for it. */
         pm->fault_state.restart_requested = true;
