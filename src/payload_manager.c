@@ -573,6 +573,32 @@ static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id
     emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
 }
 
+/* One fresh observation of every record that has been raised this Instance and
+ * matches the selectors — the shared shape of a scheduled pass and of a one-shot
+ * pull. A record never raised is absent rather than reported as CLEAR, so a
+ * Client learns nothing about a condition the payload never had. */
+static void emit_raised_inhibit_reports(struct payload_manager *pm,
+                                       uint16_t function_selector,
+                                       uint16_t record_selector,
+                                       uint64_t now_usec, struct pm_emit *out)
+{
+    if (pm->safe_separation.raised &&
+        selector_matches(record_selector, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
+        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                      function_selector, now_usec, out);
+    }
+    if (pm->link_loss.raised &&
+        selector_matches(record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
+        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
+                                      function_selector, now_usec, out);
+    }
+    if (pm->fault.raised &&
+        selector_matches(record_selector, PM_INHIBIT_ID_FAULT)) {
+        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_FAULT,
+                                      function_selector, now_usec, out);
+    }
+}
+
 /* The countdown the safe separation timer links: remaining seconds until
  * the window's end, 0 at the end instant itself. It exists only while the
  * window holds — after the clear there is nothing left to count — and its
@@ -1046,17 +1072,8 @@ static void emit_rule_reports(struct payload_manager *pm,
         /* A scheduled observation of each raised record whose selector
          * matches; a record never raised has no schedule to keep. */
         if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
-            if (pm->safe_separation.raised &&
-                selector_matches(rule->record_selector,
-                                 PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
-                emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
-                                              rule->function_selector, now_usec, out);
-            }
-            if (pm->link_loss.raised &&
-                selector_matches(rule->record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
-                emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
-                                              rule->function_selector, now_usec, out);
-            }
+            emit_raised_inhibit_reports(pm, rule->function_selector,
+                                        rule->record_selector, now_usec, out);
         }
         return;
     }
@@ -1248,17 +1265,8 @@ static void handle_command_long(struct payload_manager *pm,
             /* One fresh observation of each raised record the selectors
              * name; a record never raised answers as absent. */
             if (selector_matches(payload_selector, pm->cfg->payload_id)) {
-                if (pm->safe_separation.raised &&
-                    selector_matches(record_selector,
-                                     PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
-                    emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
-                                                  function_selector, now_usec, out);
-                }
-                if (pm->link_loss.raised &&
-                    selector_matches(record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
-                    emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
-                                                  function_selector, now_usec, out);
-                }
+                emit_raised_inhibit_reports(pm, function_selector,
+                                            record_selector, now_usec, out);
             }
         } else if (requested == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
             if (selector_matches(payload_selector, pm->cfg->payload_id) &&

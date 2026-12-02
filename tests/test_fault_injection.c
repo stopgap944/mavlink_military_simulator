@@ -702,6 +702,41 @@ static void test_the_same_seed_replays_the_same_emitted_messages(void)
     CHECK(replay_first_unhealthy_time(&log_a) != replay_first_unhealthy_time(&log_c));
 }
 
+/* A fault is expressed with an inhibit record, so the record carries the same
+ * currency the other two do: a one-shot pull answers it while it holds, and an
+ * installed rule keeps it fresh so a Client that missed the change report
+ * recovers it on the next scheduled copy. */
+static void test_the_fault_record_keeps_currency_by_pull_and_by_rule(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_FAIL_SAFE, 31337u);
+
+    uint64_t landed_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     TEST_GAP_MAX_USEC +
+                                                     TEST_STEP_USEC);
+    CHECK(landed_at != 0);
+
+    mavlink_payload_inhibit_t rec;
+    CHECK(pull_inhibit_record(PM_INHIBIT_ID_FAULT, landed_at + 10000ULL, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
+    CHECK(rec.inhibit_reason == PAYLOAD_INHIBIT_REASON_HEALTH);
+    CHECK(rec.payload_id == pm_config_bomb.payload_id);
+
+    /* A Client that never saw the change report installs a rule and recovers
+     * the record on the next scheduled copy, one per advertising Function. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 200000.0f,
+                        landed_at + 20000ULL);
+    mavlink_command_ack_t ack;
+    memset(&ack, 0, sizeof(ack));
+    mavlink_msg_command_ack_decode(emit_first(MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    CHECK(ack.result == MAV_RESULT_ACCEPTED);
+
+    payload_manager_tick(&pm, landed_at + 220000ULL, &out);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(first_fault_record().inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
@@ -710,6 +745,7 @@ int main(void)
     test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it();
     test_both_fault_classes_in_one_log();
     test_the_same_seed_replays_the_same_emitted_messages();
+    test_the_fault_record_keeps_currency_by_pull_and_by_rule();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
