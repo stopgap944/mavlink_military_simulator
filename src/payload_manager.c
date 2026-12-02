@@ -231,6 +231,15 @@ static void handle_command_long(struct payload_manager *pm,
         uint32_t requested = (uint32_t)cmd.param1;
         uint16_t payload_selector = (uint16_t)cmd.param2;
         uint16_t function_selector = (uint16_t)cmd.param3;
+        bool can_produce = requested == MAVLINK_MSG_ID_PAYLOAD_INFO ||
+                           requested == MAVLINK_MSG_ID_PAYLOAD_STATE ||
+                           requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
+
+        if (!can_produce) {
+            emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
+                             msg->sysid, msg->compid, out);
+            return;
+        }
 
         if (requested == MAVLINK_MSG_ID_PAYLOAD_INFO) {
             for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
@@ -278,6 +287,25 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
     }
 }
 
+/* Answer a client's TIMESYNC request (tc1 == 0) from the same monotonic
+ * clock the reports stamp, converted to the nanoseconds TIMESYNC carries, so
+ * a client can age reports without a real-time clock. A TIMESYNC with tc1
+ * already filled is the client's echo of our answer, not a request. */
+static void handle_timesync(const struct payload_manager *pm,
+                            const mavlink_message_t *msg, uint64_t now_usec,
+                            struct pm_emit *out)
+{
+    mavlink_timesync_t ts;
+    mavlink_msg_timesync_decode(msg, &ts);
+
+    if (ts.tc1 != 0 || out->count == PM_MAX_EMIT) {
+        return;
+    }
+    mavlink_msg_timesync_pack(pm->cfg->system_id, pm->cfg->component_id,
+                              &out->msgs[out->count++],
+                              ts.ts1, (int64_t)(now_usec * 1000ULL));
+}
+
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,
                                     uint64_t now_usec, struct pm_emit *out)
@@ -287,6 +315,9 @@ void payload_manager_handle_message(struct payload_manager *pm,
     switch (msg->msgid) {
     case MAVLINK_MSG_ID_COMMAND_LONG:
         handle_command_long(pm, msg, now_usec, out);
+        break;
+    case MAVLINK_MSG_ID_TIMESYNC:
+        handle_timesync(pm, msg, now_usec, out);
         break;
     default:
         break;

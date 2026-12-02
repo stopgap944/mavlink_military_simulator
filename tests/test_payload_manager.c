@@ -337,6 +337,108 @@ static void test_repeated_state_request_is_fresher(void)
     CHECK(st.report_sequence == 2);
 }
 
+static void test_timesync_request_is_answered_on_the_report_clock(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    mavlink_message_t msg;
+    mavlink_msg_timesync_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                              0, 123456);
+    payload_manager_handle_message(&pm, &msg, 7000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_TIMESYNC) == 1);
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_TIMESYNC);
+    CHECK(m != NULL);
+    if (m == NULL) {
+        return;
+    }
+    mavlink_timesync_t ts;
+    mavlink_msg_timesync_decode(m, &ts);
+    /* The reply mirrors the requester's ts1 into tc1 and answers from the
+     * same monotonic clock the reports stamp, in the nanoseconds TIMESYNC
+     * carries, so a client can age reports without a real-time clock. */
+    CHECK(ts.tc1 == 123456);
+    CHECK(ts.ts1 == 7000000000);
+}
+
+static void test_timesync_response_is_not_answered(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    mavlink_message_t msg;
+    mavlink_msg_timesync_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                              999, 123456);
+    payload_manager_handle_message(&pm, &msg, 7000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_TIMESYNC) == 0);
+}
+
+static void test_request_message_is_acked_to_the_requester(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                        0.0f, 0.0f, 5000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_COMMAND_ACK) == 1);
+    mavlink_command_ack_t ack;
+    mavlink_msg_command_ack_decode(emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    CHECK(ack.command == MAV_CMD_REQUEST_MESSAGE);
+    CHECK(ack.result == MAV_RESULT_ACCEPTED);
+    CHECK(ack.target_system == TEST_REQ_SYSTEM_ID);
+    CHECK(ack.target_component == TEST_REQ_COMPONENT_ID);
+}
+
+static void test_requested_message_we_cannot_produce_is_unsupported(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_ATTITUDE,
+                        0.0f, 0.0f, 5000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_COMMAND_ACK) == 1);
+    mavlink_command_ack_t ack;
+    mavlink_msg_command_ack_decode(emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    CHECK(ack.result == MAV_RESULT_UNSUPPORTED);
+    CHECK(out.count == 1);
+}
+
+static void test_command_for_another_component_is_ignored(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  99, pm_config_bomb.component_id,
+                                  MAV_CMD_REQUEST_MESSAGE, 0,
+                                  MAVLINK_MSG_ID_PAYLOAD_INFO, 0.0f, 0.0f,
+                                  0.0f, 0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, 5000000ULL, &out);
+
+    CHECK(out.count == 0);
+}
+
+static void test_unrelated_message_is_ignored(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    mavlink_message_t msg;
+    uint8_t track_uid[MAVLINK_MSG_ESAD_ARMING_FIELD_TRACK_UID_LEN] = {0};
+    mavlink_msg_esad_arming_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                 0, pm_config_bomb.system_id,
+                                 pm_config_bomb.component_id, 1, 0,
+                                 MAVLINK_M_ESAD_REQUEST_ARM, 1, track_uid);
+    payload_manager_handle_message(&pm, &msg, 5000000ULL, &out);
+
+    CHECK(out.count == 0);
+}
+
 int main(void)
 {
     test_heartbeat_keeps_generic_identity();
@@ -350,6 +452,12 @@ int main(void)
     test_request_state_returns_one_fresh_copy();
     test_state_wildcard_reports_every_function();
     test_repeated_state_request_is_fresher();
+    test_timesync_request_is_answered_on_the_report_clock();
+    test_timesync_response_is_not_answered();
+    test_request_message_is_acked_to_the_requester();
+    test_requested_message_we_cannot_produce_is_unsupported();
+    test_command_for_another_component_is_ignored();
+    test_unrelated_message_is_ignored();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
