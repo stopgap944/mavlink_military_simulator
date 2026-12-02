@@ -286,19 +286,46 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * longer stubbed: the core raises the instance epoch from the value the
  * board persisted and asks the board to keep it (see init above). */
 
-/* custom_mode mirrors the most advanced activation state across the
- * Functions: the ladder codewords rise with ladder position, so the numeric
- * maximum is the furthest-advanced Function. A convenience for a generic
- * ground station, not an authority. */
-static uint32_t pm_mirror_activation_state(const struct payload_manager *pm)
+/* Ladder rank for the heartbeat mirror: position along the activation
+ * lifecycle, stated because the codewords do not rise with it (ACTIVE is 90
+ * while INACTIVE is 102 and DEACTIVATING is 105, so a numeric maximum is not
+ * a ladder order). Resting and returning states rank below the transitions
+ * that aim past them: inactive is the waiting-to-operate rest of a
+ * non-armable Function, deactivating is the way back down from active, and
+ * completed tops the ladder. UNKNOWN and an unrecognised value rank lowest,
+ * below disarmed, so a reported state always beats one that is not known. */
+static uint8_t activation_state_ladder_rank(uint8_t activation_state)
 {
-    uint32_t mirror = PAYLOAD_ACTIVATION_STATE_DISARMED;
+    switch (activation_state) {
+    case PAYLOAD_ACTIVATION_STATE_DISARMED:     return 1;
+    case PAYLOAD_ACTIVATION_STATE_ARMING:       return 2;
+    case PAYLOAD_ACTIVATION_STATE_ARMED:        return 3;
+    case PAYLOAD_ACTIVATION_STATE_INACTIVE:     return 4;
+    case PAYLOAD_ACTIVATION_STATE_DEACTIVATING: return 5;
+    case PAYLOAD_ACTIVATION_STATE_ACTIVATING:   return 6;
+    case PAYLOAD_ACTIVATION_STATE_ACTIVE:       return 7;
+    case PAYLOAD_ACTIVATION_STATE_COMPLETED:    return 8;
+    default:                                    return 0;
+    }
+}
+
+/* custom_mode mirrors the most advanced activation state across the
+ * Functions, ranked by ladder position and not by codeword number. A
+ * convenience for a generic ground station, not an authority. The board's
+ * led follows this one rule through the same call. */
+uint8_t payload_manager_most_advanced_activation_state(const struct payload_manager *pm)
+{
+    uint8_t advanced = PAYLOAD_ACTIVATION_STATE_DISARMED;
+    uint8_t best_rank = activation_state_ladder_rank(advanced);
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (pm->functions[i].activation_state > mirror) {
-            mirror = pm->functions[i].activation_state;
+        uint8_t state = pm->functions[i].activation_state;
+        uint8_t rank = activation_state_ladder_rank(state);
+        if (rank > best_rank) {
+            advanced = state;
+            best_rank = rank;
         }
     }
-    return mirror;
+    return advanced;
 }
 
 static void emit_heartbeat(const struct payload_manager *pm, struct pm_emit *out)
@@ -307,10 +334,11 @@ static void emit_heartbeat(const struct payload_manager *pm, struct pm_emit *out
         return;
     }
     mavlink_msg_heartbeat_pack(pm->cfg->system_id, pm->cfg->component_id,
-                               &out->msgs[out->count++],
-                               MAV_TYPE_GENERIC, MAV_AUTOPILOT_INVALID,
-                               0, pm_mirror_activation_state(pm),
-                               MAV_STATE_ACTIVE);
+                                &out->msgs[out->count++],
+                                MAV_TYPE_GENERIC, MAV_AUTOPILOT_INVALID,
+                                0,
+                                payload_manager_most_advanced_activation_state(pm),
+                                MAV_STATE_ACTIVE);
 }
 
 static void copy_label(char *dst, size_t dst_len, const char *src)

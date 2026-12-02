@@ -69,10 +69,15 @@ ground station and never as an authority.
 
 **Heartbeat mirror rule.** Each Function reports its own ladder position in its own
 `PAYLOAD_STATE`. One heartbeat cannot show two Functions, so where the Functions of the
-Payload differ, `custom_mode` carries the most advanced activation state across them — the
-numeric maximum, the ladder codewords rising with ladder position. A Client that needs
-per-Function state reads `PAYLOAD_STATE`, not the heartbeat. The device's led follows the
-same rule and is indication, not protocol.
+Payload differ, `custom_mode` carries the most advanced activation state across them —
+most advanced by **ladder position**, not by codeword number: the codewords do not rise
+with the ladder (`ACTIVE` is 90 while `INACTIVE` is 102 and `DEACTIVATING` is 105), so a
+numeric maximum is not a ladder order. The ranking is `DISARMED < ARMING < ARMED <
+INACTIVE < DEACTIVATING < ACTIVATING < ACTIVE < COMPLETED`, with `UNKNOWN` and any
+unrecognised value lowest. The core exports the one rule
+(`payload_manager_most_advanced_activation_state`); the board's led follows that call and
+is indication, not protocol. A Client that needs per-Function state reads
+`PAYLOAD_STATE`, not the heartbeat.
 
 ## 3. Payload configuration table
 

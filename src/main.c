@@ -79,24 +79,13 @@ static void transmit_emit(struct pm_emit *out)
 
 /* Device-side indication only, never protocol: the led mirrors the payload's
  * activation state the way the heartbeat's custom_mode does, taking the most
- * advanced Function on the ladder. Lit while a Function is armed, blinking
- * once an Activation has run, out while every Function is disarmed. */
-static uint8_t most_advanced_activation_state(void)
-{
-    uint8_t advanced = PAYLOAD_ACTIVATION_STATE_DISARMED;
-
-    for (uint8_t i = 0; i < pm.cfg->function_count; i++) {
-        if (pm.functions[i].activation_state > advanced) {
-            advanced = pm.functions[i].activation_state;
-        }
-    }
-    return advanced;
-}
-
+ * advanced Function on the ladder. It calls the core's one mirror rule rather
+ * than re-walking the Function states here. Lit while a Function is armed,
+ * blinking once an Activation has run, out while every Function is disarmed. */
 static void update_arm_led(int64_t now_ms)
 {
     static int64_t last_led_toggle_ms = 0;
-    uint8_t advanced = most_advanced_activation_state();
+    uint8_t advanced = payload_manager_most_advanced_activation_state(&pm);
 
     if (advanced >= PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
         if ((now_ms - last_led_toggle_ms) >= ARM_LED_BLINK_HALF_PERIOD_MS) {

@@ -411,10 +411,22 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * state as a convenience for a generic ground station, never an authority.
  * Each Function reports its own ladder position in its own PAYLOAD_STATE; the
  * single heartbeat cannot show two Functions at once, so where they differ
- * custom_mode carries the most advanced activation state across them. A client
- * that needs per-Function state reads PAYLOAD_STATE, not the heartbeat. */
+ * custom_mode carries the most advanced activation state across them — most
+ * advanced by ladder position, not by codeword number, which is what
+ * payload_manager_most_advanced_activation_state states. A client that needs
+ * per-Function state reads PAYLOAD_STATE, not the heartbeat. */
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out);
+
+/* The heartbeat mirror rule as one exported function, so the board's led and
+ * the core's heartbeat cannot drift into two rules: returns the codeword of
+ * the most advanced activation state across the Functions, ranked by ladder
+ * position (DISARMED < ARMING < ARMED < INACTIVE < DEACTIVATING < ACTIVATING
+ * < ACTIVE < COMPLETED; UNKNOWN and unrecognised values lowest), because the
+ * codewords themselves do not rise with the ladder. The heartbeat carries this
+ * in custom_mode; the board reads the same value for indication, never the
+ * other way round. */
+uint8_t payload_manager_most_advanced_activation_state(const struct payload_manager *pm);
 
 /* The board's observation of the bench link. down=true raises the link-loss
  * inhibit record (reason COMMUNICATION, no linked measurement) and emits its

@@ -417,6 +417,39 @@ static void test_heartbeat_mirror_follows_most_advanced_function(void)
     CHECK(hb.custom_mode == PAYLOAD_ACTIVATION_STATE_ARMED);
 }
 
+/* Acceptance: "most advanced" is ladder position, not codeword number. The
+ * codewords do not rise with the ladder — ACTIVE is 90 while INACTIVE is 102
+ * and DEACTIVATING is 105 — so a numeric maximum is not a ladder order. The
+ * run completes in one tick, so arming, active and deactivating are not
+ * reachable through the seam (contract §15); these cases place the Function
+ * states directly as setup and assert only on what the heartbeat carries. */
+static void test_heartbeat_mirror_orders_on_ladder_not_codeword(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* One Function active, the other deactivating: the numeric maximum would
+     * show 105, the ladder shows ACTIVE above it. */
+    pm.functions[0].activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVE;
+    pm.functions[1].activation_state = PAYLOAD_ACTIVATION_STATE_DEACTIVATING;
+    payload_manager_tick(&pm, 1000000, &out);
+    mavlink_heartbeat_t hb;
+    mavlink_msg_heartbeat_decode(emit_first(&out, MAVLINK_MSG_ID_HEARTBEAT), &hb);
+    CHECK(hb.custom_mode == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+
+    /* A resting inactive Function must not outrank an active one either. */
+    pm.functions[1].activation_state = PAYLOAD_ACTIVATION_STATE_INACTIVE;
+    payload_manager_tick(&pm, 2000000, &out);
+    mavlink_msg_heartbeat_decode(emit_first(&out, MAVLINK_MSG_ID_HEARTBEAT), &hb);
+    CHECK(hb.custom_mode == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+
+    /* Completion stays the top of the ladder. */
+    pm.functions[1].activation_state = PAYLOAD_ACTIVATION_STATE_COMPLETED;
+    payload_manager_tick(&pm, 3000000, &out);
+    mavlink_msg_heartbeat_decode(emit_first(&out, MAVLINK_MSG_ID_HEARTBEAT), &hb);
+    CHECK(hb.custom_mode == PAYLOAD_ACTIVATION_STATE_COMPLETED);
+}
+
 int main(void)
 {
     test_arm_changes_only_the_addressed_function();
@@ -430,6 +463,7 @@ int main(void)
     test_unadvertised_operation_is_unsupported();
     test_probe_answers_the_current_instance();
     test_heartbeat_mirror_follows_most_advanced_function();
+    test_heartbeat_mirror_orders_on_ladder_not_codeword();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
