@@ -17,3 +17,13 @@ target_include_directories(test_esad_state PRIVATE
 target_compile_options(test_esad_state PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME esad_state COMMAND test_esad_state)
+
+add_executable(test_payload_manager
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_payload_manager.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_payload_manager PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_payload_manager PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME payload_manager COMMAND test_payload_manager)
