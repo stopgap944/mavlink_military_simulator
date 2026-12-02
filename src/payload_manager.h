@@ -106,6 +106,11 @@ struct pm_emit {
 struct pm_function_state {
     uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
     uint32_t report_sequence; /* rises with every state report for this Function */
+    /* The renewal duty, from the safety reserve: set by any state change and
+     * kept by the tick independently of the stream rule table. */
+    bool renewal_pending;
+    uint64_t next_renewal_usec;
+    uint64_t renewal_until_usec;
 };
 
 /* One processed operation request, kept so a resend on the same requester,

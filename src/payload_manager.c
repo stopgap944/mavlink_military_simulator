@@ -164,6 +164,47 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
+/* ---- The renewal duty ----
+ *
+ * A Function in a live state keeps refreshing its state report so a client
+ * never shows a stale one, at no more than half the validity period the
+ * report itself carries. Renewals come from the safety reserve: they are not
+ * stream rules and do not consult the rule table. Compare only against
+ * PAYLOAD_ACTIVATION_STATE enumerators — the codewords collide across enums. */
+static bool activation_state_is_live(uint8_t activation_state)
+{
+    switch (activation_state) {
+    case PAYLOAD_ACTIVATION_STATE_ARMING:
+    case PAYLOAD_ACTIVATION_STATE_ARMED:
+    case PAYLOAD_ACTIVATION_STATE_ACTIVATING:
+    case PAYLOAD_ACTIVATION_STATE_ACTIVE:
+    case PAYLOAD_ACTIVATION_STATE_DEACTIVATING:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Half the validity period this Function's reports carry; a state report
+ * carries the configured valid_for_msec, so the cadence is derived from the
+ * same datum the client ages the report against. */
+static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
+{
+    return (uint64_t)fn->valid_for_msec * 1000ULL / 2ULL;
+}
+
+/* Any state change re-anchors the renewal duty at the moment of the change:
+ * indefinitely while the new state is live, and — for now, until the tail
+ * test below this one demands it — indefinitely in any state. */
+static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
+                              uint64_t now_usec)
+{
+    struct pm_function_state *st = &pm->functions[fn_index];
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    st->renewal_pending = true;
+    st->next_renewal_usec = now_usec + renewal_interval_usec(fn);
+}
+
 static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                                uint64_t now_usec, struct pm_emit *out)
 {
@@ -193,6 +234,19 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
             : PAYLOAD_SELF_ACTIVATION_DISABLED;
     mavlink_msg_payload_state_encode(pm->cfg->system_id, pm->cfg->component_id,
                                      &out->msgs[out->count++], &state);
+}
+
+static void emit_renewals(struct payload_manager *pm, uint64_t now_usec,
+                          struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        struct pm_function_state *st = &pm->functions[i];
+        if (!st->renewal_pending || now_usec < st->next_renewal_usec) {
+            continue;
+        }
+        emit_payload_state(pm, i, now_usec, out);
+        st->next_renewal_usec = now_usec + renewal_interval_usec(&pm->cfg->functions[i]);
+    }
 }
 
 static void emit_catalogue_status(struct payload_manager *pm,
@@ -561,6 +615,8 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         pm->last_heartbeat_usec = now_usec;
     }
 
+    emit_renewals(pm, now_usec, out);
+
     emit_scheduled_reports(pm, now_usec, out);
 }
 
@@ -749,6 +805,7 @@ static void handle_operation_request(struct payload_manager *pm,
                           stage, result, out);
     if (report_state) {
         emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
+        renewal_on_change(pm, (uint8_t)fn_index, now_usec);
     }
 
     pm->operation_records[pm->next_operation_record] = rec;
