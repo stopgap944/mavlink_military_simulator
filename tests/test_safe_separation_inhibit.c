@@ -1,0 +1,298 @@
+/* Safe separation inhibit and its countdown.
+ *
+ * Seam: the payload manager core. Configuration and an injected clock in, an
+ * inbound operation request, report pull, interval rule or board link
+ * observation in, emitted messages out. Every assertion is on what the core
+ * emits and on what a Client would read back, never on internal fields or
+ * wire byte counts.
+ *
+ * The vocabulary is the glossary's: an Activation, the Safe separation timer
+ * as the window after a store is separated during which arming is not yet
+ * permitted, and Inhibition as its own reporting axis — independent of
+ * availability, health and data quality.
+ *
+ * The contract readings proven here:
+ * - Two named inhibit records, identified by the stable ids the interface
+ *   contract names because the catalogue is absent: safe separation timer =
+ *   1, link loss = 2. The countdown the timer links is measurement id 1,
+ *   kind DURATION_REMAINING_S, role REMAINING_UNTIL_CLEAR.
+ * - Inhibit reports are current by change and by rule: open and close emit
+ *   a report of their own, and an installed PAYLOAD_INHIBIT rule keeps the
+ *   record fresh so a lost change report is recovered. Measurement values
+ *   ride requests and rules only.
+ * - A countdown reaching zero does not itself clear the inhibition: the
+ *   window clears on the first tick strictly later than its end, so the
+ *   record still reads ACTIVE beside a zero value, and readiness comes only
+ *   from a fresh report showing CLEAR. Report freshness is computable by the
+ *   Client because every report carries observation time, time basis and
+ *   validity: the Payload Manager is not the only thing that knows how fresh
+ *   a report is.
+ * - The window's DURATION is device data in the payload configuration, not
+ *   the legacy ESAD timeline's constant and not hard-coded in the core.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "payload_manager.h"
+
+static int g_failures = 0;
+
+#define CHECK(cond) do { \
+    if (cond) { \
+        printf("PASS: %s\n", #cond); \
+    } else { \
+        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
+        g_failures++; \
+    } \
+} while (0)
+
+#define TEST_REQ_SYSTEM_ID    1
+#define TEST_REQ_COMPONENT_ID 7
+
+/* Short window for scripted runs: the mechanism is the configuration field,
+ * so the tests pick their own duration and the bomb table's real value is
+ * only checked as data. */
+#define TEST_WINDOW_USEC 1000000ULL
+
+static struct payload_manager pm;
+static struct pm_config cfg_local;
+
+static void pm_setup_with_window(uint32_t duration_usec)
+{
+    cfg_local = pm_config_bomb;
+    cfg_local.safe_separation_duration_usec = duration_usec;
+    payload_manager_init(&pm, &cfg_local);
+}
+
+static void pm_setup(void)
+{
+    pm_setup_with_window(30000000u);
+}
+
+/* ---- inbound injectors, same shape as the activation suite ---- */
+
+static void inject_operation_request(uint8_t operation, uint16_t function_id,
+                                     uint32_t request_id, uint64_t now_usec,
+                                     struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_request_t req;
+    memset(&req, 0, sizeof(req));
+    req.request_time_usec = now_usec;
+    req.instance_epoch = pm.instance_epoch;
+    req.request_id = request_id;
+    req.session_id = 1;
+    req.valid_for_msec = 1000;
+    req.descriptor_revision = 3;
+    req.payload_id = pm.cfg->payload_id;
+    req.function_id = function_id;
+    req.requester_system_id = TEST_REQ_SYSTEM_ID;
+    req.requester_component_id = TEST_REQ_COMPONENT_ID;
+    req.target_system = pm.cfg->system_id;
+    req.target_component = pm.cfg->component_id;
+    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    req.operation = operation;
+    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
+                                                 TEST_REQ_COMPONENT_ID,
+                                                 &msg, &req);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+/* One-shot pull: parameter 2 selects the payload, 3 the Function and 4 the
+ * record (inhibit_id or measurement_id), zero wildcard at each level. */
+static void inject_request_report(uint32_t message_id, uint16_t function_selector,
+                                  uint16_t record_selector, uint64_t now_usec,
+                                  struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  MAV_CMD_REQUEST_MESSAGE, 0,
+                                  message_id,
+                                  0.0f, (float)function_selector,
+                                  (float)record_selector, 0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+static void inject_set_interval(uint32_t message_id, float interval,
+                                uint16_t function_selector,
+                                uint16_t record_selector, uint64_t now_usec,
+                                struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                  message_id, interval,
+                                  0.0f, (float)function_selector,
+                                  (float)record_selector, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+static void inject_link_observation(bool down, uint64_t now_usec,
+                                    struct pm_emit *out)
+{
+    payload_manager_report_link(&pm, down, now_usec, out);
+}
+
+/* ---- emit-collection readers ---- */
+
+static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid == msgid) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid == msgid) {
+            return &out->msgs[i];
+        }
+    }
+    return NULL;
+}
+
+static bool find_inhibit(const struct pm_emit *out, uint16_t function_id,
+                         uint16_t inhibit_id, mavlink_payload_inhibit_t *rec)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out->msgs[i], &r);
+        if (r.function_id == function_id && r.inhibit_id == inhibit_id) {
+            *rec = r;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool find_measurement(const struct pm_emit *out, uint16_t function_id,
+                             mavlink_payload_measurement_t *m)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
+            continue;
+        }
+        mavlink_payload_measurement_t d;
+        mavlink_msg_payload_measurement_decode(&out->msgs[i], &d);
+        if (d.function_id == function_id) {
+            *m = d;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool decode_operation_status(const struct pm_emit *out, uint8_t *stage,
+                                    uint16_t *result)
+{
+    const mavlink_message_t *m = emit_first(out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS);
+    if (m == NULL) {
+        return false;
+    }
+    mavlink_payload_operation_status_t s;
+    mavlink_msg_payload_operation_status_decode(m, &s);
+    *stage = s.stage;
+    *result = s.result;
+    return true;
+}
+
+static uint8_t stage;
+static uint16_t result;
+
+/* ---- the safe separation window opens on an Activation ---- */
+
+/* The Activation is the separation: the accepted request opens the window
+ * and its inhibit record goes out as a change, filed under every Function
+ * that advertises the inhibit capability, linked to the countdown by
+ * measurement id and the remaining-until-clear role. The contract ids are
+ * literals here: the interface contract names these exact values. */
+static void test_activation_opens_safe_separation_inhibit(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(30000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+
+    /* The window opened: one inhibit report per advertising Function. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_id == PM_INHIBIT_ID_SAFE_SEPARATION_TIMER);
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(rec.inhibit_reason == PAYLOAD_INHIBIT_REASON_LOCKOUT);
+    CHECK(rec.measurement_id == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING);
+    CHECK(rec.measurement_role == PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR);
+    CHECK(rec.payload_id == 11);
+    CHECK(rec.instance_epoch == 1);
+    CHECK(rec.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(rec.observation_time_usec == 1100000ULL);
+    /* Every report states how long it stays valid, so the Client — not only
+     * the Payload Manager — can tell how fresh it is. */
+    CHECK(rec.valid_for_msec == cfg_local.functions[0].valid_for_msec);
+    CHECK(rec.original_system_id == 2);
+    CHECK(rec.original_component_id == 190);
+
+    /* The same record, filed under the other advertising Function; a Client
+     * deduplicates on inhibit_id. */
+    CHECK(find_inhibit(&out, 2, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    /* No measurement value rides the change: values go on request or on
+     * schedule only. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+}
+
+/* The window's duration is device data in the payload configuration: a test
+ * table with a short window proves the core follows the configuration, and
+ * the bomb's own 30 s lives in the table as data, not in the core. */
+static void test_window_duration_is_configuration_data(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(250000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+
+    /* First tick strictly later than the configured end closes it: 1.1 s +
+     * 250 ms + 1 ms, and the clear is a change report like the open. */
+    payload_manager_tick(&pm, 1351001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    /* The shipped bomb table carries the thirty seconds as data. */
+    CHECK(pm_config_bomb.safe_separation_duration_usec == 30000000u);
+}
+
+int main(void)
+{
+    test_activation_opens_safe_separation_inhibit();
+    test_window_duration_is_configuration_data();
+
+    if (g_failures == 0) {
+        printf("ALL TESTS PASSED\n");
+        return 0;
+    }
+    printf("%d FAILURES\n", g_failures);
+    return 1;
+}

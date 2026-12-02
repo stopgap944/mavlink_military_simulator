@@ -20,7 +20,10 @@
 #include <military/mavlink.h>
 
 #define PM_MAX_FUNCTIONS 4
-#define PM_MAX_EMIT 8
+/* 8 covered one report per Function plus an answer; payload-level inhibit
+ * records are filed under every Function that advertises the inhibit
+ * capability, so a change and a due rule can land more copies on one tick. */
+#define PM_MAX_EMIT 16
 #define PM_MAX_STREAM_RULES 8
 /* Recent operation requests held for duplicate suppression and to answer a
  * cancellation from the recorded outcome. A single client on the bench link
@@ -40,6 +43,19 @@ enum pm_stream_kind {
     PM_STREAM_CATALOGUE_STATUS,
     PM_STREAM_KIND_COUNT
 };
+
+/* The inhibit records this manager reports, identified by stable inhibit_id
+ * values that the interface contract names (ticket 14) because the catalogue
+ * that would otherwise define them is deliberately absent. The safe
+ * separation timer is the window after a store is separated during which
+ * arming is not yet permitted; link loss is the bench link being down. */
+#define PM_INHIBIT_ID_SAFE_SEPARATION_TIMER 1
+#define PM_INHIBIT_ID_LINK_LOSS 2
+/* The countdown the safe separation timer links: remaining time in seconds,
+ * kind PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S, role
+ * PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR. A contract-named
+ * identifier, as the inhibit ids are; a value of 0 grants nothing. */
+#define PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING 1
 
 /* One installed stream rule. The message id together with the full selector
  * tuple identifies it, so two different tuples are two rules and the same
@@ -92,6 +108,12 @@ struct pm_config {
      * ticket keeps it rising across reboots the same way it does the instance
      * epoch. Begins at 1; 0 means unknown. */
     uint32_t resource_replenishment_epoch;
+    /* The Safe separation timer's window as device data: how long after an
+     * Activation arming is not yet permitted. Chosen per payload type so a
+     * later ticket can time-scale it for scripted bench runs; 0 means the
+     * payload opens no window. The core holds no duration of its own — not
+     * the legacy ESAD timeline's thirty seconds. */
+    uint32_t safe_separation_duration_usec;
     uint8_t function_count;
     struct pm_function_config functions[PM_MAX_FUNCTIONS];
     /* The interval an interval of 0 restores, per report type. All zero is
@@ -152,6 +174,25 @@ struct pm_resource_pool {
     uint32_t replenishment_epoch;
 };
 
+/* One of the payload's two inhibit records: the safe separation timer and
+ * link loss. raised marks a record that has existed this Instance — a client
+ * is told nothing about a record that has never been raised. active is the
+ * condition as last observed: for the safe separation timer it holds while
+ * the window is open, and the window clears on the first tick strictly later
+ * than its end, so a countdown reading of exactly 0 never accompanies a
+ * clear — only a current report showing CLEAR does. report_sequence rises
+ * with every inhibit report for this record, so the copies filed under
+ * several Functions and the rule's scheduled copies share one ordering the
+ * client can deduplicate on (inhibit_id, report_sequence). */
+struct pm_inhibit_record {
+    bool raised;
+    bool active;
+    /* End of the safe separation window on the monotonic clock; unused by
+     * link loss, which holds until the link returns. */
+    uint64_t until_usec;
+    uint32_t report_sequence;
+};
+
 /* One processed operation request, kept so a resend on the same requester,
  * session and request key is answered as a duplicate rather than re-run, and
  * so a cancellation can be answered from the recorded outcome. The correlation
@@ -209,6 +250,20 @@ struct payload_manager {
     /* The one payload-level resource pool the resource-capable Functions
      * spend from. */
     struct pm_resource_pool pool;
+    /* The two named inhibit records: the Safe separation timer, opened by an
+     * accepted Activation, and link loss, observed by the board through
+     * payload_manager_report_link. Payload-level conditions: each report is
+     * filed under every Function that advertises the inhibit capability and
+     * the client deduplicates on inhibit_id. Currency is by change and by
+     * rule: open and close emit a report of their own, and an installed
+     * PAYLOAD_INHIBIT rule keeps the record fresh so a lost change report is
+     * recovered on the next interval. */
+    struct pm_inhibit_record safe_separation;
+    struct pm_inhibit_record link_loss;
+    /* Rises with every countdown measurement report; the measurement the safe
+     * separation timer links, one stream, client deduplicates the copies
+     * filed under several Functions on (measurement_id, report_sequence). */
+    uint32_t measurement_report_sequence;
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
@@ -236,8 +291,13 @@ void payload_manager_restart_instance(struct payload_manager *pm,
 /* Periodic duty, called by the board at its poll rate with the monotonic
  * clock in microseconds. Emits the heartbeat, ends any Activation run whose
  * time is up — reporting the Function completed when the pool holds nothing
- * and answering the recorded operation — runs the state reports due from the
- * renewal duty, and emits every report due under an installed stream rule.
+ * and answering the recorded operation — closes the Safe separation timer on
+ * the first tick strictly later than its window end, emitting the record's
+ * CLEAR report as a change, runs the state reports due from the renewal
+ * duty, and emits every report due under an installed stream rule. The
+ * countdown measurement rides rules and requests only: the dialect sends a
+ * measurement value on request or on schedule, so a live countdown requires
+ * the client to install a PAYLOAD_MEASUREMENT rule.
  * A changed replenishment epoch in the configuration refills the pool here
  * and lifts completed Functions; that lift is a state change and so re-anchors
  * the renewal duty, which carries the new state to the wire.
@@ -263,6 +323,18 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * that needs per-Function state reads PAYLOAD_STATE, not the heartbeat. */
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out);
+
+/* The board's observation of the bench link. down=true raises the link-loss
+ * inhibit record (reason COMMUNICATION, no linked measurement) and emits its
+ * report; down=false clears it and emits a CLEAR report. A repeat of the
+ * state already recorded changes nothing and emits nothing. Arming is refused
+ * with the inhibited result while the record is active, as it is during the
+ * safe separation window. The record is payload-level: like every inhibit
+ * report it is filed under each Function that advertises the inhibit
+ * capability. This stays on the one seam — the same core, driven from the
+ * host test like every other entry point. */
+void payload_manager_report_link(struct payload_manager *pm, bool down,
+                                 uint64_t now_usec, struct pm_emit *out);
 
 /* Moves which Function an operator input drives. This is a local act on the
  * device: it changes no Function's arming and emits nothing at all, which is
