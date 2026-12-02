@@ -60,10 +60,16 @@ struct pm_emit {
     uint8_t count;
 };
 
+struct pm_function_state {
+    uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
+    uint32_t report_sequence; /* rises with every state report for this Function */
+};
+
 struct payload_manager {
     const struct pm_config *cfg;
     uint64_t last_heartbeat_usec;
     uint32_t catalogue_report_sequence;
+    struct pm_function_state functions[PM_MAX_FUNCTIONS];
 };
 
 /* Starts the manager against a configuration. Emits nothing yet; startup,

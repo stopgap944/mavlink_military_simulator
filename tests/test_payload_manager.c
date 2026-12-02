@@ -260,6 +260,83 @@ static void test_catalogue_status_counts_state_and_digest(void)
     CHECK(cs.target_component == TEST_REQ_COMPONENT_ID);
 }
 
+static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
+                               mavlink_payload_state_t *st)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            continue;
+        }
+        mavlink_msg_payload_state_decode(&out->msgs[i], st);
+        if (st->function_id == function_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_request_state_returns_one_fresh_copy(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,
+                        0.0f, 1.0f, 4000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 1);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.payload_id == 11);
+    CHECK(st.observation_time_usec == 4000000ULL);
+    CHECK(st.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(st.valid_for_msec == 1000);
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+    CHECK(st.health == PAYLOAD_HEALTH_NOMINAL);
+    CHECK(st.data_quality == PAYLOAD_DATA_QUALITY_NOMINAL);
+    /* Command-detonate does not self-activate, and must say DISABLED, not 0. */
+    CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_DISABLED);
+    CHECK(st.report_sequence == 1);
+}
+
+static void test_state_wildcard_reports_every_function(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,
+                        0.0f, 0.0f, 4000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_DISABLED);
+    CHECK(find_payload_state(&out, 2, &st));
+    /* Proximity may detonate on its own while armed. */
+    CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_ENABLED);
+
+    /* A function this payload does not have gets no fabricated report. */
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,
+                        0.0f, 99.0f, 4000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_repeated_state_request_is_fresher(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,
+                        0.0f, 1.0f, 4000000ULL, &out);
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,
+                        0.0f, 1.0f, 4500000ULL, &out);
+
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.observation_time_usec == 4500000ULL);
+    CHECK(st.report_sequence == 2);
+}
+
 int main(void)
 {
     test_heartbeat_keeps_generic_identity();
@@ -270,6 +347,9 @@ int main(void)
     test_specific_function_selector_returns_that_record();
     test_selector_naming_nothing_returns_no_record();
     test_catalogue_status_counts_state_and_digest();
+    test_request_state_returns_one_fresh_copy();
+    test_state_wildcard_reports_every_function();
+    test_repeated_state_request_is_fresher();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

@@ -51,6 +51,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
 {
     memset(pm, 0, sizeof(*pm));
     pm->cfg = cfg;
+    for (uint8_t i = 0; i < cfg->function_count; i++) {
+        /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
+        pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+    }
 }
 
 /* ---- Stubs for later tickets ----
@@ -61,10 +65,19 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
 #define PM_STUB_INSTANCE_EPOCH 1ULL
 #define PM_STUB_MANAGER_EPOCH 1ULL
 
+/* custom_mode mirrors the most advanced activation state across the
+ * Functions: the ladder codewords rise with ladder position, so the numeric
+ * maximum is the furthest-advanced Function. A convenience for a generic
+ * ground station, not an authority. */
 static uint32_t pm_mirror_activation_state(const struct payload_manager *pm)
 {
-    (void)pm;
-    return PAYLOAD_ACTIVATION_STATE_DISARMED;
+    uint32_t mirror = PAYLOAD_ACTIVATION_STATE_DISARMED;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (pm->functions[i].activation_state > mirror) {
+            mirror = pm->functions[i].activation_state;
+        }
+    }
+    return mirror;
 }
 
 static void emit_heartbeat(const struct payload_manager *pm, struct pm_emit *out)
@@ -125,7 +138,38 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
-static void emit_catalogue_status(const struct payload_manager *pm,
+static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
+                               uint64_t now_usec, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    struct pm_function_state *st = &pm->functions[fn_index];
+    mavlink_payload_state_t state;
+    memset(&state, 0, sizeof(state));
+    state.observation_time_usec = now_usec;
+    state.instance_epoch = PM_STUB_INSTANCE_EPOCH;
+    state.report_sequence = ++st->report_sequence;
+    state.valid_for_msec = fn->valid_for_msec;
+    state.payload_id = pm->cfg->payload_id;
+    state.function_id = fn->function_id;
+    state.original_system_id = pm->cfg->system_id;
+    state.original_component_id = pm->cfg->component_id;
+    state.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    state.availability = PAYLOAD_AVAILABILITY_AVAILABLE;
+    state.activation_state = st->activation_state;
+    state.health = PAYLOAD_HEALTH_NOMINAL;
+    state.data_quality = PAYLOAD_DATA_QUALITY_NOMINAL;
+    state.self_activation =
+        (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0
+            ? PAYLOAD_SELF_ACTIVATION_ENABLED
+            : PAYLOAD_SELF_ACTIVATION_DISABLED;
+    mavlink_msg_payload_state_encode(pm->cfg->system_id, pm->cfg->component_id,
+                                     &out->msgs[out->count++], &state);
+}
+
+static void emit_catalogue_status(struct payload_manager *pm,
                                   uint64_t now_usec, uint8_t requester_sysid,
                                   uint8_t requester_compid, struct pm_emit *out)
 {
@@ -136,7 +180,7 @@ static void emit_catalogue_status(const struct payload_manager *pm,
     memset(&cs, 0, sizeof(cs));
     cs.manager_epoch = PM_STUB_MANAGER_EPOCH;
     cs.observation_time_usec = now_usec;
-    cs.report_sequence = pm->catalogue_report_sequence;
+    cs.report_sequence = ++pm->catalogue_report_sequence;
     /* request_id and session_id stay 0: no catalogue session exists here. */
     cs.payload_count = 1;
     cs.function_count = pm->cfg->function_count;
@@ -169,7 +213,7 @@ static void emit_command_ack(const struct payload_manager *pm, uint16_t command,
                                  requester_sysid, requester_compid);
 }
 
-static void handle_command_long(const struct payload_manager *pm,
+static void handle_command_long(struct payload_manager *pm,
                                 const mavlink_message_t *msg, uint64_t now_usec,
                                 struct pm_emit *out)
 {
@@ -198,6 +242,17 @@ static void handle_command_long(const struct payload_manager *pm,
                     continue;
                 }
                 emit_payload_info(pm, i, now_usec, out);
+            }
+        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
+                    break;
+                }
+                if (!selector_matches(function_selector,
+                                      pm->cfg->functions[i].function_id)) {
+                    continue;
+                }
+                emit_payload_state(pm, i, now_usec, out);
             }
         } else if (requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
             if (selector_matches(payload_selector, pm->cfg->payload_id)) {
