@@ -442,9 +442,12 @@ static void test_replenishment_epoch_refills_and_carries_epoch(void)
     CHECK(find_payload_state(&out, 1, &st));
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
 
-    /* And the Function is usable again. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 603, 55, 2600000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 604, 55, 2700000ULL, &out);
+    /* And the Function is usable again — once the Safe separation window the
+     * Activation opened has closed: the tick past 2100000 + 30000000 lets
+     * the record clear, and arming is available from there (ticket 06). */
+    payload_manager_tick(&pm, 32200000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 603, 55, 32300000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 604, 55, 32400000ULL, &out);
     mavlink_payload_operation_status_t s;
     CHECK(find_status(&out, 604, &s));
     CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);

@@ -429,9 +429,13 @@ static bool safe_separation_holds(const struct payload_manager *pm,
            now_usec <= pm->safe_separation.until_usec;
 }
 
-static bool pm_inhibit_holds(const struct payload_manager *pm, uint64_t now_usec)
+/* What refuses arming: a record's own state, not the raw clock. The safe
+ * separation record stays ACTIVE until a tick closes it and reports CLEAR,
+ * so a request refused between the window's end and that tick is refused
+ * exactly as the Client's last report says. */
+static bool pm_inhibit_holds(const struct payload_manager *pm)
 {
-    return safe_separation_holds(pm, now_usec) || pm->link_loss.active;
+    return pm->safe_separation.active || pm->link_loss.active;
 }
 
 static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
@@ -1258,11 +1262,19 @@ static void handle_operation_request(struct payload_manager *pm,
     uint16_t result;
     bool report_state = false;
     bool report_pool = false;
+    bool report_inhibit = false;
     bool window_opened = false;
 
     if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (req.operation == PAYLOAD_OPERATION_ARM && pm_inhibit_holds(pm)) {
+        /* Arming before the window closes is refused, and the refusal names
+         * an inhibited result rather than a bare unavailability; the
+         * co-issued records beside the status say which one is holding. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_INHIBITED;
+        report_inhibit = true;
     } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
                (st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED ||
                 pool_dry)) {
@@ -1354,6 +1366,16 @@ static void handle_operation_request(struct payload_manager *pm,
     }
     if (window_opened) {
         emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
+    }
+    if (report_inhibit) {
+        if (pm->safe_separation.active) {
+            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                          req.function_id, now_usec, out);
+        }
+        if (pm->link_loss.active) {
+            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
+                                          req.function_id, now_usec, out);
+        }
     }
 
     pm->operation_records[pm->next_operation_record] = rec;
