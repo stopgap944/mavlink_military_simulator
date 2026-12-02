@@ -13,8 +13,8 @@
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
 
-#define MAV_TICK_TIMEOUT_MS           100
-#define ARM_LED_BLINK_HALF_PERIOD_MS  100
+#define MAV_TICK_TIMEOUT_MS         100
+#define ARM_LED_BLINK_HALF_PERIOD_MS 100
 
 struct rx_block {
     void *fifo_reserved;
