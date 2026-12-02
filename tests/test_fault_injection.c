@@ -328,10 +328,45 @@ static void test_self_clearing_fault_expires_and_returns_to_service(void)
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
+/* The scripted-run mode the configuration option selects restarts the
+ * device-side Instance instead of the device, so a run keeps its log and its
+ * rules — and that restart clears the Fail-safe too: the demand goes, the axes
+ * read nominal again, and the fault's record is reset with the Instance the way
+ * the other two records are. */
+static void test_instance_only_restart_clears_the_fail_safe_and_its_demand(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_FAIL_SAFE, 4242u);
+
+    uint64_t landed_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     TEST_GAP_MAX_USEC +
+                                                     TEST_STEP_USEC);
+    CHECK(landed_at != 0);
+    CHECK(payload_manager_needs_restart(&pm));
+
+    payload_manager_restart_instance(&pm, landed_at + 20000ULL, &out);
+    CHECK(out.count == 0); /* startup reports stay the renewal duty's */
+    CHECK(!payload_manager_needs_restart(&pm));
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 300, landed_at + 30000ULL);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    mavlink_payload_state_t st = first_state_for(1);
+    CHECK(st.health == PAYLOAD_HEALTH_NOMINAL);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+    CHECK(st.instance_epoch == 2);
+
+    /* The fault's record belongs to the Instance that raised it: a pull on the
+     * new one says nothing about it. */
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, landed_at + 40000ULL);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
     test_fail_safe_holds_until_restart_and_refuses_operations();
+    test_instance_only_restart_clears_the_fail_safe_and_its_demand();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

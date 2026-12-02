@@ -178,9 +178,9 @@ static bool board_persist_instance_epoch(uint64_t epoch)
  * integrator meets first. The PGM_RESTART_INSTANCE_ONLY option restarts the
  * device-side Instance alone instead: the instance epoch rises and the
  * installed stream rules stay, so scripted runs keep their log and their
- * rules. The fault-injection ticket is what triggers restarts; this is the
- * mechanism it will call. */
-static __maybe_unused void board_restart(void)
+ * rules. The Fail-safe the fault injection raises is what triggers a restart,
+ * through the poll below. */
+static void board_restart(void)
 {
 #if IS_ENABLED(CONFIG_PGM_RESTART_INSTANCE_ONLY)
     struct pm_emit emit;
@@ -247,6 +247,15 @@ void mav_thread(void *p1, void *p2, void *p3) {
 
         payload_manager_tick(&pm, now_usec, &emit);
         transmit_emit(&emit);
+
+        /* A Fail-safe holds until the payload restarts, and rebooting is the
+         * board's act rather than the core's: transmit first, so the record
+         * and the state reports that say so reach the log, then perform the
+         * restart this configuration selects — the real reboot, which drops
+         * the bench link, or the instance-only one. */
+        if (payload_manager_needs_restart(&pm)) {
+            board_restart();
+        }
 
         bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
         if (heartbeat_due || state_changed) {

@@ -162,6 +162,12 @@ void payload_manager_restart_instance(struct payload_manager *pm,
     memset(&pm->safe_separation, 0, sizeof(pm->safe_separation));
     memset(&pm->link_loss, 0, sizeof(pm->link_loss));
     pm->measurement_report_sequence = 0;
+    /* The fault is Instance state too: this is exactly the restart a Fail-safe
+     * waits for, so the demand and the axes it moved both go back to nominal,
+     * and the new Instance draws its own sequence from the same configured
+     * seed rather than carrying the old one's half-drawn number. */
+    memset(&pm->fault, 0, sizeof(pm->fault));
+    pm_fault_state_init(pm);
 }
 
 /* ---- Stub for a later ticket ----
