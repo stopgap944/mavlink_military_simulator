@@ -377,6 +377,30 @@ static void test_unadvertised_operation_is_unsupported(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
 }
 
+/* Acceptance: a probe — a request with no operation — is in the accepted
+ * generic set. There is no operation to require a capability for, so it is
+ * answered rather than rejected, and the answer carries the current Instance
+ * in the status' epoch fields so a client can learn the epoch. */
+static void test_probe_answers_the_current_instance(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_NONE, 1, 195, 55, 2000000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 1);
+    mavlink_payload_operation_status_t s;
+    mavlink_msg_payload_operation_status_decode(
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.operation == PAYLOAD_OPERATION_NONE);
+    CHECK(s.current_instance_epoch == pm.instance_epoch);
+    CHECK(s.request_id == 195);
+    /* The probe reads and changes nothing: no state report rides with it. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
 /* Acceptance: where the two Functions differ, the heartbeat mirror follows the
  * documented rule (most advanced activation state across Functions). */
 static void test_heartbeat_mirror_follows_most_advanced_function(void)
@@ -404,6 +428,7 @@ int main(void)
     test_cancellation_is_answered();
     test_operation_status_echoes_correlation_keys();
     test_unadvertised_operation_is_unsupported();
+    test_probe_answers_the_current_instance();
     test_heartbeat_mirror_follows_most_advanced_function();
 
     if (g_failures == 0) {

@@ -1457,8 +1457,10 @@ void payload_manager_select_function(struct payload_manager *pm,
 }
 
 /* The capability a generic operation requires, 0 for an operation that is not
- * one of the generic set (PROFILE, NONE, an unrecognised value). Never compare
- * an operation value against a state or another enum: the codewords collide. */
+ * one of the generic set (PROFILE, an unrecognised value). The probe (NONE)
+ * is answered before this lookup: it is in the accepted set but needs no
+ * capability. Never compare an operation value against a state or another
+ * enum: the codewords collide. */
 static uint32_t capability_for_operation(uint8_t operation)
 {
     switch (operation) {
@@ -1638,7 +1640,15 @@ static void handle_operation_request(struct payload_manager *pm,
     bool report_inhibit = false;
     bool window_opened = false;
 
-    if (needed == 0 || (fn->capability_flags & needed) == 0) {
+    if (req.operation == PAYLOAD_OPERATION_NONE) {
+        /* The probe asks for no operation, so there is no capability that
+         * could decline it, and it changes nothing, so neither the fault gate
+         * nor the inhibit gate refuses it: a Client can always read the
+         * current Instance from the status' epoch fields, Fail-safe included.
+         * Duplicate suppression still applies, one answer per key. */
+        stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+        result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+    } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
     } else if (pm->fault.active) {

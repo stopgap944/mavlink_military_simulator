@@ -451,7 +451,10 @@ void payload_manager_select_function(struct payload_manager *pm,
  * a legacy client puts on the connector, which nothing consumes now: the ESAD
  * track lives below the connector, and the board neither assembles nor decodes
  * it. An operation request is answered with PAYLOAD_OPERATION_STATUS, never
- * with a COMMAND_ACK. With the signing switch on, an unsigned frame other than
+ * with a COMMAND_ACK. The probe — an operation request with NONE — completes at
+ * once with SUCCESS and changes nothing: no gate (capability, fault, inhibit)
+ * refuses it, and its status answers the current Instance through the epoch
+ * fields. With the signing switch on, an unsigned frame other than
  * SETUP_SIGNING is dropped here without an answer, per the dialect's rule. */
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,

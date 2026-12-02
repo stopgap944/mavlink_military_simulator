@@ -266,6 +266,11 @@ current Instance), `ARM`, `DISARM`, `ACTIVATE`, `DEACTIVATE`, `RESET`, `RUN_SELF
 Anything else is answered unsupported, and a generic operation the addressed Function does not
 advertise is answered unsupported too.
 
+**The probe stands outside the gates.** There is no operation for it to need a capability, and
+it reads without changing, so neither the fault gate nor the inhibit gate refuses it: a probe
+answers `COMPLETED` + `SUCCESS` even under a Fail-safe, and its status' epoch fields carry the
+current Instance. Duplicate suppression on the request key applies to it like everything else.
+
 An operation request is answered with `PAYLOAD_OPERATION_STATUS`, never with a
 `COMMAND_ACK`. Both directions of the exchange are correlated on the keys the protocol
 defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
@@ -276,13 +281,15 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   than reported as a duplicate.
 - `ACTIVATE` requires the addressed Function to be armed; otherwise it is refused with a
   wrong-state result.
-- Gate order: capability check, then the fault gate (all operations), then the inhibit gate
-  (`ARM` only), then the Activation precondition. So a fault reads `INHIBITED` rather than
-  `WRONG_STATE`, and an unarmed Activation reads `WRONG_STATE`.
+- Gate order: capability check, then the fault gate (every generic operation but
+  the probe), then the inhibit gate (`ARM` only), then the Activation precondition.
+  So a fault reads `INHIBITED` rather than `WRONG_STATE`, and an unarmed Activation
+  reads `WRONG_STATE`.
 - Arming refused inside the Safe separation window, or while link loss is raised, answers
   `REJECTED` with result `INHIBITED` and the holding records co-issued under the requested
-  Function. A fault refuses every generic operation, `RESET` included — a Fail-safe that
-  would accept a reset could be commanded back into action — with the same shape.
+  Function. A fault refuses every generic operation but the probe, `RESET` included — a
+  Fail-safe that would accept a reset could be commanded back into action — with the same
+  shape.
 - A stop arriving while the addressed Function is Activating ends that operation as
   preempted. `DEACTIVATE` and `DISARM` both act as that stop: deactivate leaves the Function
   armed, disarm takes it to disarmed. The preempted status rides the Activation's own key with
@@ -441,7 +448,7 @@ the wire and a Client must handle what they produce.
   a Fail-safe. Selection is `CONFIG_PGM_FAULT_PROFILE`, with `CONFIG_PGM_FAULT_SEED` beside it.
   All default to no faults, so an image flashed for a drone is faultless.
 - A self-clearing fault expires on its own timer. A Fail-safe holds until restart and refuses
-  every generic operation while it holds.
+  every generic operation but the probe while it holds (§7: the probe reads, so it answers).
 - A fault is expressed across the state axes together, so the three cannot disagree: health
   `DEGRADED` while a self-clearing fault holds and `FAULT` while a Fail-safe holds, `NOMINAL`
   in service; availability `UNAVAILABLE` throughout either and `AVAILABLE` otherwise; plus the
@@ -540,6 +547,7 @@ of the bench link showing the expected message set.
 - Stream rule installation, replacement, removal, default, wildcard behaviour, and every command
   result including `COMMAND_LONG_ONLY` and `UNSUPPORTED`;
 - operation duplicate suppression on the correlation key, cancellation, and the refusal results;
+  the probe answering the current Instance and standing unaffected by the fault gate;
 - Instance epoch monotonicity across repeated simulated power cycles, a device restart discarding
   the rules and moving the Manager epoch, an instance-only restart keeping both, and reports
   never mixing across an epoch change;

@@ -285,6 +285,36 @@ static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
+/* The probe is unaffected by the fault gate: it asks for no operation, so
+ * there is nothing for a Fail-safe to refuse, and it answers the current
+ * Instance under the fault exactly as it does in service. */
+static void test_probe_is_unaffected_by_a_fail_safe(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_FAIL_SAFE, 4242u);
+
+    uint64_t landed_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     TEST_GAP_MAX_USEC +
+                                                     TEST_STEP_USEC);
+    CHECK(landed_at != 0);
+
+    /* An arm really is refused here, so the fault gate is up when the probe
+     * lands — the probe must not read unsupported, nor inhibited. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, landed_at + 5000ULL);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+
+    inject_operation_request(PAYLOAD_OPERATION_NONE, 1, 401, landed_at + 10000ULL);
+    mavlink_payload_operation_status_t s = first_operation_status();
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.current_instance_epoch == pm.instance_epoch);
+    /* The probe only reads: no record rides beside it, and the Fail-safe and
+     * its restart demand are untouched. */
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+    CHECK(payload_manager_needs_restart(&pm));
+}
+
 /* A self-clearing fault lands on the seeded timer, holds for its configured
  * time across all three axes at once, then expires on its own timer with no
  * client action, and the payload takes an arm again by itself. */
@@ -788,6 +818,7 @@ int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
     test_fail_safe_holds_until_restart_and_refuses_operations();
+    test_probe_is_unaffected_by_a_fail_safe();
     test_instance_only_restart_clears_the_fail_safe_and_its_demand();
     test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it();
     test_both_fault_classes_in_one_log();
