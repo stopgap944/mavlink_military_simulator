@@ -435,8 +435,8 @@ static bool pm_inhibit_holds(const struct payload_manager *pm, uint64_t now_usec
 }
 
 static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
-                                uint16_t inhibit_id, uint64_t now_usec,
-                                struct pm_emit *out)
+                                uint16_t inhibit_id, uint32_t report_sequence,
+                                uint64_t now_usec, struct pm_emit *out)
 {
     if (out->count == PM_MAX_EMIT) {
         return;
@@ -447,7 +447,7 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
     memset(&r, 0, sizeof(r));
     r.observation_time_usec = now_usec;
     r.instance_epoch = pm->instance_epoch;
-    r.report_sequence = ++rec->report_sequence;
+    r.report_sequence = report_sequence;
     r.valid_for_msec = fn->valid_for_msec;
     r.payload_id = pm->cfg->payload_id;
     r.function_id = fn->function_id;
@@ -474,17 +474,73 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
                                        &out->msgs[out->count++], &r);
 }
 
-/* One inhibit record's current state, filed under every Function that
- * advertises the capability: the shape of a change report and of a rule's
- * scheduled observation alike. */
+/* One fresh observation of one inhibit record, filed under every Function
+ * the selector names that advertises the capability: the shape of a change
+ * report (wildcard selector) and of a rule's or request's scheduled
+ * observation alike. The copies share one report_sequence — the record has
+ * one stream, and the Client deduplicates copies on inhibit_id and
+ * report_sequence, as it does on resource id for the one pool. */
+static void emit_inhibit_reports_filtered(struct payload_manager *pm,
+                                          uint16_t inhibit_id,
+                                          uint16_t function_selector,
+                                          uint64_t now_usec, struct pm_emit *out)
+{
+    uint32_t report_sequence = ++inhibit_record(pm, inhibit_id)->report_sequence;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (!selector_matches(function_selector, pm->cfg->functions[i].function_id) ||
+            !function_advertises_inhibit(&pm->cfg->functions[i])) {
+            continue;
+        }
+        emit_inhibit_record(pm, i, inhibit_id, report_sequence, now_usec, out);
+    }
+}
+
 static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
                                  uint64_t now_usec, struct pm_emit *out)
 {
+    emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
+}
+
+/* The countdown the safe separation timer links: remaining seconds until
+ * the window's end, 0 at the end instant itself. It exists only while the
+ * window holds — after the clear there is nothing left to count — and its
+ * value goes out on request or on schedule, never as a change. */
+static void emit_measurement_reports(struct payload_manager *pm,
+                                     uint16_t function_selector,
+                                     uint64_t now_usec, struct pm_emit *out)
+{
+    if (!safe_separation_holds(pm, now_usec)) {
+        return;
+    }
+    uint32_t report_sequence = ++pm->measurement_report_sequence;
+    float remaining_sec =
+        (float)(pm->safe_separation.until_usec - now_usec) / 1000000.0f;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (!function_advertises_inhibit(&pm->cfg->functions[i])) {
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        if (!selector_matches(function_selector, fn->function_id) ||
+            (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT) == 0 ||
+            out->count == PM_MAX_EMIT) {
             continue;
         }
-        emit_inhibit_record(pm, i, inhibit_id, now_usec, out);
+        mavlink_payload_measurement_t m;
+        memset(&m, 0, sizeof(m));
+        m.observation_time_usec = now_usec;
+        m.instance_epoch = pm->instance_epoch;
+        m.value = remaining_sec;
+        m.report_sequence = report_sequence;
+        m.valid_for_msec = fn->valid_for_msec;
+        m.payload_id = pm->cfg->payload_id;
+        m.function_id = fn->function_id;
+        m.measurement_id = PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
+        m.measurement_kind = PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S;
+        m.original_system_id = pm->cfg->system_id;
+        m.original_component_id = pm->cfg->component_id;
+        m.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+        m.measurement_validity = PAYLOAD_MEASUREMENT_VALIDITY_VALID;
+        m.health = PAYLOAD_HEALTH_NOMINAL;
+        mavlink_msg_payload_measurement_encode(pm->cfg->system_id,
+                                               pm->cfg->component_id,
+                                               &out->msgs[out->count++], &m);
     }
 }
 
@@ -736,6 +792,34 @@ static void emit_rule_reports(struct payload_manager *pm,
         return;
     }
 
+    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+        /* A scheduled observation of each raised record whose selector
+         * matches; a record never raised has no schedule to keep. */
+        if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
+            if (pm->safe_separation.raised &&
+                selector_matches(rule->record_selector,
+                                 PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
+                emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                              rule->function_selector, now_usec, out);
+            }
+            if (pm->link_loss.raised &&
+                selector_matches(rule->record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
+                emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
+                                              rule->function_selector, now_usec, out);
+            }
+        }
+        return;
+    }
+
+    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
+        if (selector_matches(rule->payload_selector, pm->cfg->payload_id) &&
+            selector_matches(rule->record_selector,
+                             PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
+            emit_measurement_reports(pm, rule->function_selector, now_usec, out);
+        }
+        return;
+    }
+
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (!selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
             break;
@@ -760,8 +844,6 @@ static void emit_rule_reports(struct payload_manager *pm,
             }
             emit_payload_resource(pm, i, now_usec, out);
         }
-        /* Inhibit and measurement reports arrive with the tickets that
-         * produce them. */
     }
 }
 
@@ -857,9 +939,16 @@ static void handle_command_long(struct payload_manager *pm,
         uint32_t requested = (uint32_t)cmd.param1;
         uint16_t payload_selector = (uint16_t)cmd.param2;
         uint16_t function_selector = (uint16_t)cmd.param3;
+        /* The record selector sits at parameter 4 for the one-shot reading,
+         * one place left of the interval command's parameter 5: inhibit_id
+         * or measurement_id, whichever the named message carries, zero
+         * wildcard. */
+        uint16_t record_selector = (uint16_t)cmd.param4;
         bool can_produce = requested == MAVLINK_MSG_ID_PAYLOAD_INFO ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_STATE ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE ||
+                           requested == MAVLINK_MSG_ID_PAYLOAD_INHIBIT ||
+                           requested == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT ||
                            requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
 
         if (!can_produce) {
@@ -904,6 +993,28 @@ static void handle_command_long(struct payload_manager *pm,
                     continue;
                 }
                 emit_payload_resource(pm, i, now_usec, out);
+            }
+        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            /* One fresh observation of each raised record the selectors
+             * name; a record never raised answers as absent. */
+            if (selector_matches(payload_selector, pm->cfg->payload_id)) {
+                if (pm->safe_separation.raised &&
+                    selector_matches(record_selector,
+                                     PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
+                    emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                                  function_selector, now_usec, out);
+                }
+                if (pm->link_loss.raised &&
+                    selector_matches(record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
+                    emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
+                                                  function_selector, now_usec, out);
+                }
+            }
+        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
+            if (selector_matches(payload_selector, pm->cfg->payload_id) &&
+                selector_matches(record_selector,
+                                 PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
+                emit_measurement_reports(pm, function_selector, now_usec, out);
             }
         } else if (requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
             if (selector_matches(payload_selector, pm->cfg->payload_id)) {
