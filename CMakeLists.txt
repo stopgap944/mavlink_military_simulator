@@ -11,4 +11,4 @@ endif()
 target_include_directories(app PRIVATE ${DIALECT_INCLUDE_DIR})
 target_compile_options(app PRIVATE -Wno-address-of-packed-member)
 
-target_sources(app PRIVATE src/main.c src/esad_state.c src/payload_manager.c)
+target_sources(app PRIVATE src/main.c src/payload_manager.c)
