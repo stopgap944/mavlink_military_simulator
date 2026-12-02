@@ -309,8 +309,7 @@ static void handle_set_message_interval(struct payload_manager *pm,
     mavlink_msg_command_long_decode(msg, &cmd);
 
     uint32_t message_id = message_id_param(cmd.param1);
-    int kind = pm_stream_kind_of(message_id);
-    if (kind < 0) {
+    if (pm_stream_kind_of(message_id) < 0) {
         emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
                          msg->sysid, msg->compid, out);
         return;
@@ -381,6 +380,17 @@ static void emit_rule_reports(struct payload_manager *pm,
     }
 }
 
+/* What a rule schedules at: the interval the client installed, or this payload
+ * type's default for that report when the client restored the default. */
+static uint32_t rule_interval_usec(const struct payload_manager *pm,
+                                   const struct pm_stream_rule *rule)
+{
+    if (rule->interval_usec != 0) {
+        return rule->interval_usec;
+    }
+    return pm->cfg->default_interval_usec[pm_stream_kind_of(rule->message_id)];
+}
+
 static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
                                    struct pm_emit *out)
 {
@@ -389,9 +399,7 @@ static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec
         if (!rule->in_use) {
             continue;
         }
-        uint32_t interval = rule->interval_usec != 0
-                                ? rule->interval_usec
-                                : pm->cfg->default_interval_usec[pm_stream_kind_of(rule->message_id)];
+        uint32_t interval = rule_interval_usec(pm, rule);
         if (interval == 0) {
             continue; /* the default for this report is unsolicited */
         }
