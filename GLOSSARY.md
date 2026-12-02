@@ -48,6 +48,12 @@ One continuous period of a Payload reporting. The epoch rises when the payload i
 reporting process restarts; a lower nonzero epoch is always an older instance.
 _Avoid_: incarnation, generation, boot
 
+**Manager epoch** (`manager_epoch`):
+The identity of the running Payload Manager, reported in `PAYLOAD_CATALOGUE_STATUS`. It moves on
+a device restart and not on an instance-only restart, so a Client reinstalls its stream rules when
+it sees it move.
+_Avoid_: boot id, uptime, session id
+
 **Bench link**:
 The direct USB connection between this Payload Manager and one Client, with no router or Gateway
 in between.
@@ -78,6 +84,12 @@ A Function of a Payload with its own arming and its own activation. Changing whi
 input drives sends nothing to the payload; arming and disarming are separate acts on a specific mode.
 _Avoid_: setting, profile option, submode
 
+**Inhibit record**:
+One named reason a Payload is holding, reported with its own `inhibit_id` and reason, on an axis
+independent of activation state, availability, health and data quality. This device names three:
+the Safe separation timer, link loss, and the injected fault.
+_Avoid_: interlock, block, inhibition (that word names the axis, not the record)
+
 **Safe separation timer**:
 The window after a store is separated during which arming is not yet permitted. Reported as an
 inhibition plus a countdown measurement, not as a lifecycle state.
@@ -93,3 +105,15 @@ _Avoid_: automatic, autonomous, hands-free
 A device state reached by the payload's own checks that holds until the payload restarts, refusing
 operations rather than reporting a lifecycle state of its own.
 _Avoid_: error mode, locked out
+
+**Stream rule**:
+A periodic report a Client installs with `MAV_CMD_SET_MESSAGE_INTERVAL`, keyed by message id with
+the full selector tuple. Minus one removes the identical rule; zero restores the payload type's own
+default for that report.
+_Avoid_: subscription, stream (bare), timer
+
+**Renewal duty**:
+The Payload Manager re-reporting a live Function's state at no more than half the validity period it
+last reported, and a changed state for three validity periods more, so a Client never shows a stale
+state. It comes from the safety reserve and is independent of any Stream rule the Client installed.
+_Avoid_: heartbeat, keep-alive, polling
