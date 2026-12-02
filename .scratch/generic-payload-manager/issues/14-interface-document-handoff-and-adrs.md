@@ -29,3 +29,7 @@ need, and the decisions worth defending get recorded where a future maintainer w
       as Functions with per-Function arming; the catalogue being deliberately absent; signing off by
       default; and the bomb not being protective.
 - [ ] The verification findings from the bench-link ticket are reflected in the contract.
+- [ ] It states the request-message selector convention — which parameter selects the payload, which selects
+      the Function, and what the wildcard value means — because the dialect fixes the fields but not their
+      reading.
+- [ ] It states the rule the heartbeat mirror follows when the Functions of a payload are in different states.

@@ -34,3 +34,18 @@ out — and reduces the board layer to serial, led, periodic poll, reboot and st
       client can compute report ages without a real-time clock on the device.
 - [ ] The ESAD-specific messages remain on the connector in this ticket; they are retired later, once the
       generic path proves the behaviour they used to show.
+
+## Comments
+
+Decisions made during implementation, to be carried into the interface contract (ticket 14) and relied on
+by later tickets:
+
+- **Selector convention.** On a request-message command, parameter 2 selects the payload and parameter 3
+  selects the Function, with zero meaning wildcard. The interval rule table (ticket 03) must use the same
+  convention, and the contract must state it, since the dialect fixes the field order but not this reading.
+- **Heartbeat mirror rule.** Where the two Functions differ, the custom mode reports the most advanced
+  activation state across them. Convenience only, never an authority.
+- **Time synchronisation.** Answered only for an initial request, with the reply carrying the device clock
+  in nanoseconds on the report clock; acknowledgements report progress as complete.
+- **Epochs are stubbed** at one value in the core until the restart ticket replaces the stub with persisted
+  state.
