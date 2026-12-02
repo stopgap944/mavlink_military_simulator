@@ -142,15 +142,17 @@ static void test_wildcard_payload_info_returns_one_record_per_function(void)
     CHECK(info.payload_id == 11);
     CHECK(info.function_type == PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED);
     CHECK(info.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_SINGLE);
-    /* arm | disarm | activate | deactivate | reset | self-test | resource */
-    CHECK(info.capability_flags == 505u);
+    /* arm | disarm | activate | deactivate | reset | self-test | resource |
+     * inhibit | measurement — the last two advertised by the inhibition
+     * ticket, reversing the earlier decision to leave both capabilities off */
+    CHECK(info.capability_flags == 511u);
     CHECK(label_is(info.function_label, "command-detonate"));
 
     CHECK(find_payload_info(&out, 2, &info));
     CHECK(info.function_type == PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED);
     CHECK(info.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_SINGLE);
     /* the above plus self-activating; proximity can stop on its own account */
-    CHECK(info.capability_flags == 1017u);
+    CHECK(info.capability_flags == 1023u);
     CHECK(label_is(info.function_label, "proximity"));
 }
 

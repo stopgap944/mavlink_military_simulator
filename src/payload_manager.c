@@ -14,6 +14,10 @@ const struct pm_config pm_config_bomb = {
     .resource_id = 1,
     .resource_capacity = 1,
     .resource_replenishment_epoch = 1,
+    /* Device data, not the core's and not the legacy ESAD timeline's: the
+     * Safe separation timer's window, scalable per payload type so a later
+     * ticket can time-scale it for scripted bench runs. */
+    .safe_separation_duration_usec = 30000000,
     .function_count = 2,
     .functions = {
         {
@@ -26,7 +30,9 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
                                 PAYLOAD_CAPABILITY_FLAGS_RESET |
                                 PAYLOAD_CAPABILITY_FLAGS_SELF_TEST |
-                                PAYLOAD_CAPABILITY_FLAGS_RESOURCE,
+                                PAYLOAD_CAPABILITY_FLAGS_RESOURCE |
+                                PAYLOAD_CAPABILITY_FLAGS_INHIBIT |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "command-detonate",
         },
@@ -41,7 +47,9 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_RESET |
                                 PAYLOAD_CAPABILITY_FLAGS_SELF_TEST |
                                 PAYLOAD_CAPABILITY_FLAGS_RESOURCE |
-                                PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING,
+                                PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING |
+                                PAYLOAD_CAPABILITY_FLAGS_INHIBIT |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "proximity",
         },
@@ -138,6 +146,12 @@ void payload_manager_restart_instance(struct payload_manager *pm,
      * reports for the loaded store, exactly as at init. */
     pm->pool.remaining_count = pm->cfg->resource_capacity;
     pm->pool.replenishment_epoch = pm->cfg->resource_replenishment_epoch;
+    /* The inhibit records are Instance state too: neither has been raised
+     * yet, the board re-observes the link on its own schedule, and the
+     * countdown restarts with the first Activation of the new Instance. */
+    memset(&pm->safe_separation, 0, sizeof(pm->safe_separation));
+    memset(&pm->link_loss, 0, sizeof(pm->link_loss));
+    pm->measurement_report_sequence = 0;
 }
 
 /* ---- Stub for a later ticket ----
@@ -364,6 +378,141 @@ static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_us
             pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
             renewal_on_change(pm, i, now_usec);
         }
+    }
+}
+
+/* ---- The inhibit records and the Safe separation timer ----
+ *
+ * Two named records, identified by the stable ids the interface contract
+ * names because the catalogue is absent: the safe separation timer (1) and
+ * link loss (2). Both are payload-level conditions filed under every
+ * Function that advertises the inhibit capability — never under function id
+ * zero, which means unknown in a report — and the Client deduplicates on
+ * inhibit_id, exactly as it does on resource id for the one pool.
+ *
+ * Inhibition is its own axis: raising or clearing a record never touches
+ * availability, health or data quality in a Function's PAYLOAD_STATE.
+ *
+ * Currency is by change and by rule. Open and close emit a report of their
+ * own, like any state change; an installed PAYLOAD_INHIBIT rule keeps the
+ * record current at the interval the Client chose, so a lost change report
+ * is recovered on the next scheduled copy. The linked countdown measurement
+ * is different: the dialect sends a measurement value only on request or on
+ * schedule, so it rides rules and one-shot pulls, never a change.
+ *
+ * A countdown reaching zero does not itself clear the inhibition. The
+ * window closes on the first tick strictly later than its end, so a zero
+ * reading still sits beside an ACTIVE record, and readiness comes only from
+ * a current report showing CLEAR — each report carries its observation time
+ * and validity, so the Client can age it: the Payload Manager is not the
+ * only thing that knows how fresh a report is.
+ */
+static bool function_advertises_inhibit(const struct pm_function_config *fn)
+{
+    return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_INHIBIT) != 0;
+}
+
+static struct pm_inhibit_record *inhibit_record(struct payload_manager *pm,
+                                                uint16_t inhibit_id)
+{
+    return inhibit_id == PM_INHIBIT_ID_LINK_LOSS ? &pm->link_loss
+                                                 : &pm->safe_separation;
+}
+
+/* The safe separation window holds through its last microsecond: at the end
+ * instant the countdown reads exactly 0 and arming is still refused. Only a
+ * tick strictly later closes it. */
+static bool safe_separation_holds(const struct payload_manager *pm,
+                                  uint64_t now_usec)
+{
+    return pm->safe_separation.raised && pm->safe_separation.active &&
+           now_usec <= pm->safe_separation.until_usec;
+}
+
+static bool pm_inhibit_holds(const struct payload_manager *pm, uint64_t now_usec)
+{
+    return safe_separation_holds(pm, now_usec) || pm->link_loss.active;
+}
+
+static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
+                                uint16_t inhibit_id, uint64_t now_usec,
+                                struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    struct pm_inhibit_record *rec = inhibit_record(pm, inhibit_id);
+    mavlink_payload_inhibit_t r;
+    memset(&r, 0, sizeof(r));
+    r.observation_time_usec = now_usec;
+    r.instance_epoch = pm->instance_epoch;
+    r.report_sequence = ++rec->report_sequence;
+    r.valid_for_msec = fn->valid_for_msec;
+    r.payload_id = pm->cfg->payload_id;
+    r.function_id = fn->function_id;
+    r.inhibit_id = inhibit_id;
+    if (inhibit_id == PM_INHIBIT_ID_SAFE_SEPARATION_TIMER &&
+        safe_separation_holds(pm, now_usec)) {
+        /* The countdown is only linked while it exists; a cleared timer has
+         * nothing left to count down to. */
+        r.measurement_id = PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
+        r.measurement_role = PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR;
+    }
+    r.original_system_id = pm->cfg->system_id;
+    r.original_component_id = pm->cfg->component_id;
+    /* This device owns the reason for both records: the timer it runs and
+     * the link it observes. */
+    r.reason_source_component_id = pm->cfg->component_id;
+    r.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    r.inhibit_state = rec->active ? PAYLOAD_INHIBIT_STATE_ACTIVE
+                                  : PAYLOAD_INHIBIT_STATE_CLEAR;
+    r.inhibit_reason = inhibit_id == PM_INHIBIT_ID_LINK_LOSS
+                           ? PAYLOAD_INHIBIT_REASON_COMMUNICATION
+                           : PAYLOAD_INHIBIT_REASON_LOCKOUT;
+    mavlink_msg_payload_inhibit_encode(pm->cfg->system_id, pm->cfg->component_id,
+                                       &out->msgs[out->count++], &r);
+}
+
+/* One inhibit record's current state, filed under every Function that
+ * advertises the capability: the shape of a change report and of a rule's
+ * scheduled observation alike. */
+static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
+                                 uint64_t now_usec, struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (!function_advertises_inhibit(&pm->cfg->functions[i])) {
+            continue;
+        }
+        emit_inhibit_record(pm, i, inhibit_id, now_usec, out);
+    }
+}
+
+/* The Activation is the separation: an accepted Activation opens the window
+ * for the payload. The record's ACTIVE report goes out with the other
+ * change reports, after the answer to the request. */
+static bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
+{
+    if (pm->cfg->safe_separation_duration_usec == 0) {
+        return false; /* this payload type opens no window */
+    }
+    pm->safe_separation.raised = true;
+    pm->safe_separation.active = true;
+    pm->safe_separation.until_usec =
+        now_usec + (uint64_t)pm->cfg->safe_separation_duration_usec;
+    return true;
+}
+
+/* The window closes on the first tick strictly later than its end: the
+ * closing is a change, and until this moment — however the countdown has
+ * read — the record still says ACTIVE. */
+static void close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
+                                  struct pm_emit *out)
+{
+    if (pm->safe_separation.raised && pm->safe_separation.active &&
+        now_usec > pm->safe_separation.until_usec) {
+        pm->safe_separation.active = false;
+        emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
 }
 
@@ -804,6 +953,9 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * sends nothing second for that Function. A due PAYLOAD_STATE rule takes
      * either copy as its scheduled observation — one report on the wire. */
     uint8_t reported_mask = pm_advance_activations(pm, now_usec, out);
+    /* The Safe separation timer closes as a change before the scheduled
+     * pass, so a rule due this same tick observes the closed record. */
+    close_safe_separation(pm, now_usec, out);
     reported_mask |= emit_renewals(pm, now_usec, out);
 
     emit_scheduled_reports(pm, now_usec, reported_mask, out);
@@ -995,6 +1147,7 @@ static void handle_operation_request(struct payload_manager *pm,
     uint16_t result;
     bool report_state = false;
     bool report_pool = false;
+    bool window_opened = false;
 
     if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
@@ -1023,6 +1176,9 @@ static void handle_operation_request(struct payload_manager *pm,
         result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
         report_state = true;
         report_pool = function_advertises_resource(fn);
+        /* The separation opens the Safe separation window: arming is not
+         * yet permitted until it closes, and the record says so. */
+        window_opened = open_safe_separation(pm, now_usec);
     } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
                 req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
@@ -1084,6 +1240,9 @@ static void handle_operation_request(struct payload_manager *pm,
     }
     if (report_pool) {
         emit_payload_resource(pm, (uint8_t)fn_index, now_usec, out);
+    }
+    if (window_opened) {
+        emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
 
     pm->operation_records[pm->next_operation_record] = rec;
