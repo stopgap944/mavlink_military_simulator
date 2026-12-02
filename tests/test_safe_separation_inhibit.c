@@ -443,6 +443,141 @@ static void test_request_message_pulls_inhibit_records(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 }
 
+/* ---- arming inside the window is refused, and the refusal carries why ---- */
+
+/* Arming before the window closes is refused with the inhibited result, not
+ * a bare unavailability, and the co-issued record names what is holding.
+ * The hold is payload-level: the Mode that did not activate is held too. */
+static void test_arming_during_window_refused_inhibited(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    payload_manager_tick(&pm, 1200000ULL, &out);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 1300000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+    CHECK(result != PAYLOAD_OPERATION_RESULT_UNAVAILABLE);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 1);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    /* The other Mode is held by the same window: one payload-level reason,
+     * named beside its own refusal. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1400000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+    CHECK(find_inhibit(&out, 2, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    /* The window closes on the first tick strictly later than its end, and
+     * arming becomes available again. */
+    payload_manager_tick(&pm, 2100001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 22, 2200000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+/* A countdown reaching zero does not by itself clear the inhibition: at the
+ * end instant the value reads exactly 0.0 beside an ACTIVE record and a
+ * refused arm; only the close — a fresh report showing CLEAR — lets arming
+ * through. */
+static void test_zero_grants_nothing(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          2100000ULL, &out);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 0.0f));
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 2100000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+
+    payload_manager_tick(&pm, 2100001ULL, &out);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 2100002ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+/* Only a current report showing CLEAR signals readiness. Every inhibit
+ * report carries its observation time and validity, so the Client — not
+ * only the Payload Manager — can age it: a stale ACTIVE reading holds, it
+ * never decodes as ready. A rule keeps the record current, recovering the
+ * CLEAR the Client missed. */
+static void test_only_a_current_clear_report_signals_ready(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    payload_manager_tick(&pm, 1200000ULL, &out);
+
+    /* The only record report this Client holds was observed at 1210000 and
+     * is valid for its stated period. By its own numbers it is stale long
+     * before 2800000 — stale and ACTIVE, so the Client holds; a stale or
+     * lost report cannot falsely signal readiness. */
+    mavlink_payload_inhibit_t opened;
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 1,
+                          PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, 1210000ULL, &out);
+    CHECK(find_inhibit(&out, 1, 1, &opened));
+    CHECK(opened.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(opened.observation_time_usec +
+              (uint64_t)opened.valid_for_msec * 1000ULL < 2800000ULL);
+
+    /* The window has passed on the clock, but the record only closes when
+     * a tick can report it, and until then the arm is refused exactly as
+     * the Client's last report says. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 2800000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+
+    /* The Client installs an inhibit rule; the next scheduled copy is a
+     * fresh observation showing CLEAR — the recovery of a report the
+     * Client would have lost. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 400000.0f,
+                        0, 0, 2850000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    payload_manager_tick(&pm, 3250000ULL, &out);
+    mavlink_payload_inhibit_t fresh_clear;
+    CHECK(find_inhibit(&out, 1, 1, &fresh_clear));
+    CHECK(fresh_clear.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+    CHECK(fresh_clear.observation_time_usec == 3250000ULL);
+    CHECK(fresh_clear.observation_time_usec +
+              (uint64_t)fresh_clear.valid_for_msec * 1000ULL >= 3250000ULL);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 3300000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
 int main(void)
 {
     test_activation_opens_safe_separation_inhibit();
@@ -451,6 +586,9 @@ int main(void)
     test_countdown_streams_once_a_rule_exists();
     test_request_message_pulls_a_fresh_countdown();
     test_request_message_pulls_inhibit_records();
+    test_arming_during_window_refused_inhibited();
+    test_zero_grants_nothing();
+    test_only_a_current_clear_report_signals_ready();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
