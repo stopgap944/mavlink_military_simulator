@@ -271,12 +271,98 @@ static void test_instance_only_restart_boots_functions_disarmed(void)
     CHECK(rebooted.report_sequence == 1);
 }
 
+/* Every PAYLOAD_STATE in the collected emit carries the given instance epoch,
+ * and at least one PAYLOAD_STATE is there. */
+static bool all_states_carry_epoch(uint64_t epoch)
+{
+    bool any = false;
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            continue;
+        }
+        mavlink_payload_state_t st;
+        mavlink_msg_payload_state_decode(&out.msgs[i], &st);
+        if (st.instance_epoch != epoch) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
+/* Cycle 4: the default restart is the real device reboot. The board re-reads
+ * the persisted epoch and initialises the core afresh: the manager epoch
+ * moves on and the Client sees it in catalogue status, the installed stream
+ * rules are gone, and reinstalling them streams again under the new epochs. */
+static void test_device_restart_moves_manager_epoch_and_discards_rules(void)
+{
+    memset(&store, 0, sizeof(store));
+    device_boot();
+
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+
+    /* The board restarts and initialises from what storage kept. */
+    device_boot();
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 2000000ULL);
+    mavlink_payload_catalogue_status_t cs;
+    mavlink_msg_payload_catalogue_status_decode(
+        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
+    CHECK(cs.manager_epoch == 2);
+
+    /* The old rules did not survive: the old cadence falls silent. */
+    payload_manager_tick(&pm, 2250000ULL, &out);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    payload_manager_tick(&pm, 2500000ULL, &out);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+
+    /* Reinstall after noticing the manager epoch change: the stream is back,
+     * under the new instance epoch. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2500000ULL);
+    CHECK(ack_of().result == MAV_RESULT_ACCEPTED);
+    payload_manager_tick(&pm, 2750000ULL, &out);
+    mavlink_payload_state_t st = first_state_for(1);
+    CHECK(st.function_id == 1);
+    CHECK(st.instance_epoch == 2);
+}
+
+/* Reports from before a restart and after it never share an instance epoch:
+ * everything emitted after the restart belongs to the new Instance, and an
+ * operation request still naming the old epoch is answered with the old
+ * epoch echoed against the current one. */
+static void test_reports_before_and_after_a_restart_never_mix_under_one_epoch(void)
+{
+    memset(&store, 0, sizeof(store));
+    device_boot();
+
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(all_states_carry_epoch(1));
+
+    device_boot();
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2000000ULL);
+    payload_manager_tick(&pm, 2250000ULL, &out);
+    CHECK(all_states_carry_epoch(2));
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, /*still believing*/ 1,
+                             42, 2300000ULL);
+    mavlink_payload_operation_status_t s;
+    memset(&s, 0, sizeof(s));
+    mavlink_msg_payload_operation_status_decode(
+        emit_first(MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
+    CHECK(s.requested_instance_epoch == 1);
+    CHECK(s.current_instance_epoch == 2);
+}
+
 int main(void)
 {
     test_first_boot_starts_at_epoch_one_and_persists_it();
     test_instance_epoch_grows_monotonically_across_restarts();
     test_instance_only_restart_raises_instance_epoch_and_keeps_the_rest();
     test_instance_only_restart_boots_functions_disarmed();
+    test_device_restart_moves_manager_epoch_and_discards_rules();
+    test_reports_before_and_after_a_restart_never_mix_under_one_epoch();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
