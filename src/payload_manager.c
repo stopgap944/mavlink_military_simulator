@@ -616,6 +616,24 @@ static void emit_measurement_reports(struct payload_manager *pm,
     }
 }
 
+/* The bench factor on a device-truth wait. 1.0 shows the truth; 0 is read as
+ * 1.0 rather than as no wait at all, so a table written before the field
+ * existed still shows the device. A duration of 0 stays 0: that is this payload
+ * type saying it opens no window, not a duration to shorten. */
+static uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
+                                        uint32_t duration_usec)
+{
+    if (duration_usec == 0) {
+        return 0;
+    }
+    float scale = cfg->bench_time_scale;
+    if (scale <= 0.0f) {
+        scale = 1.0f;
+    }
+    double scaled = (double)duration_usec * (double)scale;
+    return scaled < 1.0 ? 1ULL : (uint64_t)scaled;
+}
+
 /* The Activation is the separation: an accepted Activation opens the window
  * for the payload. The record's ACTIVE report goes out with the other
  * change reports, after the answer to the request. */
@@ -627,7 +645,8 @@ static bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
     pm->safe_separation.raised = true;
     pm->safe_separation.active = true;
     pm->safe_separation.until_usec =
-        now_usec + (uint64_t)pm->cfg->safe_separation_duration_usec;
+        now_usec + pm_scaled_duration_usec(pm->cfg,
+                                          pm->cfg->safe_separation_duration_usec);
     return true;
 }
 

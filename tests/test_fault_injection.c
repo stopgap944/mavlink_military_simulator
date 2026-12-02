@@ -51,7 +51,7 @@ static bool shim_persist_instance_epoch(uint64_t epoch)
     return true;
 }
 
-static void fault_boot(uint8_t profile, uint32_t seed)
+static void fault_configure(uint8_t profile, uint32_t seed)
 {
     cfg_local = pm_config_bomb;
     cfg_local.fault_profile = profile;
@@ -64,6 +64,11 @@ static void fault_boot(uint8_t profile, uint32_t seed)
     cfg_local.safe_separation_duration_usec = 0;
     cfg_local.persisted_instance_epoch = stored_instance_epoch;
     cfg_local.persist_instance_epoch = shim_persist_instance_epoch;
+}
+
+static void fault_boot(uint8_t profile, uint32_t seed)
+{
+    fault_configure(profile, seed);
     payload_manager_init(&pm, &cfg_local);
 }
 
@@ -362,11 +367,116 @@ static void test_instance_only_restart_clears_the_fail_safe_and_its_demand(void)
     CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 }
 
+/* The countdown the Client pulls, in the seconds the measurement carries: what
+ * the arm delay looks like from the bench, which is what the factor scales. */
+static float pull_countdown_seconds(uint64_t now_usec)
+{
+    inject_request_message(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, now_usec);
+    const mavlink_message_t *m = emit_first(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT);
+    if (m == NULL) {
+        return -1.0f;
+    }
+    mavlink_payload_measurement_t ms;
+    mavlink_msg_payload_measurement_decode(m, &ms);
+    return ms.value;
+}
+
+/* Pulls one named inhibit record the way a Client does — REQUEST_MESSAGE with
+ * the record selector at parameter 4 — and hands back what the manager
+ * answered, so a check reads the record rather than the tick's emit. */
+static bool pull_inhibit_record(uint16_t inhibit_id, uint64_t now_usec,
+                                mavlink_payload_inhibit_t *rec)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  MAV_CMD_REQUEST_MESSAGE, 0,
+                                  (float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
+                                  0.0f, 0.0f, (float)inhibit_id,
+                                  0.0f, 0.0f, 0.0f);
+    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+    memset(rec, 0, sizeof(*rec));
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out.msgs[i], &r);
+        if (r.inhibit_id == inhibit_id) {
+            *rec = r;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* One bench factor on the device-truth waits — the arm delay, which is this
+ * payload's Safe separation timer — so a fault-and-rearm cycle is not thirty
+ * seconds of waiting. One shows the truth; a table that never set the field is
+ * read as one, so it still shows the truth. */
+static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(void)
+{
+    const uint32_t truth_window_usec = 30000000u;
+
+    /* The factor the payload table carries is one: nothing is compressed, and
+     * the countdown leaves the seam as the device data says. */
+    CHECK(pm_config_bomb.bench_time_scale == 1.0f);
+    stored_instance_epoch = 0;
+    fault_configure(PM_FAULT_PROFILE_OFF, 0u);
+    cfg_local.safe_separation_duration_usec = truth_window_usec;
+    payload_manager_init(&pm, &cfg_local);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, 2000000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 401, 2100000ULL);
+    CHECK(pull_countdown_seconds(2100000ULL) == 30.0f);
+
+    /* A table that never heard of the factor is read as one, not as "no arm
+     * delay at all", so an untouched configuration still shows the truth. */
+    fault_configure(PM_FAULT_PROFILE_OFF, 0u);
+    cfg_local.safe_separation_duration_usec = truth_window_usec;
+    cfg_local.bench_time_scale = 0.0f;
+    payload_manager_init(&pm, &cfg_local);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 410, 2000000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 411, 2100000ULL);
+    CHECK(pull_countdown_seconds(2100000ULL) == 30.0f);
+
+    /* A thirty-seconds-per-cycle bench run divides the wait by the factor
+     * instead of waiting for the device. */
+    const float by = 32.0f;
+    const uint64_t scaled_window_usec = truth_window_usec / (uint64_t)by;
+    fault_configure(PM_FAULT_PROFILE_OFF, 0u);
+    cfg_local.safe_separation_duration_usec = truth_window_usec;
+    cfg_local.bench_time_scale = 1.0f / by;
+    payload_manager_init(&pm, &cfg_local);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 420, 2000000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 421, 2100000ULL);
+    CHECK(pull_countdown_seconds(2100000ULL) ==
+          (float)scaled_window_usec / 1000000.0f);
+    /* Still held through the scaled end instant, closed one tick later — the
+     * factor moves the window, it does not skip the guard rail that a zero
+     * reading grants nothing. */
+    uint64_t scaled_end = 2100000ULL + scaled_window_usec;
+    payload_manager_tick(&pm, scaled_end, &out);
+    mavlink_payload_inhibit_t at_end;
+    CHECK(pull_inhibit_record(PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, scaled_end, &at_end));
+    CHECK(at_end.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    payload_manager_tick(&pm, scaled_end + 1ULL, &out);
+    /* The close was announced on that tick, as any change is: a CLEAR report
+     * for the record, one per Function advertising the capability. Read the
+     * tick's emit before the pull that re-reads the record. */
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    mavlink_payload_inhibit_t closed;
+    CHECK(pull_inhibit_record(PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, scaled_end + 1ULL,
+                              &closed));
+    CHECK(closed.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
     test_fail_safe_holds_until_restart_and_refuses_operations();
     test_instance_only_restart_clears_the_fail_safe_and_its_demand();
+    test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
