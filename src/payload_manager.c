@@ -169,6 +169,54 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
+/* ---- The renewal duty ----
+ *
+ * A Function in a live state keeps refreshing its state report so a client
+ * never shows a stale one, at no more than half the validity period the
+ * report itself carries. Renewals come from the safety reserve: they are not
+ * stream rules and do not consult the rule table. Compare only against
+ * PAYLOAD_ACTIVATION_STATE enumerators — the codewords collide across enums. */
+static bool activation_state_is_live(uint8_t activation_state)
+{
+    switch (activation_state) {
+    case PAYLOAD_ACTIVATION_STATE_ARMING:
+    case PAYLOAD_ACTIVATION_STATE_ARMED:
+    case PAYLOAD_ACTIVATION_STATE_ACTIVATING:
+    case PAYLOAD_ACTIVATION_STATE_ACTIVE:
+    case PAYLOAD_ACTIVATION_STATE_DEACTIVATING:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Half the validity period this Function's reports carry; a state report
+ * carries the configured valid_for_msec, so the cadence is derived from the
+ * same datum the client ages the report against. */
+static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
+{
+    return (uint64_t)fn->valid_for_msec * 1000ULL / 2ULL;
+}
+
+/* How long a Function that left the live condition keeps renewing the new
+ * state, so a client briefly out of step still catches it. */
+#define PM_RENEWAL_TAIL_VALIDITY_PERIODS 3
+
+/* Any state change re-anchors the renewal duty at the moment of the change:
+ * indefinitely while the new state is live, for the tail window after it. */
+static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
+                              uint64_t now_usec)
+{
+    struct pm_function_state *st = &pm->functions[fn_index];
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    uint64_t valid_for_usec = (uint64_t)fn->valid_for_msec * 1000ULL;
+    st->renewal_pending = true;
+    st->next_renewal_usec = now_usec + renewal_interval_usec(fn);
+    st->renewal_until_usec = activation_state_is_live(st->activation_state)
+        ? UINT64_MAX
+        : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
+}
+
 static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                                uint64_t now_usec, struct pm_emit *out)
 {
@@ -251,9 +299,10 @@ static void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
  * the pool refills and completed Functions, which leave completion only
  * when the resource is replenished, return to their safe state. Neither a
  * reset nor a state change reaches this path, so neither replenishes. The
- * refresh is bookkeeping; reports stay pull-driven until the renewal ticket
- * puts unsolicited change reports on the wire. */
-static void pm_refresh_replenishment(struct payload_manager *pm)
+ * refresh itself emits nothing; lifting a Function to DISARMED is a state
+ * change, so it re-anchors the renewal duty, which puts the new state on
+ * the wire — the change-reporting half of the renewal ticket's share. */
+static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_usec)
 {
     if (pm->cfg->resource_replenishment_epoch == pm->pool.replenishment_epoch) {
         return;
@@ -263,8 +312,32 @@ static void pm_refresh_replenishment(struct payload_manager *pm)
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (pm->functions[i].activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+            renewal_on_change(pm, i, now_usec);
         }
     }
+}
+
+/* Run the renewal duty for this tick and return a bitmask of the Function
+ * indices whose state report was just emitted, so the scheduled pass can see
+ * that a due PAYLOAD_STATE rule is already answered. */
+static uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
+                             struct pm_emit *out)
+{
+    uint8_t renewed_mask = 0;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        struct pm_function_state *st = &pm->functions[i];
+        if (!st->renewal_pending || now_usec < st->next_renewal_usec) {
+            continue;
+        }
+        if (now_usec > st->renewal_until_usec) {
+            st->renewal_pending = false; /* the tail ran out: quiet */
+            continue;
+        }
+        emit_payload_state(pm, i, now_usec, out);
+        st->next_renewal_usec = now_usec + renewal_interval_usec(&pm->cfg->functions[i]);
+        renewed_mask |= (uint8_t)(1u << i);
+    }
+    return renewed_mask;
 }
 
 static void emit_catalogue_status(struct payload_manager *pm,
@@ -447,10 +520,14 @@ static void handle_set_message_interval(struct payload_manager *pm,
 }
 
 /* The reports due under one rule now, each a new observation with its own
- * report_sequence and observation time. */
+ * report_sequence and observation time. A Function whose renewal already put
+ * this exact state report on the wire this tick (bit set in renewed_mask)
+ * gets no second identical copy: the rule takes the renewal's report as its
+ * scheduled observation. */
 static void emit_rule_reports(struct payload_manager *pm,
                               const struct pm_stream_rule *rule,
-                              uint64_t now_usec, struct pm_emit *out)
+                              uint64_t now_usec, uint8_t renewed_mask,
+                              struct pm_emit *out)
 {
     if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
         if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
@@ -471,6 +548,9 @@ static void emit_rule_reports(struct payload_manager *pm,
         if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
             emit_payload_info(pm, i, now_usec, out);
         } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            if ((renewed_mask >> i) & 1u) {
+                continue; /* the renewal already sent this report this tick */
+            }
             emit_payload_state(pm, i, now_usec, out);
         } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
             /* The pool report is filed under each advertising Function; the
@@ -498,7 +578,7 @@ static uint32_t rule_interval_usec(const struct payload_manager *pm,
 }
 
 static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
-                                   struct pm_emit *out)
+                                   uint8_t renewed_mask, struct pm_emit *out)
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
         struct pm_stream_rule *rule = &pm->rules[i];
@@ -512,8 +592,11 @@ static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec
         if ((now_usec - rule->last_emitted_usec) < interval) {
             continue;
         }
+        /* The schedule advances whether the rule's own copy went out or the
+         * renewal's copy answered for it, so the collision does not shift the
+         * rule's rhythm. */
         rule->last_emitted_usec = now_usec;
-        emit_rule_reports(pm, rule, now_usec, out);
+        emit_rule_reports(pm, rule, now_usec, renewed_mask, out);
     }
 }
 
@@ -647,25 +730,33 @@ bool payload_manager_accept_unsigned(const struct payload_manager *pm,
 }
 
 /* Defined with the operation records below: ends the Activation runs whose
- * time is up, answering each recorded request and reporting its Function. */
-static void pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
-                                   struct pm_emit *out);
+ * time is up, answering each recorded request and reporting its Function.
+ * Returns the mask of Functions whose state report it just emitted, so the
+ * renewal and scheduled passes treat it as this tick's copy. */
+static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
+                                      struct pm_emit *out);
 
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
     out->count = 0;
     pm_refresh_signing_clock(pm, now_usec);
-    pm_refresh_replenishment(pm);
+    pm_refresh_replenishment(pm, now_usec);
 
     if ((now_usec - pm->last_heartbeat_usec) >= PM_HEARTBEAT_INTERVAL_USEC) {
         emit_heartbeat(pm, out);
         pm->last_heartbeat_usec = now_usec;
     }
 
-    pm_advance_activations(pm, now_usec, out);
+    /* Ordering settled at the merge: an ending Activation run reports first,
+     * because its report is the first observation of the Function's new
+     * ladder position and re-anchors the renewal duty; the renewal pass then
+     * sends nothing second for that Function. A due PAYLOAD_STATE rule takes
+     * either copy as its scheduled observation — one report on the wire. */
+    uint8_t reported_mask = pm_advance_activations(pm, now_usec, out);
+    reported_mask |= emit_renewals(pm, now_usec, out);
 
-    emit_scheduled_reports(pm, now_usec, out);
+    emit_scheduled_reports(pm, now_usec, reported_mask, out);
 }
 
 void payload_manager_select_function(struct payload_manager *pm,
@@ -939,6 +1030,7 @@ static void handle_operation_request(struct payload_manager *pm,
                           stage, result, out);
     if (report_state) {
         emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
+        renewal_on_change(pm, (uint8_t)fn_index, now_usec);
     }
     if (report_pool) {
         emit_payload_resource(pm, (uint8_t)fn_index, now_usec, out);
@@ -987,9 +1079,10 @@ static void handle_operation_cancel(struct payload_manager *pm,
  * returns to armed, ready for the next discrete activation. Each ending
  * answers its recorded request under the key it was opened with and reports
  * the Function's new ladder position. */
-static void pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
-                                   struct pm_emit *out)
+static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
+                                      struct pm_emit *out)
 {
+    uint8_t reported_mask = 0;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
@@ -1015,8 +1108,15 @@ static void pm_advance_activations(struct payload_manager *pm, uint64_t now_usec
                                   PAYLOAD_OPERATION_STAGE_COMPLETED,
                                   PAYLOAD_OPERATION_RESULT_SUCCESS, out);
         }
+        /* The run ending is a state change: its report is the change-driven
+         * one and re-anchors the renewal duty, which then carries the new
+         * state — on indefinitely if the ending left it live, for the
+         * three-period tail if it left the live condition (COMPLETED). */
         emit_payload_state(pm, i, now_usec, out);
+        renewal_on_change(pm, i, now_usec);
+        reported_mask |= (uint8_t)(1u << i);
     }
+    return reported_mask;
 }
 
 
@@ -1045,7 +1145,7 @@ void payload_manager_handle_message(struct payload_manager *pm,
 {
     out->count = 0;
     pm_refresh_signing_clock(pm, now_usec);
-    pm_refresh_replenishment(pm);
+    pm_refresh_replenishment(pm, now_usec);
 
     /* The dialect drops an unsigned frame other than the signing setup
      * without an answer — but only while the signing switch is on. */

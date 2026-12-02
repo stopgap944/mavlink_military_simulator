@@ -113,6 +113,11 @@ struct pm_emit {
 struct pm_function_state {
     uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
     uint32_t report_sequence; /* rises with every state report for this Function */
+    /* The renewal duty, from the safety reserve: set by any state change and
+     * kept by the tick independently of the stream rule table. */
+    bool renewal_pending;
+    uint64_t next_renewal_usec;
+    uint64_t renewal_until_usec;
     uint32_t resource_report_sequence; /* rises with every pool report for it */
     /* Set when an accepted Activation starts its run; the run ends on the
      * first tick later than this instant, unless a stop preempts it first. */
@@ -185,17 +190,32 @@ struct payload_manager {
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
 };
 
-/* Starts the manager against a configuration. Emits nothing yet; startup,
- * change and renewal reports arrive with the renewal ticket. */
+/* Starts the manager against a configuration. Emits nothing yet: unsolicited
+ * intervals default to zero, so heartbeat, change reports and the renewal
+ * duty of a live Function are the only unsolicited traffic. */
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
  * clock in microseconds. Emits the heartbeat, ends any Activation run whose
  * time is up — reporting the Function completed when the pool holds nothing
- * and answering the recorded operation — and emits every report due under an
- * installed stream rule. A changed replenishment epoch in the configuration
- * refills the pool here and lifts completed Functions; the refill itself
- * emits nothing until a client asks or a rule schedules it.
+ * and answering the recorded operation — runs the state reports due from the
+ * renewal duty, and emits every report due under an installed stream rule.
+ * A changed replenishment epoch in the configuration refills the pool here
+ * and lifts completed Functions; that lift is a state change and so re-anchors
+ * the renewal duty, which carries the new state to the wire.
+ *
+ * Renewal duty (contract): a Function in arming, armed, activating, active or
+ * deactivating renews its state report at no more than half the validity
+ * period the report carries; a Function that has left those conditions keeps
+ * renewing the new state for three validity periods, then goes quiet. The
+ * renewals come from the safety reserve — they are not stream rules and are
+ * unaffected by what the client installs. Where a renewal and a due
+ * PAYLOAD_STATE rule report collide on one tick for one Function, the renewal
+ * is sent and the rule takes that same copy as its scheduled observation:
+ * one report on the wire, and the rule's rhythm carries on. A run ending this
+ * tick reports and re-anchors the duty first, so its completion report is the
+ * single copy and a Function that enters and leaves the live state inside one
+ * tick neither loses its report nor sends two.
  *
  * Heartbeat mirror rule (contract): HEARTBEAT.custom_mode mirrors activation
  * state as a convenience for a generic ground station, never an authority.
