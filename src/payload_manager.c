@@ -576,6 +576,19 @@ static void close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
     }
 }
 
+void payload_manager_report_link(struct payload_manager *pm, bool down,
+                                 uint64_t now_usec, struct pm_emit *out)
+{
+    out->count = 0;
+    pm_refresh_signing_clock(pm, now_usec);
+    if (pm->link_loss.active == down) {
+        return; /* the state already recorded: nothing changed to report */
+    }
+    pm->link_loss.raised = true;
+    pm->link_loss.active = down;
+    emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
+}
+
 /* Run the renewal duty for this tick and return a bitmask of the Function
  * indices whose state report was just emitted, so the scheduled pass can see
  * that a due PAYLOAD_STATE rule is already answered. */

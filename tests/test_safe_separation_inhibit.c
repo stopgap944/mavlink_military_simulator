@@ -209,6 +209,23 @@ static bool decode_operation_status(const struct pm_emit *out, uint8_t *stage,
 static uint8_t stage;
 static uint16_t result;
 
+static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
+                               mavlink_payload_state_t *st)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            continue;
+        }
+        mavlink_payload_state_t s;
+        mavlink_msg_payload_state_decode(&out->msgs[i], &s);
+        if (s.function_id == function_id) {
+            *st = s;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool near(float a, float b)
 {
     float d = a - b;
@@ -578,6 +595,93 @@ static void test_only_a_current_clear_report_signals_ready(void)
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
+/* ---- link loss is its own inhibit record ---- */
+
+static void test_link_loss_raises_and_clears_its_own_inhibit(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    /* The board observes the bench link go down. */
+    inject_link_observation(true, 1000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 2, &rec));
+    CHECK(rec.inhibit_id == PM_INHIBIT_ID_LINK_LOSS);
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(rec.inhibit_reason == PAYLOAD_INHIBIT_REASON_COMMUNICATION);
+    CHECK(rec.measurement_id == 0); /* link loss runs no countdown */
+    CHECK(rec.measurement_role == 0);
+    CHECK(rec.payload_id == 11);
+    CHECK(rec.time_basis == PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC);
+    CHECK(rec.valid_for_msec == cfg_local.functions[0].valid_for_msec);
+
+    /* A repeat observation of the state already recorded changes nothing
+     * and emits nothing. */
+    inject_link_observation(true, 1100000ULL, &out);
+    CHECK(out.count == 0);
+
+    /* Arming during the loss is refused as inhibited, and the co-issued
+     * record names link loss. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 30, 1200000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+    CHECK(find_inhibit(&out, 1, 2, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    /* The link returns: the record clears as a change, and arming gets
+     * through. */
+    inject_link_observation(false, 1300000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(find_inhibit(&out, 1, 2, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 31, 1400000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+/* ---- the axes stay independent ---- */
+
+/* An inhibited payload still reports its own state on the other axes: with
+ * both inhibit records active, PAYLOAD_STATE keeps carrying availability,
+ * health and data quality untouched, each Function its own ladder
+ * position. */
+static void test_inhibition_leaves_the_other_axes_alone(void)
+{
+    struct pm_emit out;
+    pm_setup_with_window(1000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_link_observation(true, 1200000ULL, &out);
+    payload_manager_tick(&pm, 1300000ULL, &out); /* ends the run: completed */
+
+    mavlink_payload_state_t st;
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 1, 0, 1400000ULL, &out);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+    CHECK(st.health == PAYLOAD_HEALTH_NOMINAL);
+    CHECK(st.data_quality == PAYLOAD_DATA_QUALITY_NOMINAL);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 2, 0, 1400000ULL, &out);
+    CHECK(find_payload_state(&out, 2, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+    CHECK(st.health == PAYLOAD_HEALTH_NOMINAL);
+
+    /* Both holds report side by side with those untouched axes. */
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 1, 0, 1410000ULL, &out);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(find_inhibit(&out, 1, 2, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+}
+
 int main(void)
 {
     test_activation_opens_safe_separation_inhibit();
@@ -589,6 +693,8 @@ int main(void)
     test_arming_during_window_refused_inhibited();
     test_zero_grants_nothing();
     test_only_a_current_clear_report_signals_ready();
+    test_link_loss_raises_and_clears_its_own_inhibit();
+    test_inhibition_leaves_the_other_axes_alone();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
