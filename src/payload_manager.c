@@ -18,6 +18,9 @@ const struct pm_config pm_config_bomb = {
      * Safe separation timer's window, scalable per payload type so a later
      * ticket can time-scale it for scripted bench runs. */
     .safe_separation_duration_usec = 30000000,
+    /* The truth: this image is what a drone sees, so nothing is compressed.
+     * A bench run scales the arm delay by lowering this one field. */
+    .bench_time_scale = 1.0f,
     .function_count = 2,
     .functions = {
         {
@@ -55,6 +58,10 @@ const struct pm_config pm_config_bomb = {
         },
     },
 };
+
+/* Defined with the seeded faults below: starts the fault timer from the
+ * configured seed, so every Instance draws its own sequence from one number. */
+static void pm_fault_state_init(struct payload_manager *pm);
 
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
 {
@@ -96,6 +103,9 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     if (cfg->function_count > 0) {
         pm->selected_function_id = cfg->functions[0].function_id;
     }
+    /* The fault timer starts from the configured seed and arms on the first
+     * tick, which is the first clock reading the core is given. */
+    pm_fault_state_init(pm);
 }
 
 /* The signing timestamp rides the same monotonic clock the reports stamp:
@@ -254,6 +264,13 @@ static bool activation_state_is_live(uint8_t activation_state)
     }
 }
 
+/* A fault the payload's own seeded checks raised, as opposed to an inhibition
+ * the payload is merely holding: it moves the health and availability axes. */
+static bool pm_fault_active(const struct pm_fault_state *fault)
+{
+    return fault->active;
+}
+
 /* Half the validity period this Function's reports carry; a state report
  * carries the configured valid_for_msec, so the cadence is derived from the
  * same datum the client ages the report against. */
@@ -300,9 +317,19 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
     state.original_system_id = pm->cfg->system_id;
     state.original_component_id = pm->cfg->component_id;
     state.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    state.availability = PAYLOAD_AVAILABILITY_AVAILABLE;
+    state.availability = pm_fault_active(&pm->fault_state)
+                             ? PAYLOAD_AVAILABILITY_UNAVAILABLE
+                             : PAYLOAD_AVAILABILITY_AVAILABLE;
     state.activation_state = st->activation_state;
-    state.health = PAYLOAD_HEALTH_NOMINAL;
+    /* The health axis reads the payload's own fault: DEGRADED while a fault
+     * that will clear itself holds, FAULT while a Fail-safe holds, NOMINAL in
+     * service. Inhibition on its own — the arm delay, link loss — leaves both
+     * axes where they were; only a fault moves them. */
+    state.health = !pm_fault_active(&pm->fault_state)
+                       ? PAYLOAD_HEALTH_NOMINAL
+                       : (pm->fault_state.holds_until_restart
+                              ? PAYLOAD_HEALTH_FAULT
+                              : PAYLOAD_HEALTH_DEGRADED);
     state.data_quality = PAYLOAD_DATA_QUALITY_NOMINAL;
     state.self_activation =
         (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0
@@ -415,8 +442,46 @@ static bool function_advertises_inhibit(const struct pm_function_config *fn)
 static struct pm_inhibit_record *inhibit_record(struct payload_manager *pm,
                                                 uint16_t inhibit_id)
 {
-    return inhibit_id == PM_INHIBIT_ID_LINK_LOSS ? &pm->link_loss
-                                                 : &pm->safe_separation;
+    switch (inhibit_id) {
+    case PM_INHIBIT_ID_LINK_LOSS:
+        return &pm->link_loss;
+    case PM_INHIBIT_ID_FAULT:
+        return &pm->fault;
+    default:
+        return &pm->safe_separation;
+    }
+}
+
+/* The category each record's reason names: the bench link for link loss, the
+ * payload's own health for a fault, the arm delay for the safe separation
+ * timer. Qualify against PAYLOAD_INHIBIT_REASON only — the codewords collide
+ * across enums. */
+static uint8_t inhibit_reason_for(uint16_t inhibit_id)
+{
+    switch (inhibit_id) {
+    case PM_INHIBIT_ID_LINK_LOSS:
+        return PAYLOAD_INHIBIT_REASON_COMMUNICATION;
+    case PM_INHIBIT_ID_FAULT:
+        return PAYLOAD_INHIBIT_REASON_HEALTH;
+    default:
+        return PAYLOAD_INHIBIT_REASON_LOCKOUT;
+    }
+}
+
+/* The record's state as reported: a Fail-safe says FAULT rather than ACTIVE,
+ * which is the dialect's own way of telling a Client that this one holds until
+ * the payload restarts rather than counting down. */
+static uint8_t inhibit_state_of(const struct payload_manager *pm,
+                                uint16_t inhibit_id,
+                                const struct pm_inhibit_record *rec)
+{
+    if (!rec->active) {
+        return PAYLOAD_INHIBIT_STATE_CLEAR;
+    }
+    if (inhibit_id == PM_INHIBIT_ID_FAULT && pm->fault_state.holds_until_restart) {
+        return PAYLOAD_INHIBIT_STATE_FAULT;
+    }
+    return PAYLOAD_INHIBIT_STATE_ACTIVE;
 }
 
 /* The safe separation window holds through its last microsecond: at the end
@@ -435,7 +500,7 @@ static bool safe_separation_holds(const struct payload_manager *pm,
  * exactly as the Client's last report says. */
 static bool pm_inhibit_holds(const struct payload_manager *pm)
 {
-    return pm->safe_separation.active || pm->link_loss.active;
+    return pm->safe_separation.active || pm->link_loss.active || pm->fault.active;
 }
 
 static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
@@ -469,11 +534,8 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
      * the link it observes. */
     r.reason_source_component_id = pm->cfg->component_id;
     r.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    r.inhibit_state = rec->active ? PAYLOAD_INHIBIT_STATE_ACTIVE
-                                  : PAYLOAD_INHIBIT_STATE_CLEAR;
-    r.inhibit_reason = inhibit_id == PM_INHIBIT_ID_LINK_LOSS
-                           ? PAYLOAD_INHIBIT_REASON_COMMUNICATION
-                           : PAYLOAD_INHIBIT_REASON_LOCKOUT;
+    r.inhibit_state = inhibit_state_of(pm, inhibit_id, rec);
+    r.inhibit_reason = inhibit_reason_for(inhibit_id);
     mavlink_msg_payload_inhibit_encode(pm->cfg->system_id, pm->cfg->component_id,
                                        &out->msgs[out->count++], &r);
 }
@@ -587,6 +649,149 @@ void payload_manager_report_link(struct payload_manager *pm, bool down,
     pm->link_loss.raised = true;
     pm->link_loss.active = down;
     emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
+}
+
+/* ---- The seeded faults ----
+ *
+ * The simulated payload misbehaves on a timer the configuration seeds. The
+ * generator is the core's own and is stepped only through the seam, so the
+ * core never calls a random source of its own and a run replays from three
+ * things alone: the seed, the injected clock sequence and the inbound traffic.
+ *
+ * Two classes. A self-clearing fault holds for its configured time and then
+ * expires on its own timer, returning the payload to service untouched. A
+ * Fail-safe holds until the payload is restarted, refusing operations while it
+ * holds, and asks the board for the reboot that clears it.
+ *
+ * A fault is expressed across the state axes together — health, availability
+ * and its own inhibit record — so a client reading any one of them gets the
+ * same story. The record is payload-level and filed per advertising Function
+ * like the other two, and currency is by change and by rule exactly as theirs.
+ */
+
+/* xorshift32: deterministic arithmetic on the one state word, seeded from
+ * configuration. A seed of 0 would pin the state at 0 forever, so the absent
+ * seed gets a fixed nonzero start rather than a random one. */
+#define PM_FAULT_SEED_UNSET 0x9e3779b9u
+
+static void pm_fault_state_init(struct payload_manager *pm)
+{
+    memset(&pm->fault_state, 0, sizeof(pm->fault_state));
+    pm->fault_state.rng_state = pm->cfg->fault_seed != 0
+                                    ? pm->cfg->fault_seed
+                                    : PM_FAULT_SEED_UNSET;
+}
+
+static uint32_t pm_fault_draw(struct payload_manager *pm)
+{
+    uint32_t x = pm->fault_state.rng_state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    pm->fault_state.rng_state = x;
+    return x;
+}
+
+/* The next strike lands a uniform draw into the configured closed gap range
+ * after the payload became armed or a fault cleared. max equal to min is a
+ * fixed delay, which is how a scripted run wants its single fault. */
+static uint64_t pm_fault_draw_gap_usec(struct payload_manager *pm)
+{
+    uint32_t min = pm->cfg->fault_gap_min_usec;
+    uint32_t span = pm->cfg->fault_gap_max_usec > min
+                        ? pm->cfg->fault_gap_max_usec - min
+                        : 0u;
+    return (uint64_t)min + (uint64_t)(pm_fault_draw(pm) % (span + 1u));
+}
+
+/* Which class the next strike is: a Fail-safe, or a self-clearing fault that
+ * expires on its timer. The both-classes profile alternates, self-clearing
+ * first, so one log shows a Client recover from one and fail again on the
+ * next. Nothing follows a Fail-safe but a restart. */
+static bool pm_fault_strike_is_fail_safe(const struct payload_manager *pm)
+{
+    switch (pm->cfg->fault_profile) {
+    case PM_FAULT_PROFILE_FAIL_SAFE:
+        return true;
+    case PM_FAULT_PROFILE_BOTH_IN_ONE_LOG:
+        return pm->fault_state.strikes > 0;
+    default:
+        return false;
+    }
+}
+
+/* A fault landing or clearing is a change on every Function's health and
+ * availability axes, so it goes out as one state report per Function beside
+ * the record's own report. The change re-anchors each Function's renewal duty
+ * the way any other change does, which carries the new reading onward. */
+static uint8_t emit_fault_change(struct payload_manager *pm, uint64_t now_usec,
+                                 struct pm_emit *out)
+{
+    uint8_t reported_mask = 0;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        emit_payload_state(pm, i, now_usec, out);
+        renewal_on_change(pm, i, now_usec);
+        reported_mask |= (uint8_t)(1u << i);
+    }
+    emit_inhibit_reports(pm, PM_INHIBIT_ID_FAULT, now_usec, out);
+    return reported_mask;
+}
+
+static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
+                             struct pm_emit *out)
+{
+    if (pm->cfg->fault_profile == PM_FAULT_PROFILE_OFF) {
+        return 0;
+    }
+
+    if (pm->fault_state.active) {
+        /* A Fail-safe holds until the payload is restarted; a self-clearing
+         * fault holds through its configured time and no longer. */
+        if (pm->fault_state.holds_until_restart ||
+            now_usec < pm->fault_state.clears_at_usec) {
+            return 0;
+        }
+        pm->fault_state.active = false;
+        pm->fault_state.holds_until_restart = false;
+        pm->fault.active = false;
+        uint8_t reported_mask = emit_fault_change(pm, now_usec, out);
+        /* Back in service: the seeded timer runs again for the next surprise. */
+        pm->fault_state.next_strike_usec =
+            now_usec + pm_fault_draw_gap_usec(pm);
+        return reported_mask;
+    }
+
+    /* The timer arms on the first tick this Instance is given, so the strike
+     * is a delay from the clock the caller supplies rather than an absolute
+     * instant the core would have to guess at init, which takes no clock. */
+    if (pm->fault_state.next_strike_usec == 0) {
+        pm->fault_state.next_strike_usec =
+            now_usec + pm_fault_draw_gap_usec(pm);
+        return 0;
+    }
+    if (now_usec < pm->fault_state.next_strike_usec) {
+        return 0;
+    }
+
+    pm->fault_state.strikes++;
+    pm->fault_state.active = true;
+    pm->fault_state.raised_at_usec = now_usec;
+    pm->fault_state.holds_until_restart = pm_fault_strike_is_fail_safe(pm);
+    if (pm->fault_state.holds_until_restart) {
+        /* The reboot is the board's to perform, so the core asks for it. */
+        pm->fault_state.restart_requested = true;
+    } else {
+        pm->fault_state.clears_at_usec =
+            now_usec + (uint64_t)pm->cfg->fault_clear_hold_usec;
+    }
+    pm->fault.raised = true;
+    pm->fault.active = true;
+    return emit_fault_change(pm, now_usec, out);
+}
+
+bool payload_manager_needs_restart(const struct payload_manager *pm)
+{
+    return pm->fault_state.restart_requested;
 }
 
 /* Run the renewal duty for this tick and return a bitmask of the Function
@@ -1075,12 +1280,18 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         pm->last_heartbeat_usec = now_usec;
     }
 
+    /* A fault landing or clearing is a change on the health and availability
+     * axes, so it runs before the reporting passes: any state report this tick
+     * already carries the new reading, and the Functions it reported take that
+     * copy as a due rule's scheduled observation too. */
+    uint8_t reported_mask = pm_run_faults(pm, now_usec, out);
+
     /* Ordering settled at the merge: an ending Activation run reports first,
      * because its report is the first observation of the Function's new
      * ladder position and re-anchors the renewal duty; the renewal pass then
      * sends nothing second for that Function. A due PAYLOAD_STATE rule takes
      * either copy as its scheduled observation — one report on the wire. */
-    uint8_t reported_mask = pm_advance_activations(pm, now_usec, out);
+    reported_mask |= pm_advance_activations(pm, now_usec, out);
     /* The Safe separation timer closes as a change before the scheduled
      * pass, so a rule due this same tick observes the closed record. */
     close_safe_separation(pm, now_usec, out);

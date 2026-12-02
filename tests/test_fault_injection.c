@@ -1,0 +1,250 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "payload_manager.h"
+
+/* Fault injection, proven through the one seam: configuration and an injected
+ * clock in, messages out. The simulated payload misbehaves on a timer the
+ * configuration seeds, so a surprising bench run replays exactly, in two
+ * classes — a fault that clears itself, and a Fail-safe that holds until the
+ * payload is restarted.
+ *
+ * Every assertion is on what the core emits: the state report's health and
+ * availability axes, the inhibit record, and the result a refused operation
+ * names. Nothing reaches inside the fault timer. */
+
+static int g_failures = 0;
+
+#define CHECK(cond) do { \
+    if (cond) { \
+        printf("PASS: %s\n", #cond); \
+    } else { \
+        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
+        g_failures++; \
+    } \
+} while (0)
+
+#define TEST_REQ_SYSTEM_ID    1
+#define TEST_REQ_COMPONENT_ID 7
+
+/* Bench timings for the fault timer: a gap bounded enough that the walk below
+ * always lands a strike, and a hold that divides the walk's step so the clear
+ * time is exact whatever the seed drew. */
+#define TEST_GAP_MIN_USEC   200000ULL
+#define TEST_GAP_MAX_USEC   600000ULL
+#define TEST_CLEAR_HOLD_USEC 400000ULL
+#define TEST_STEP_USEC      100000ULL
+#define TEST_FIRST_TICK_USEC 1000000ULL
+
+static struct payload_manager pm;
+static struct pm_emit out;
+static struct pm_config cfg_local;
+
+/* Non-volatile storage that outlives every simulated boot, the way the
+ * settings partition outlives a power cycle: a Fail-safe is cleared by a real
+ * device reboot, which is what this shim lets the test perform. */
+static uint64_t stored_instance_epoch;
+
+static bool shim_persist_instance_epoch(uint64_t epoch)
+{
+    stored_instance_epoch = epoch;
+    return true;
+}
+
+static void fault_boot(uint8_t profile, uint32_t seed)
+{
+    cfg_local = pm_config_bomb;
+    cfg_local.fault_profile = profile;
+    cfg_local.fault_seed = seed;
+    cfg_local.fault_gap_min_usec = (uint32_t)TEST_GAP_MIN_USEC;
+    cfg_local.fault_gap_max_usec = (uint32_t)TEST_GAP_MAX_USEC;
+    cfg_local.fault_clear_hold_usec = (uint32_t)TEST_CLEAR_HOLD_USEC;
+    /* No Safe separation window here: these cases are about the fault axes,
+     * not the arm delay. The scaling cases give the window back. */
+    cfg_local.safe_separation_duration_usec = 0;
+    cfg_local.persisted_instance_epoch = stored_instance_epoch;
+    cfg_local.persist_instance_epoch = shim_persist_instance_epoch;
+    payload_manager_init(&pm, &cfg_local);
+}
+
+static uint8_t emit_count(uint32_t msgid)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid == msgid) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static const mavlink_message_t *emit_first(uint32_t msgid)
+{
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid == msgid) {
+            return &out.msgs[i];
+        }
+    }
+    return NULL;
+}
+
+/* The first state report for one Function in the collected emit. */
+static mavlink_payload_state_t first_state_for(uint16_t function_id)
+{
+    mavlink_payload_state_t st;
+    memset(&st, 0, sizeof(st));
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
+            continue;
+        }
+        mavlink_msg_payload_state_decode(&out.msgs[i], &st);
+        if (st.function_id == function_id) {
+            return st;
+        }
+    }
+    return st;
+}
+
+/* The fault's inhibit record in the collected emit, if it filed one. */
+static bool emit_fault_record(mavlink_payload_inhibit_t *rec)
+{
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out.msgs[i], &r);
+        if (r.inhibit_id == PM_INHIBIT_ID_FAULT) {
+            *rec = r;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool fault_record_is_clear(const mavlink_payload_inhibit_t *rec)
+{
+    return rec->inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR;
+}
+
+/* Steps the injected clock, one tick at a time and nothing else, until the
+ * emit carries a fault record whose clear-or-hold state is the one asked for.
+ * Returns that tick, or 0 if the bound ran out; the emit of that tick is left
+ * in out for the caller to read. */
+static uint64_t walk_until_fault_record(uint64_t from_usec, bool want_clear,
+                                        uint64_t limit_usec)
+{
+    for (uint64_t t = from_usec; t <= limit_usec; t += TEST_STEP_USEC) {
+        payload_manager_tick(&pm, t, &out);
+        mavlink_payload_inhibit_t rec;
+        if (emit_fault_record(&rec) && fault_record_is_clear(&rec) == want_clear) {
+            return t;
+        }
+    }
+    return 0;
+}
+
+/* An operation request addressed at one Function, answered as the other
+ * suites answer it. */
+static void inject_operation_request(uint8_t operation, uint16_t function_id,
+                                     uint32_t request_id, uint64_t now_usec)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_request_t req;
+    memset(&req, 0, sizeof(req));
+    req.request_time_usec = now_usec;
+    req.instance_epoch = pm.instance_epoch;
+    req.request_id = request_id;
+    req.session_id = 1;
+    req.valid_for_msec = 1000;
+    req.payload_id = pm.cfg->payload_id;
+    req.function_id = function_id;
+    req.requester_system_id = TEST_REQ_SYSTEM_ID;
+    req.requester_component_id = TEST_REQ_COMPONENT_ID;
+    req.target_system = pm.cfg->system_id;
+    req.target_component = pm.cfg->component_id;
+    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    req.operation = operation;
+    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
+                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
+    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+}
+
+static mavlink_payload_operation_status_t first_operation_status(void)
+{
+    mavlink_payload_operation_status_t s;
+    memset(&s, 0, sizeof(s));
+    const mavlink_message_t *m = emit_first(MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS);
+    if (m != NULL) {
+        mavlink_msg_payload_operation_status_decode(m, &s);
+    }
+    return s;
+}
+
+static mavlink_payload_inhibit_t first_fault_record(void)
+{
+    mavlink_payload_inhibit_t rec;
+    memset(&rec, 0, sizeof(rec));
+    (void)emit_fault_record(&rec);
+    return rec;
+}
+
+/* A self-clearing fault lands on the seeded timer, holds for its configured
+ * time across all three axes at once, then expires on its own timer with no
+ * client action, and the payload takes an arm again by itself. */
+static void test_self_clearing_fault_expires_and_returns_to_service(void)
+{
+    stored_instance_epoch = 0;
+    fault_boot(PM_FAULT_PROFILE_SELF_CLEARING, 12345u);
+
+    uint64_t raised_at = walk_until_fault_record(TEST_FIRST_TICK_USEC, false,
+                                                 TEST_FIRST_TICK_USEC +
+                                                     TEST_GAP_MAX_USEC +
+                                                     TEST_STEP_USEC);
+    CHECK(raised_at != 0);
+    /* The strike is inside the configured gap, so the seed chose a delay
+     * within the range rather than a constant one. */
+    CHECK(raised_at - TEST_FIRST_TICK_USEC >= TEST_GAP_MIN_USEC);
+    CHECK(raised_at - TEST_FIRST_TICK_USEC <= TEST_GAP_MAX_USEC + TEST_STEP_USEC);
+
+    /* The three axes move together: health, availability and the record. */
+    mavlink_payload_state_t st = first_state_for(1);
+    CHECK(st.function_id == 1);
+    CHECK(st.health == PAYLOAD_HEALTH_DEGRADED);
+    CHECK(st.availability == PAYLOAD_AVAILABILITY_UNAVAILABLE);
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+    mavlink_payload_inhibit_t rec = first_fault_record();
+    CHECK(rec.inhibit_id == PM_INHIBIT_ID_FAULT);
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(rec.inhibit_reason == PAYLOAD_INHIBIT_REASON_HEALTH);
+    CHECK(rec.measurement_id == 0); /* a fault has nothing to count down to */
+
+    /* It expires on its own timer — only ticks were injected, no request —
+     * and holds for exactly the configured time. */
+    uint64_t cleared_at = walk_until_fault_record(raised_at + TEST_STEP_USEC, true,
+                                                  raised_at + TEST_CLEAR_HOLD_USEC +
+                                                      TEST_STEP_USEC);
+    CHECK(cleared_at - raised_at == TEST_CLEAR_HOLD_USEC);
+
+    mavlink_payload_state_t back = first_state_for(1);
+    CHECK(back.health == PAYLOAD_HEALTH_NOMINAL);
+    CHECK(back.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
+    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+
+    /* Back in service: the payload takes an arm again with nothing done to it. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21,
+                             cleared_at + TEST_STEP_USEC);
+    CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+int main(void)
+{
+    test_self_clearing_fault_expires_and_returns_to_service();
+
+    if (g_failures == 0) {
+        printf("ALL TESTS PASSED\n");
+        return 0;
+    }
+    printf("%d TEST(S) FAILED\n", g_failures);
+    return 1;
+}

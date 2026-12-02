@@ -44,6 +44,23 @@ enum pm_stream_kind {
     PM_STREAM_KIND_COUNT
 };
 
+/* Which class of misbehaviour the simulated payload produces, selectable per
+ * payload type. OFF is the default, so a table that says nothing about faults
+ * behaves the way it did before faults existed.
+ *
+ * SELF_CLEARING: every fault expires on its own timer and the payload returns
+ * to service without being touched. FAIL_SAFE: every fault is a Fail-safe,
+ * which holds until the payload is restarted and refuses operations while it
+ * holds. BOTH_IN_ONE_LOG: the first fault clears itself and the next one is a
+ * Fail-safe, so a bench run can watch a Client recover from one and fail
+ * again inside a single log. */
+enum pm_fault_profile {
+    PM_FAULT_PROFILE_OFF = 0,
+    PM_FAULT_PROFILE_SELF_CLEARING,
+    PM_FAULT_PROFILE_FAIL_SAFE,
+    PM_FAULT_PROFILE_BOTH_IN_ONE_LOG
+};
+
 /* The inhibit records this manager reports, identified by stable inhibit_id
  * values that the interface contract names (ticket 14) because the catalogue
  * that would otherwise define them is deliberately absent. The safe
@@ -51,6 +68,9 @@ enum pm_stream_kind {
  * arming is not yet permitted; link loss is the bench link being down. */
 #define PM_INHIBIT_ID_SAFE_SEPARATION_TIMER 1
 #define PM_INHIBIT_ID_LINK_LOSS 2
+/* The fault the seeded timer raises: reason HEALTH, no linked measurement.
+ * Raised together with the health and availability axes, never on its own. */
+#define PM_INHIBIT_ID_FAULT 3
 /* The countdown the safe separation timer links: remaining time in seconds,
  * kind PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S, role
  * PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR. A contract-named
@@ -109,13 +129,37 @@ struct pm_config {
      * epoch. Begins at 1; 0 means unknown. */
     uint32_t resource_replenishment_epoch;
     /* The Safe separation timer's window as device data: how long after an
-     * Activation arming is not yet permitted. Chosen per payload type so a
-     * later ticket can time-scale it for scripted bench runs; 0 means the
-     * payload opens no window. The core holds no duration of its own — not
-     * the legacy ESAD timeline's thirty seconds. */
+     * Activation arming is not yet permitted — this device's arm delay. 0
+     * means the payload opens no window. The core holds no duration of its
+     * own, not the legacy ESAD timeline's thirty seconds, and the duration
+     * leaves the seam scaled by bench_time_scale below. */
     uint32_t safe_separation_duration_usec;
     uint8_t function_count;
     struct pm_function_config functions[PM_MAX_FUNCTIONS];
+    /* ---- Fault injection ----
+     *
+     * The misbehaviour is triggered from a seeded timer, so one seed replays
+     * one run exactly. The seed arrives here as configuration: the core never
+     * calls a random source of its own, so the same seed, the same injected
+     * clock sequence and the same inbound traffic emit the same messages. */
+    uint8_t fault_profile; /* enum pm_fault_profile; OFF unless a table says so */
+    uint32_t fault_seed;   /* the whole source of randomness, from configuration */
+    /* The seeded gap between the payload being armed and a fault landing, and
+     * between a fault clearing and the next one: the core draws uniformly
+     * from this closed range, so max of min is a fixed delay. These are bench
+     * data and are configured outright, not scaled. */
+    uint32_t fault_gap_min_usec;
+    uint32_t fault_gap_max_usec;
+    /* How long a self-clearing fault holds before it expires on its own
+     * timer. Unused by the Fail-safe class, which holds until restart. */
+    uint32_t fault_clear_hold_usec;
+    /* The factor a bench run scales the device-truth waits by — the arm delay,
+     * which is the Safe separation timer — so a full fault-and-rearm cycle
+     * does not cost thirty seconds of waiting. 1.0 shows the truth and is what
+     * a payload table carries; 0 is read as 1, so a table that never heard of
+     * the field still shows the truth. */
+    float bench_time_scale;
+
     /* The interval an interval of 0 restores, per report type. All zero is
      * the unsolicited default: startup, change and renewal only, so giving a
      * payload type a default stream is a data change here. */
@@ -193,6 +237,33 @@ struct pm_inhibit_record {
     uint32_t report_sequence;
 };
 
+/* The simulated payload's own misbehaviour, on its seeded timer. active is the
+ * one condition the health, availability and inhibit-record axes are read
+ * against, so the three never disagree. holds_until_restart marks the
+ * Fail-safe class: nothing short of a restart clears it, which the inhibit
+ * record says with PAYLOAD_INHIBIT_STATE_FAULT rather than ACTIVE.
+ * restart_requested is the demand the board owes a Fail-safe — the real device
+ * reboot the restart ticket provides, which drops the bench link and makes the
+ * gap visible in the log — and the restart clears the demand.
+ *
+ * The generator is the core's own, seeded from fault_seed and stepped only by
+ * these entry points: no rand(), no clock reading, so a replay needs nothing
+ * but the seed, the clock sequence and the inbound traffic. next_strike_usec of
+ * 0 means the timer has not been armed yet: it arms on the first tick and
+ * again at every restart, each Instance drawing its own sequence from the same
+ * configured seed. */
+struct pm_fault_state {
+    bool active;
+    bool holds_until_restart;
+    bool restart_requested;
+    bool next_is_fail_safe; /* BOTH_IN_ONE_LOG: self-clearing first, then Fail-safe */
+    uint64_t next_strike_usec;
+    uint64_t raised_at_usec;
+    uint64_t clears_at_usec;
+    uint32_t rng_state;
+    uint32_t strikes;
+};
+
 /* One processed operation request, kept so a resend on the same requester,
  * session and request key is answered as a duplicate rather than re-run, and
  * so a cancellation can be answered from the recorded outcome. The correlation
@@ -260,6 +331,11 @@ struct payload_manager {
      * recovered on the next interval. */
     struct pm_inhibit_record safe_separation;
     struct pm_inhibit_record link_loss;
+    /* The fault the seeded timer raises, and the third inhibit record it is
+     * expressed with. Payload-level, like the other two: its report is filed
+     * under every Function that advertises the inhibit capability. */
+    struct pm_inhibit_record fault;
+    struct pm_fault_state fault_state;
     /* Rises with every countdown measurement report; the measurement the safe
      * separation timer links, one stream, client deduplicates the copies
      * filed under several Functions on (measurement_id, report_sequence). */
@@ -335,6 +411,15 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
  * host test like every other entry point. */
 void payload_manager_report_link(struct payload_manager *pm, bool down,
                                  uint64_t now_usec, struct pm_emit *out);
+
+/* Whether the payload owes the bench a restart: true from the moment a
+ * Fail-safe lands until a restart clears it. The core decides that a restart
+ * is needed and says so here; the board performs it, because the reboot is the
+ * board's to make (src/main.c board_restart: sys_reboot by default, which
+ * drops the bench link and forces the host to re-enumerate, or the
+ * instance-only restart the configuration option selects). Not a second seam —
+ * a query on this one, reachable from the host test like every other. */
+bool payload_manager_needs_restart(const struct payload_manager *pm);
 
 /* Moves which Function an operator input drives. This is a local act on the
  * device: it changes no Function's arming and emits nothing at all, which is
