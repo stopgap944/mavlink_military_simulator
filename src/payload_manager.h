@@ -78,6 +78,13 @@ struct pm_config {
     const char *payload_label;
     uint16_t resource_id;      /* pool identity; payload-scoped, not per Function */
     uint32_t resource_capacity;
+    /* The replenishment epoch the board observes for this store: it rises
+     * when the spent units are restocked or the loaded item is replaced, and
+     * a change is what replenishes a spent unit — never a reset or a state
+     * change. Board-supplied configuration, as every epoch is: the restart
+     * ticket keeps it rising across reboots the same way it does the instance
+     * epoch. Begins at 1; 0 means unknown. */
+    uint32_t resource_replenishment_epoch;
     uint8_t function_count;
     struct pm_function_config functions[PM_MAX_FUNCTIONS];
     /* The interval an interval of 0 restores, per report type. All zero is
@@ -106,6 +113,22 @@ struct pm_emit {
 struct pm_function_state {
     uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
     uint32_t report_sequence; /* rises with every state report for this Function */
+    uint32_t resource_report_sequence; /* rises with every pool report for it */
+    /* Set when an accepted Activation starts its run; the run ends on the
+     * first tick later than this instant, unless a stop preempts it first. */
+    uint64_t activating_since_usec;
+};
+
+/* The payload's one resource pool: units shared by every Function that
+ * advertises the resource capability, scoped to the payload and its instance
+ * epoch and identified by the configuration's resource id. Not a
+ * per-Function quantity — spending through one Mode empties what the other
+ * Mode has to draw on. */
+struct pm_resource_pool {
+    uint32_t remaining_count;
+    /* The replenishment epoch last observed from configuration; a change
+     * refills the pool and is shown in every pool report. */
+    uint32_t replenishment_epoch;
 };
 
 /* One processed operation request, kept so a resend on the same requester,
@@ -129,6 +152,16 @@ struct pm_operation_record {
     uint32_t descriptor_revision;
     uint8_t stage;                 /* PAYLOAD_OPERATION_STAGE, the recorded outcome */
     uint16_t result;               /* PAYLOAD_OPERATION_RESULT, the recorded outcome */
+    /* Next hop recorded from the request's packet source, so a status for a
+     * run that ends on a later tick reaches the same address as the answer
+     * sent at request time. */
+    uint8_t target_system_id;
+    uint8_t target_component_id;
+    /* With a PREEMPTED outcome: the cause of the stop and who sent it, as
+     * PAYLOAD_OPERATION_STATUS names them. Zero on every other outcome. */
+    uint8_t preempting_change_source;  /* PAYLOAD_CHANGE_SOURCE */
+    uint8_t preempting_system_id;
+    uint8_t preempting_component_id;
 };
 
 struct payload_manager {
@@ -144,6 +177,9 @@ struct payload_manager {
     uint8_t next_operation_record;
     struct pm_operation_record operation_records[PM_MAX_OPERATION_RECORDS];
     struct pm_function_state functions[PM_MAX_FUNCTIONS];
+    /* The one payload-level resource pool the resource-capable Functions
+     * spend from. */
+    struct pm_resource_pool pool;
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
@@ -154,8 +190,12 @@ struct payload_manager {
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
- * clock in microseconds. Emits the heartbeat and every report due under an
- * installed stream rule.
+ * clock in microseconds. Emits the heartbeat, ends any Activation run whose
+ * time is up — reporting the Function completed when the pool holds nothing
+ * and answering the recorded operation — and emits every report due under an
+ * installed stream rule. A changed replenishment epoch in the configuration
+ * refills the pool here and lifts completed Functions; the refill itself
+ * emits nothing until a client asks or a rule schedules it.
  *
  * Heartbeat mirror rule (contract): HEARTBEAT.custom_mode mirrors activation
  * state as a convenience for a generic ground station, never an authority.
