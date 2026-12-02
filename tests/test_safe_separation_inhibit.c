@@ -29,6 +29,15 @@
  *   a report is.
  * - The window's DURATION is device data in the payload configuration, not
  *   the legacy ESAD timeline's constant and not hard-coded in the core.
+ * - The timing cases the ESAD-specific ESAD_STATE proved on the connector
+ *   live here as the bomb's countdown cases: nothing counting before the
+ *   store separates, the countdown starting at the whole window, reading
+ *   half way, still holding one second before the window opens, reading zero
+ *   at the end instant while the record holds, and spent and quiet after the
+ *   close, with arming refused at the edges and accepted once clear.
+ * - A full arm, fire and countdown cycle puts nothing ESAD-specific on the
+ *   connector: the emit set the board transmits verbatim is generic payload
+ *   traffic only.
  */
 #include <stdio.h>
 #include <string.h>
@@ -595,6 +604,267 @@ static void test_only_a_current_clear_report_signals_ready(void)
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
+/* ---- the bomb's countdown cases, handed over from the ESAD suite ----
+ *
+ * The ESAD-specific messages leave the connector, so the timing assertions
+ * that proved the safe separation window on ESAD_STATE.arm_delay_remaining_s
+ * move here rather than being repaired in place. The numbers are the legacy
+ * timeline's, kept so the handover is checkable case by case: the store
+ * separates ten seconds into the run and arming is not yet permitted for
+ * thirty more, so the window ends at forty. What the old suite read as pin
+ * removal, a countdown in seconds and a window opening on the timeline is
+ * read here as the Activation opening the inhibit record and its linked
+ * countdown measurement answered on a pull. */
+
+/* Before the store separates nothing counts and no record exists: the old
+ * suite proved this as pin present with the delay not counting. */
+static void test_no_countdown_before_the_store_separates(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0, 0, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+}
+
+/* The separation starts the countdown at the whole configured window: the old
+ * suite read 30 at the pin pull, thirty seconds being the device's own
+ * duration for the bomb. */
+static void test_separation_starts_the_countdown_at_the_full_window(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          10000000ULL, &out);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(m.measurement_kind == PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S);
+    CHECK(near(m.value, 30.0f));
+}
+
+/* Half way through the window the countdown reads half the duration: the old
+ * suite read 15 fifteen seconds after the pin pull. */
+static void test_countdown_reads_half_the_window_half_way(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    payload_manager_tick(&pm, 10000001ULL, &out); /* the run ends on this tick */
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          25000000ULL, &out);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 15.0f));
+}
+
+/* One second before the window opens the countdown still reads a full second,
+ * the record still holds, and arming is refused — the old suite's 39 999 ms
+ * case, which proved the window was not yet open at the edge. */
+static void test_countdown_holds_one_second_before_the_window_opens(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    payload_manager_tick(&pm, 10000001ULL, &out);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          39000000ULL, &out);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 1.0f));
+
+    /* The other Mode is still held at the edge, refused with the reason. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 39000000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+}
+
+/* At the window's end the countdown reads zero and the record still holds:
+ * zero grants nothing, so the window has not opened yet on the old suite's
+ * own forty-second reading. */
+static void test_window_not_open_at_the_end_instant_with_a_zero_countdown(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    payload_manager_tick(&pm, 10000001ULL, &out);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          40000000ULL, &out);
+    mavlink_payload_measurement_t m;
+    CHECK(find_measurement(&out, 1, &m));
+    CHECK(near(m.value, 0.0f));
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 1,
+                          PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, 40000000ULL, &out);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 40000000ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+}
+
+/* Once the window has closed the countdown is spent and stays spent: nothing
+ * is left to count, so a pull answers with no value at all, and arming goes
+ * through — the old suite's stay-at-zero-after-the-window case together with
+ * its arm-after-the-window acceptance. */
+static void test_countdown_stays_spent_after_the_window_closes(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    payload_manager_tick(&pm, 10000001ULL, &out);
+
+    /* The close is a change report on the first tick strictly later. */
+    payload_manager_tick(&pm, 40000001ULL, &out);
+    mavlink_payload_inhibit_t rec;
+    CHECK(find_inhibit(&out, 1, 1, &rec));
+    CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                          100000000ULL, &out);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 100000002ULL, &out);
+    decode_operation_status(&out, &stage, &result);
+    CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+/* ---- nothing ESAD-specific reaches the connector ---- */
+
+/* The board transmits exactly what the core emits and adds nothing, so the
+ * emit set of a full arm, fire and countdown cycle is what a capture of the
+ * bench link holds. The ESAD-specific messages — ESAD_STATE out, ESAD_ARMING
+ * in — are the legacy track below the connector and must not appear; every
+ * message on the link is generic payload traffic. */
+#define WIRE_LOG_MAX 96
+static mavlink_message_t wire_log[WIRE_LOG_MAX];
+static uint8_t wire_log_count;
+
+static void wire_log_reset(void)
+{
+    wire_log_count = 0;
+}
+
+static void wire_log_add(const struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (wire_log_count < WIRE_LOG_MAX) {
+            wire_log[wire_log_count++] = out->msgs[i];
+        } else {
+            g_failures++;
+            printf("FAIL: wire log overflow (%s:%d)\n", __FILE__, __LINE__);
+        }
+    }
+}
+
+static uint8_t wire_log_count_of(uint32_t msgid)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < wire_log_count; i++) {
+        if (wire_log[i].msgid == msgid) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* The whole surface this manager is allowed to put on the connector: the
+ * generic payload reports, the operation status that answers a request, the
+ * command acknowledgement, the heartbeat and time synchronisation. */
+static bool wire_message_is_generic(uint32_t msgid)
+{
+    switch (msgid) {
+    case MAVLINK_MSG_ID_HEARTBEAT:
+    case MAVLINK_MSG_ID_TIMESYNC:
+    case MAVLINK_MSG_ID_COMMAND_ACK:
+    case MAVLINK_MSG_ID_PAYLOAD_INFO:
+    case MAVLINK_MSG_ID_PAYLOAD_STATE:
+    case MAVLINK_MSG_ID_PAYLOAD_RESOURCE:
+    case MAVLINK_MSG_ID_PAYLOAD_INHIBIT:
+    case MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT:
+    case MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS:
+    case MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool wire_log_is_generic_only(void)
+{
+    for (uint8_t i = 0; i < wire_log_count; i++) {
+        if (!wire_message_is_generic(wire_log[i].msgid)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_full_cycle_carries_no_esad_traffic(void)
+{
+    struct pm_emit out;
+    pm_setup();
+    wire_log_reset();
+
+    /* Arm, fire, and count the whole safe separation window down. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    wire_log_add(&out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    wire_log_add(&out);
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 5000000.0f,
+                        0, PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                        10000001ULL, &out);
+    wire_log_add(&out);
+    for (uint64_t t = 15000000ULL; t <= 45000000ULL; t += 5000000ULL) {
+        payload_manager_tick(&pm, t, &out);
+        wire_log_add(&out);
+    }
+
+    /* The cycle really happened on the generic axis and on the countdown: an
+     * answer for the arm, the activation's EXECUTING answer, and the answer
+     * when the run ends. */
+    CHECK(wire_log_count > 0);
+    CHECK(wire_log_count_of(MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 3);
+    CHECK(wire_log_count_of(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) >= 4);
+    CHECK(wire_log_count_of(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) >= 1);
+
+    /* Nothing ESAD-specific, and nothing but generic payload traffic. */
+    CHECK(wire_log_count_of(MAVLINK_MSG_ID_ESAD_STATE) == 0);
+    CHECK(wire_log_count_of(MAVLINK_MSG_ID_ESAD_ARMING) == 0);
+    CHECK(wire_log_is_generic_only());
+}
+
 /* ---- link loss is its own inhibit record ---- */
 
 static void test_link_loss_raises_and_clears_its_own_inhibit(void)
@@ -693,6 +963,13 @@ int main(void)
     test_arming_during_window_refused_inhibited();
     test_zero_grants_nothing();
     test_only_a_current_clear_report_signals_ready();
+    test_no_countdown_before_the_store_separates();
+    test_separation_starts_the_countdown_at_the_full_window();
+    test_countdown_reads_half_the_window_half_way();
+    test_countdown_holds_one_second_before_the_window_opens();
+    test_window_not_open_at_the_end_instant_with_a_zero_countdown();
+    test_countdown_stays_spent_after_the_window_closes();
+    test_full_cycle_carries_no_esad_traffic();
     test_link_loss_raises_and_clears_its_own_inhibit();
     test_inhibition_leaves_the_other_axes_alone();
 
