@@ -5,6 +5,7 @@
 #include <military/mavlink.h>
 
 #include "esad_state.h"
+#include "payload_manager.h"
 
 #define CHUNK 64
 #define MAV_STACK_SIZE 2048
@@ -75,6 +76,18 @@ static void send_esad_state(const struct esad_sim_state *sim)
     }
 }
 
+/* The board transmits what the core wants sent; it decides nothing. */
+static void transmit_emit(struct pm_emit *out)
+{
+    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    for (uint8_t i = 0; i < out->count; i++) {
+        uint16_t len = mavlink_msg_to_send_buffer(buf, &out->msgs[i]);
+        for (uint16_t j = 0; j < len; j++) {
+            uart_poll_out(mav_uart, buf[j]);
+        }
+    }
+}
+
 static void update_arm_led(const struct esad_sim_state *sim, int64_t now_ms)
 {
     static int64_t last_led_toggle_ms = 0;
@@ -89,31 +102,24 @@ static void update_arm_led(const struct esad_sim_state *sim, int64_t now_ms)
     }
 }
 
-static void send_heartbeat(void)
-{
-    mavlink_message_t msg;
-    mavlink_msg_heartbeat_pack(ESAD_MAV_SYSTEM_ID, ESAD_MAV_COMPONENT_ID, &msg,
-                                MAV_TYPE_GENERIC, MAV_AUTOPILOT_INVALID,
-                                0, 0, MAV_STATE_ACTIVE);
-
-    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
-    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-    for (uint16_t i = 0; i < len; i++) {
-        uart_poll_out(mav_uart, buf[i]);
-    }
-}
+static struct payload_manager pm;
 
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
     struct esad_sim_state sim;
     esad_sim_init(&sim);
+    payload_manager_init(&pm, &pm_config_bomb);
 
     int64_t last_heartbeat_ms = 0;
+    struct pm_emit emit;
 
     while (1) {
         struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(ESAD_TICK_TIMEOUT_MS));
         bool state_changed = false;
+
+        int64_t now_ms = k_uptime_get();
+        uint64_t now_usec = (uint64_t)now_ms * 1000ULL;
 
         if (blk != NULL) {
             for (size_t i = 0; i < blk->len; i++) {
@@ -125,22 +131,23 @@ void mav_thread(void *p1, void *p2, void *p3) {
                             state_changed = true;
                         }
                     }
+                    payload_manager_handle_message(&pm, &msg, now_usec, &emit);
+                    transmit_emit(&emit);
                 }
             }
             k_mem_slab_free(&rx_slab, blk);
         }
 
-        int64_t now_ms = k_uptime_get();
         if (esad_sim_tick(&sim, now_ms)) {
             state_changed = true;
         }
 
         update_arm_led(&sim, now_ms);
 
+        payload_manager_tick(&pm, now_usec, &emit);
+        transmit_emit(&emit);
+
         bool heartbeat_due = (now_ms - last_heartbeat_ms) >= ESAD_HEARTBEAT_INTERVAL_MS;
-        if (heartbeat_due) {
-            send_heartbeat();
-        }
         if (heartbeat_due || state_changed) {
             send_esad_state(&sim);
             last_heartbeat_ms = now_ms;
