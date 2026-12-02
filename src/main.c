@@ -2,6 +2,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/gpio.h>
 #include <stdio.h>
+#include <string.h>
 #include <military/mavlink.h>
 
 #include "esad_state.h"
@@ -104,12 +105,39 @@ static void update_arm_led(const struct esad_sim_state *sim, int64_t now_ms)
 
 static struct payload_manager pm;
 
+/* Key material stays in the board layer. No well-known bench key is
+ * invented and no assignment mechanism is assumed: the integrator fills
+ * this before turning the signing switch on. */
+static uint8_t bench_secret_key[32];
+
+/* Frame mechanics only: the parser asks the core's rule whether an
+ * unsigned inbound frame may pass; the decision is the core's. */
+static bool pm_accept_unsigned_cb(const mavlink_status_t *status, uint32_t msgid)
+{
+    ARG_UNUSED(status);
+    return payload_manager_accept_unsigned(&pm, msgid);
+}
+
+/* The library's channel state is per translation unit: the core signed its
+ * own emit path in payload_manager_init; this points the parsing unit at the
+ * same state so inbound signatures are checked and the parser consults the
+ * core's rule about unsigned frames. */
+static void wire_signing(void)
+{
+    memcpy(pm.signing.secret_key, bench_secret_key, sizeof(pm.signing.secret_key));
+    pm.signing.accept_unsigned_callback = pm_accept_unsigned_cb;
+    mavlink_status_t *status = mavlink_get_channel_status(MAVLINK_COMM_0);
+    status->signing = &pm.signing;
+    status->signing_streams = &pm.signing_streams;
+}
+
 void mav_thread(void *p1, void *p2, void *p3) {
     static mavlink_message_t msg;
     static mavlink_status_t status;
     struct esad_sim_state sim;
     esad_sim_init(&sim);
     payload_manager_init(&pm, &pm_config_bomb);
+    wire_signing();
 
     int64_t last_heartbeat_ms = 0;
     struct pm_emit emit;

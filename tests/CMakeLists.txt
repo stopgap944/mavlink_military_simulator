@@ -47,3 +47,13 @@ target_include_directories(test_per_function_arming PRIVATE
 target_compile_options(test_per_function_arming PRIVATE -Wno-address-of-packed-member)
 
 add_test(NAME per_function_arming COMMAND test_per_function_arming)
+
+add_executable(test_payload_manager_signing
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_payload_manager_signing.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+target_include_directories(test_payload_manager_signing PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+  "${DIALECT_INCLUDE_DIR}")
+target_compile_options(test_payload_manager_signing PRIVATE -Wno-address-of-packed-member)
+
+add_test(NAME payload_manager_signing COMMAND test_payload_manager_signing)
