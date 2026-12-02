@@ -67,6 +67,20 @@ static void inject_operation_request(uint8_t operation, uint16_t function_id,
     payload_manager_handle_message(&pm, &msg, now_usec, out);
 }
 
+/* Count emitted messages of one kind. */
+static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid == msgid) {
+            n++;
+        }
+    }
+    return n;
+}
+
+#define emit_count_heartbeat(out) emit_count((out), MAVLINK_MSG_ID_HEARTBEAT)
+
 /* Count emitted PAYLOAD_STATE reports for one Function. */
 static uint8_t emit_count_state_for_function(const struct pm_emit *out,
                                              uint16_t function_id)
@@ -132,9 +146,90 @@ static void test_armed_function_renews_at_half_the_validity_period(void)
     CHECK(emit_count_state_for_function(&out, 1) == 1);
 }
 
+/* A Function that leaves the live condition keeps renewing the NEW state for
+ * three validity periods, then goes quiet, so a client briefly out of step
+ * still catches the change. */
+static void test_leaving_live_state_renews_new_state_for_three_periods(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 311, 2000000ULL, &out);
+    /* Disarm: the change report is the first observation of the new state,
+     * and the tail runs from here. */
+    inject_operation_request(PAYLOAD_OPERATION_DISARM, 1, 312, 3000000ULL, &out);
+    mavlink_payload_state_t change;
+    CHECK(find_payload_state(&out, 1, &change));
+    CHECK(change.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+
+    /* The whole tail window keeps refreshing the disarmed state, at the same
+     * half-validity cadence, last report landing at three validity periods
+     * after the change. */
+    bool renews_across_tail = true;
+    for (uint64_t t = 3000000ULL + RENEWAL_USEC; t <= 3000000ULL + TAIL_USEC;
+         t += RENEWAL_USEC) {
+        payload_manager_tick(&pm, t, &out);
+        mavlink_payload_state_t st;
+        if (emit_count_state_for_function(&out, 1) != 1 ||
+            !find_payload_state(&out, 1, &st) ||
+            st.activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED) {
+            renews_across_tail = false;
+        }
+    }
+    CHECK(renews_across_tail);
+
+    /* Past the tail it is quiet: no renewal, until a request or rule asks. */
+    payload_manager_tick(&pm, 3000000ULL + TAIL_USEC + RENEWAL_USEC, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 0);
+    payload_manager_tick(&pm, 3000000ULL + TAIL_USEC + 2 * RENEWAL_USEC, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 0);
+}
+
+/* Re-entering a live state inside the tail renews on without a deadline. */
+static void test_rearming_during_the_tail_keeps_renewing(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 321, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_DISARM, 1, 322, 3000000ULL, &out);
+    /* Live again well inside the three-period window. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 323, 4000000ULL, &out);
+
+    /* Past where the tail would have ended: still refreshing, now armed. */
+    payload_manager_tick(&pm, 3000000ULL + TAIL_USEC + RENEWAL_USEC, &out);
+    mavlink_payload_state_t st;
+    CHECK(emit_count_state_for_function(&out, 1) == 1);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
+}
+
+/* A Function that was never live has no renewal duty at all: the unsolicited
+ * intervals default to zero, so startup, change and renewal are the only
+ * unsolicited traffic, and a disarmed boot stays quiet. */
+static void test_disarmed_at_boot_stays_quiet(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    bool quiet = true;
+    for (uint64_t t = 1000000ULL; t <= 6000000ULL; t += RENEWAL_USEC) {
+        payload_manager_tick(&pm, t, &out);
+        if (emit_count_state_for_function(&out, 1) != 0 ||
+            emit_count_state_for_function(&out, 2) != 0 ||
+            out.count != emit_count_heartbeat(&out)) {
+            quiet = false;
+        }
+    }
+    CHECK(quiet);
+}
+
 int main(void)
 {
     test_armed_function_renews_at_half_the_validity_period();
+    test_leaving_live_state_renews_new_state_for_three_periods();
+    test_rearming_during_the_tail_keeps_renewing();
+    test_disarmed_at_boot_stays_quiet();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
