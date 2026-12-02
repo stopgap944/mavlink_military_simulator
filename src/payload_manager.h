@@ -365,12 +365,15 @@ void payload_manager_restart_instance(struct payload_manager *pm,
                                       uint64_t now_usec, struct pm_emit *out);
 
 /* Periodic duty, called by the board at its poll rate with the monotonic
- * clock in microseconds. Emits the heartbeat, ends any Activation run whose
- * time is up — reporting the Function completed when the pool holds nothing
- * and answering the recorded operation — closes the Safe separation timer on
- * the first tick strictly later than its window end, emitting the record's
- * CLEAR report as a change, runs the state reports due from the renewal
- * duty, and emits every report due under an installed stream rule. The
+ * clock in microseconds. Emits the heartbeat; runs the seeded fault timer,
+ * landing a fault or expiring a self-clearing one, each a change on the health
+ * and availability axes and on the fault's own inhibit record; ends any
+ * Activation run whose time is up, reporting the Function completed when the
+ * pool holds nothing and answering the recorded operation; closes the Safe
+ * separation timer on the first tick strictly later than its window end,
+ * emitting the record's CLEAR report as a change; runs the state reports due
+ * from the renewal duty; and emits every report due under an installed stream
+ * rule. The
  * countdown measurement rides rules and requests only: the dialect sends a
  * measurement value on request or on schedule, so a live countdown requires
  * the client to install a PAYLOAD_MEASUREMENT rule.

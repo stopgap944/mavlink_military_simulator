@@ -21,6 +21,16 @@ const struct pm_config pm_config_bomb = {
     /* The truth: this image is what a drone sees, so nothing is compressed.
      * A bench run scales the arm delay by lowering this one field. */
     .bench_time_scale = 1.0f,
+    /* The fault row of the payload table. Off by default: an image for a drone
+     * has no injected misbehaviour, and the bench picks a class and a seed.
+     * The timings are the payload's own bench data — a fault lands between five
+     * and twenty seconds after the payload is armed or the last one cleared,
+     * and a self-clearing fault holds for five seconds before expiring on its
+     * own timer. */
+    .fault_profile = PM_FAULT_PROFILE_OFF,
+    .fault_gap_min_usec = 5000000,
+    .fault_gap_max_usec = 20000000,
+    .fault_clear_hold_usec = 5000000,
     .function_count = 2,
     .functions = {
         {
@@ -423,8 +433,11 @@ static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_us
  * zero, which means unknown in a report — and the Client deduplicates on
  * inhibit_id, exactly as it does on resource id for the one pool.
  *
- * Inhibition is its own axis: raising or clearing a record never touches
- * availability, health or data quality in a Function's PAYLOAD_STATE.
+ * Inhibition is its own axis: the arm-delay window and link loss are raised and
+ * cleared without touching availability, health or data quality in a Function's
+ * PAYLOAD_STATE. The fault is the exception by design — it is not merely
+ * inhibited but unhealthy, so it is expressed across the axes together: health,
+ * availability and its own record move as one and never disagree.
  *
  * Currency is by change and by rule. Open and close emit a report of their
  * own, like any state change; an installed PAYLOAD_INHIBIT rule keeps the
