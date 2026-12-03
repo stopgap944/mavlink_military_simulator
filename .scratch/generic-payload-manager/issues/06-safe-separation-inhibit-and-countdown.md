@@ -6,7 +6,7 @@ closes is refused, and the refusal carries why.
 
 **Blocked by:** 03 (Interval and request rule table), 05 (Activation and the shared resource pool).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 5a9c84f; safe separation and link-loss inhibit records, streamed countdown, and arming refused as inhibited
 
 - [x] Two named inhibit records are reported: the safe separation timer and link loss.
 - [x] The safe separation timer carries a linked remaining-time measurement in seconds with the

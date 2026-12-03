@@ -7,7 +7,7 @@ becomes observable, if at all, on a debug link.
 **Blocked by:** 05 (Activation and the shared resource pool), 06 (Safe separation inhibit and its
 countdown).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 63eee45; only generic payload traffic on the connector, ESAD state module deleted, timing moved into the manager suite
 
 - [x] No ESAD-specific message appears on the connector during a full arm, fire and countdown cycle.
 - [x] The ESAD state module becomes device behaviour below the payload manager, observable on a debug link

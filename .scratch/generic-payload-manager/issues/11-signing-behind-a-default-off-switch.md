@@ -5,7 +5,7 @@ today, and it cannot be half-enabled in a way that strands the bench link.
 
 **Blocked by:** 02 (Payload manager seam and the enumeration tracer).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 7c231fe; default-off signing switch owning outbound signing, the inbound drop rule and the timestamp units
 
 - [x] A configuration switch defaults to off, with the device speaking unsigned as it does today.
 - [x] Enabling it signs outbound dialect traffic on the connector.

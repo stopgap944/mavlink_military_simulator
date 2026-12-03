@@ -6,7 +6,7 @@ with nothing to spend either. Rearming the store visibly refills it.
 
 **Blocked by:** 04 (Per-Function arming).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 42d7f59; payload-scoped resource pool spent by activation, with pool reports, exhaustion, replenishment and preemption
 
 - [x] A resource is a pool scoped to the payload and its instance epoch, identified by resource id, not a
       per-Function quantity.

@@ -6,7 +6,7 @@ is restarted. A bench run can watch a client recover from one and fail again ins
 
 **Blocked by:** 06 (Safe separation inhibit and its countdown), 08 (Epochs, persistence and restart).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 40e06df; seeded faults in two classes, a held fail-safe, and a configured arm-delay scale
 
 - [x] Faults are triggered from a seeded source, so the same seed reproduces the same run.
 - [x] A self-clearing fault expires on a timer and the payload returns to service on its own.

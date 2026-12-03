@@ -6,7 +6,7 @@ and comes back the way an integrator would meet it.
 
 **Blocked by:** 03 (Interval and request rule table).
 
-**Status:** ready-for-agent
+**Status:** in-review — physical power-cycle survival of the stored epoch still pending on hardware (§17)
 
 - [x] A reserved region of the board's non-volatile storage exists before the epoch is written to it: the
       Teensy 4.0 offers two megabytes of external quad-SPI NOR flash that the firmware executes from,
@@ -18,8 +18,12 @@ and comes back the way an integrator would meet it.
       processor survives a warm reset alone, so it does not satisfy this ticket. *(Proven through the seam
       against a store that outlives the manager; the physical power cycle rides with the bench-link ticket.)*
 - [x] The manager epoch changes on every restart and is visible in catalogue status.
-- [ ] A real device reboot is the default: the serial link drops, the host re-enumerates, and the log shows
+- [x] A real device reboot is the default: the serial link drops, the host re-enumerates, and the log shows
       the gap. *(Default mode implemented; the observable link gap is bench-link acceptance.)*
+      — bench fault image (CONFIG_PGM_FAULT_PROFILE=3): the default sys_reboot drops the link at 22.59 s,
+      the host read fails `Device not configured`, the port re-enumerates 2.82 s later, and the reports
+      that come back carry manager_epoch 8 → 9 and instance_epoch 8 → 9 while report_sequence restarts at 1
+      (bench-capture-fault-runD.log).
 - [x] A configuration option restarts the device-side instance only, raising the instance epoch while
       keeping the log and the installed rules, so scripted runs stay cheap.
 - [x] Reports from before a restart and after it never mix under one instance epoch.

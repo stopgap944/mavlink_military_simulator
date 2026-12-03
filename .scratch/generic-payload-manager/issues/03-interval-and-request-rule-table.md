@@ -7,7 +7,7 @@ does not understand.
 
 **Blocked by:** 02 (Payload manager seam and the enumeration tracer).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in 586bb3e; stream rule table keyed by message id and selectors, with wildcards, replacement, defaults and answered commands
 
 - [x] Rules are keyed by message identifier together with the full selector tuple, so a client can pin a
       stream to one Function or one record.

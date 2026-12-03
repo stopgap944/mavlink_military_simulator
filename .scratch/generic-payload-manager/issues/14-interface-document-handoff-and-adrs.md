@@ -6,7 +6,7 @@ need, and the decisions worth defending get recorded where a future maintainer w
 
 **Blocked by:** 13 (Bench-link verification).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in f7544d6; interface control document, throwaway handoff note, and the seven architecture decision records
 
 - [x] The interface document names the pinned dialect by commit and by content hash, and gives the command
       that regenerates the headers.
