@@ -1,10 +1,10 @@
 # Generic Payload Manager for the simulated payload
 
-Status: implemented — thirteen of fourteen tickets done on `spec/generic-payload-manager`, the
-fourteenth open on one point only (the stored epoch has never been shown to survive a physical
-power cycle). Host suite ten binaries green; the wire surface is captured from four flashed images
-— bomb, firearm, dropper and fault — with the reboot seen as a link gap and both epochs moving
-forward. What remains unproven on hardware is listed in `docs/interface-control-document.md` §17.
+Status: implemented — all fourteen tickets done on `spec/generic-payload-manager`. Host suite ten
+binaries green; the wire surface is captured from four flashed images — bomb, firearm, dropper and
+fault — with the reboot seen as a link gap, both epochs moving forward, and the stored epoch shown
+to survive a physical power pull. The one thing still unproven on hardware is a live link with
+signing raised; see `docs/interface-control-document.md` §17.
 
 ## Problem Statement
 

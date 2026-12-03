@@ -1,0 +1,22 @@
+t        frame                    contents
+   1.16  --- before the gap ---
+   2.16  PAYLOAD_CATALOGUE_STATUS mepoch=1 pc=1 fc=2 seq=2 state=UNAVAILABLE digest0=allzero
+   2.16  COMMAND_ACK              cmd=512 result=0
+   2.16  PAYLOAD_STATE            fn=1 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   2.16  PAYLOAD_STATE            fn=2 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   2.16  COMMAND_ACK              cmd=512 result=0
+   2.16  HEARTBEAT                type=0 ap=8 base=0 custom=DISARMED status=4
+  38.11  read failed on the dropped link: [Errno 6] Device not configured
+  38.11  LINK SILENT after 38.11 s of traffic
+  41.94  LINK RESTORED after a 3.83 s gap; the reopen dumped 6 buffered frames
+  41.94  --- after the gap ---
+  42.94  PAYLOAD_CATALOGUE_STATUS mepoch=2 pc=1 fc=2 seq=1 state=UNAVAILABLE digest0=allzero
+  42.94  COMMAND_ACK              cmd=512 result=0
+  42.94  PAYLOAD_STATE            fn=1 ep=2 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  42.94  PAYLOAD_STATE            fn=2 ep=2 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  42.94  COMMAND_ACK              cmd=512 result=0
+  55.96  capture window elapsed after the link came back
+
+################ SUMMARY ################
+kinds seen: {'COMMAND_ACK': 4, 'HEARTBEAT': 50, 'PAYLOAD_CATALOGUE_STATUS': 2, 'PAYLOAD_STATE': 4}
+bad/resync bytes: 0

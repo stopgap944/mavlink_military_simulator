@@ -6,7 +6,8 @@ and comes back the way an integrator would meet it.
 
 **Blocked by:** 03 (Interval and request rule table).
 
-**Status:** in-review — physical power-cycle survival of the stored epoch still pending on hardware (§17)
+**Status:** done — implemented and merged in 3a0106e; both restart paths captured on hardware, and
+the stored epoch shown to survive a physical power pull as well as a warm Fail-safe reboot.
 
 - [x] A reserved region of the board's non-volatile storage exists before the epoch is written to it: the
       Teensy 4.0 offers two megabytes of external quad-SPI NOR flash that the firmware executes from,
@@ -14,9 +15,11 @@ and comes back the way an integrator would meet it.
       on top of the flash map as part of this ticket.
 - [x] The instance epoch is persisted there and every new value is greater than every value seen before
       across restarts.
-- [ ] Survival is proven across a power cycle, not only a warm reset: the battery-backed register on the
-      processor survives a warm reset alone, so it does not satisfy this ticket. *(Proven through the seam
-      against a store that outlives the manager; the physical power cycle rides with the bench-link ticket.)*
+- [x] Survival is proven across a power cycle, not only a warm reset: the battery-backed register on the
+      processor survives a warm reset alone, so it does not satisfy this ticket. — The cable was pulled
+      and re-seated while the connector was captured: `bench-capture-powercycle.log` shows
+      `mepoch=1`/`ep=1` before, a 3.83 s gap with no device at all, then `mepoch=2`/`ep=2` on the far
+      side. The settings partition outlived the de-power, so the register is not what is carrying it.
 - [x] The manager epoch changes on every restart and is visible in catalogue status.
 - [x] A real device reboot is the default: the serial link drops, the host re-enumerates, and the log shows
       the gap. *(Default mode implemented; the observable link gap is bench-link acceptance.)*

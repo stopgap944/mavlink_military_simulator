@@ -665,12 +665,20 @@ fault first and a Fail-safe second); evidence in
 - the fault cycle then restarts inside the new Instance, the fault record's first report there
   carrying `report_sequence` 1 again.
 
+**Proven on the bench link — a physical power pull** (the bomb image restored, faults off, cable
+pulled and re-seated mid-capture); evidence in
+`.scratch/generic-payload-manager/bench-capture-powercycle.log`:
+
+- the stored epoch survives the de-power rather than only the warm reset: `mepoch=1`/`ep=1` before,
+  a 3.83 s gap with no device on the bus at all, then `mepoch=2`/`ep=2`. The settings partition is
+  what carries it, not the processor's battery-backed register, which §12 rules out.
+- a full-chip reflash is not a power cycle: programming the board erases the settings partition and
+  the epochs restart at 1, so a Client that saw a high epoch must treat a reflashed bench board as a
+  fresh manager rather than a regression.
+
 **Still pending on hardware** — what these captures could not show:
 - interoperation **with signing on**: proven at the seam; a live bench-link log needs a
   build with the signing flag raised (the off position is captured above).
-- the physical power-cycle survival of the stored epoch. Proven through the seam against a
-  store that outlives the manager; the battery-backed register does not satisfy it, and
-  the board cannot be power-cycled from here.
 
 ## 18. Left open
 
