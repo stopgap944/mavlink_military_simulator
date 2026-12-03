@@ -1,0 +1,18 @@
+
+=== backlog on open (already signed if the switch is on) ===
+  PAYLOAD_STATE              fn=1 ep=1 seq=22 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  PAYLOAD_INHIBIT            fn=2 iid=2 seq=4 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  HEARTBEAT                  type=0 ap=8 base=0 custom=ARMED status=4
+  PAYLOAD_STATE              fn=1 ep=1 seq=243 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  PAYLOAD_STATE              fn=1 ep=1 seq=244 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+SETUP_SIGNING sent unsigned with the all-zero bench key
+
+=== the rule: an unsigned frame other than SETUP_SIGNING is dropped ===
+
+################ SUMMARY ################
+capture span: 14.6 s
+inbound frames: 54 signed, 0 unsigned, 0 bad signature, 1 bad crc
+kinds: {'COMMAND_ACK': 3, 'HEARTBEAT': 15, 'PAYLOAD_CATALOGUE_STATUS': 2, 'PAYLOAD_INFO': 2, 'PAYLOAD_INHIBIT': 1, 'PAYLOAD_OPERATION_STATUS': 1, 'PAYLOAD_STATE': 30}
+unsigned catalogue pull answered?   False  []
+signed catalogue pull answered?     True  ['mepoch=1 pc=1 fc=2 seq=3 state=UNAVAILABLE digest0=allzero']

@@ -676,9 +676,23 @@ pulled and re-seated mid-capture); evidence in
   the epochs restart at 1, so a Client that saw a high epoch must treat a reflashed bench board as a
   fresh manager rather than a regression.
 
-**Still pending on hardware** — what these captures could not show:
-- interoperation **with signing on**: proven at the seam; a live bench-link log needs a
-  build with the signing flag raised (the off position is captured above).
+**Proven on the bench link — signing raised** (`CONFIG_PGM_SIGNING_ENABLED=y`, bomb row, faults
+off); evidence in `.scratch/generic-payload-manager/bench-capture-signing.md` and
+`bench-capture-signing-runA.log`:
+
+- every outbound dialect frame carried the signature: 54 of 54 inbound frames had
+  `incompat_flags & 0x01`, and a second implementation of the same construction verified all 54
+  with no bad signature;
+- a signed host request is accepted and answered — enumeration, catalogue status, and an `ARM`
+  answered `COMPLETED / SUCCESS` — while **an unsigned pull of the same report is dropped without
+  even a `COMMAND_ACK`**, which is the dialect's rule in §5 and §14 rather than a preference;
+- `SETUP_SIGNING` is accepted unsigned, so the handshake itself needs no prior key on the wire;
+- the key in this capture is thirty-two zero bytes, because `bench_secret_key` (`src/main.c:103`)
+  is left for the integrator to fill. That makes it a proof of the wire mechanism, not of key
+  distribution, which §15 already keeps out of scope.
+
+**Nothing else is pending on hardware.** What remains open in this contract is what §18 lists as
+unbounded by design, not what is unverified.
 
 ## 18. Left open
 

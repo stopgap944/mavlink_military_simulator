@@ -55,3 +55,9 @@ by later tickets:
 - **Bench interop both positions** is proven at the seam: unsigned round trip with the switch off,
   signed inbound answered and signed outbound verified through a wire round trip with it on. A live
   bench-link log stays board acceptance per the spec's Testing Decisions.
+- **That live log now exists** (later in this branch, after ticket 13's captures):
+  `bench-capture-signing-runA.log` with the switch raised shows 54 of 54 outbound frames signed and
+  all 54 verified by a second implementation of the same construction, a signed `ARM` answered
+  `COMPLETED / SUCCESS`, and an unsigned pull of the same report dropped without even a
+  `COMMAND_ACK`. `SETUP_SIGNING` went through unsigned. Key is the unfilled all-zero
+  `bench_secret_key`, so it proves the mechanism and not key distribution.
