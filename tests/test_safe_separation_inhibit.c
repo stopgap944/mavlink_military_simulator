@@ -39,31 +39,13 @@
  *   connector: the emit set the board transmits verbatim is generic payload
  *   traffic only.
  */
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 7
+#include "pm_test_helpers.h"
 
 /* Short window for scripted runs: the mechanism is the configuration field,
  * so the tests pick their own duration and the bomb table's real value is
  * only checked as data. */
 #define TEST_WINDOW_USEC 1000000ULL
 
-static struct payload_manager pm;
 static struct pm_config cfg_local;
 
 static void pm_setup_with_window(uint32_t duration_usec)
@@ -80,64 +62,6 @@ static void pm_setup(void)
 
 /* ---- inbound injectors, same shape as the activation suite ---- */
 
-static void inject_operation_request(uint8_t operation, uint16_t function_id,
-                                     uint32_t request_id, uint64_t now_usec,
-                                     struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_payload_operation_request_t req;
-    memset(&req, 0, sizeof(req));
-    req.request_time_usec = now_usec;
-    req.instance_epoch = pm.instance_epoch;
-    req.request_id = request_id;
-    req.session_id = 1;
-    req.valid_for_msec = 1000;
-    req.descriptor_revision = 3;
-    req.payload_id = pm.cfg->payload_id;
-    req.function_id = function_id;
-    req.requester_system_id = TEST_REQ_SYSTEM_ID;
-    req.requester_component_id = TEST_REQ_COMPONENT_ID;
-    req.target_system = pm.cfg->system_id;
-    req.target_component = pm.cfg->component_id;
-    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    req.operation = operation;
-    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
-                                                 TEST_REQ_COMPONENT_ID,
-                                                 &msg, &req);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
-/* One-shot pull: parameter 2 selects the payload, 3 the Function and 4 the
- * record (inhibit_id or measurement_id), zero wildcard at each level. */
-static void inject_request_report(uint32_t message_id, uint16_t function_selector,
-                                  uint16_t record_selector, uint64_t now_usec,
-                                  struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm.cfg->system_id, pm.cfg->component_id,
-                                  MAV_CMD_REQUEST_MESSAGE, 0,
-                                  message_id,
-                                  0.0f, (float)function_selector,
-                                  (float)record_selector, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
-static void inject_set_interval(uint32_t message_id, float interval,
-                                uint16_t function_selector,
-                                uint16_t record_selector, uint64_t now_usec,
-                                struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm.cfg->system_id, pm.cfg->component_id,
-                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                                  message_id, interval,
-                                  0.0f, (float)function_selector,
-                                  (float)record_selector, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
 static void inject_link_observation(bool down, uint64_t now_usec,
                                     struct pm_emit *out)
 {
@@ -145,27 +69,6 @@ static void inject_link_observation(bool down, uint64_t now_usec,
 }
 
 /* ---- emit-collection readers ---- */
-
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
-}
 
 static bool find_inhibit(const struct pm_emit *out, uint16_t function_id,
                          uint16_t inhibit_id, mavlink_payload_inhibit_t *rec)
@@ -215,25 +118,9 @@ static bool decode_operation_status(const struct pm_emit *out, uint8_t *stage,
     return true;
 }
 
+/* Scratch correlation fields for the decode helper. */
 static uint8_t stage;
 static uint16_t result;
-
-static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
-                               mavlink_payload_state_t *st)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            continue;
-        }
-        mavlink_payload_state_t s;
-        mavlink_msg_payload_state_decode(&out->msgs[i], &s);
-        if (s.function_id == function_id) {
-            *st = s;
-            return true;
-        }
-    }
-    return false;
-}
 
 static bool near(float a, float b)
 {
@@ -272,12 +159,12 @@ static void test_activation_opens_safe_separation_inhibit(void)
     struct pm_emit out;
     pm_setup_with_window(30000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
 
@@ -319,8 +206,8 @@ static void test_window_duration_is_configuration_data(void)
     struct pm_emit out;
     pm_setup_with_window(250000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
 
     /* First tick strictly later than the configured end closes it: 1.1 s +
@@ -345,8 +232,8 @@ static void test_countdown_stays_quiet_without_a_rule(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
@@ -366,8 +253,8 @@ static void test_countdown_streams_once_a_rule_exists(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
 
     inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 300000.0f,
                         0, PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
@@ -424,8 +311,8 @@ static void test_request_message_pulls_a_fresh_countdown(void)
     CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
@@ -451,8 +338,8 @@ static void test_request_message_pulls_inhibit_records(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0, 0, 1200000ULL, &out);
     CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
@@ -479,11 +366,11 @@ static void test_arming_during_window_refused_inhibited(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     payload_manager_tick(&pm, 1200000ULL, &out);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 1300000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 1, 1300000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -495,7 +382,7 @@ static void test_arming_during_window_refused_inhibited(void)
 
     /* The other Mode is held by the same window: one payload-level reason,
      * named beside its own refusal. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1400000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1, 1400000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -509,7 +396,7 @@ static void test_arming_during_window_refused_inhibited(void)
     CHECK(find_inhibit(&out, 1, 1, &rec));
     CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 22, 2200000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 22, 1, 2200000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
@@ -524,8 +411,8 @@ static void test_zero_grants_nothing(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
@@ -534,7 +421,7 @@ static void test_zero_grants_nothing(void)
     CHECK(find_measurement(&out, 1, &m));
     CHECK(near(m.value, 0.0f));
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 2100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 1, 2100000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -544,7 +431,7 @@ static void test_zero_grants_nothing(void)
     CHECK(find_inhibit(&out, 1, 1, &rec));
     CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 2100002ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 1, 2100002ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
@@ -560,8 +447,8 @@ static void test_only_a_current_clear_report_signals_ready(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     payload_manager_tick(&pm, 1200000ULL, &out);
 
     /* The only record report this Client holds was observed at 1210000 and
@@ -579,7 +466,7 @@ static void test_only_a_current_clear_report_signals_ready(void)
     /* The window has passed on the clock, but the record only closes when
      * a tick can report it, and until then the arm is refused exactly as
      * the Client's last report says. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 2800000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 20, 1, 2800000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -598,7 +485,7 @@ static void test_only_a_current_clear_report_signals_ready(void)
     CHECK(fresh_clear.observation_time_usec +
               (uint64_t)fresh_clear.valid_for_msec * 1000ULL >= 3250000ULL);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 3300000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 1, 3300000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
@@ -640,8 +527,8 @@ static void test_separation_starts_the_countdown_at_the_full_window(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
@@ -660,8 +547,8 @@ static void test_countdown_reads_half_the_window_half_way(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     payload_manager_tick(&pm, 10000001ULL, &out); /* the run ends on this tick */
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
@@ -680,8 +567,8 @@ static void test_countdown_holds_one_second_before_the_window_opens(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     payload_manager_tick(&pm, 10000001ULL, &out);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
@@ -692,7 +579,7 @@ static void test_countdown_holds_one_second_before_the_window_opens(void)
     CHECK(near(m.value, 1.0f));
 
     /* The other Mode is still held at the edge, refused with the reason. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 39000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 1, 39000000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -706,8 +593,8 @@ static void test_window_not_open_at_the_end_instant_with_a_zero_countdown(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     payload_manager_tick(&pm, 10000001ULL, &out);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
@@ -723,7 +610,7 @@ static void test_window_not_open_at_the_end_instant_with_a_zero_countdown(void)
     CHECK(find_inhibit(&out, 1, 1, &rec));
     CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 40000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 20, 1, 40000000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -738,8 +625,8 @@ static void test_countdown_stays_spent_after_the_window_closes(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 6000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 6000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     payload_manager_tick(&pm, 10000001ULL, &out);
 
     /* The close is a change report on the first tick strictly later. */
@@ -754,7 +641,7 @@ static void test_countdown_stays_spent_after_the_window_closes(void)
     CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 100000002ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1, 100000002ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
@@ -838,9 +725,9 @@ static void test_full_cycle_carries_no_esad_traffic(void)
     wire_log_reset();
 
     /* Arm, fire, and count the whole safe separation window down. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
     wire_log_add(&out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 10000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 10000000ULL, &out);
     wire_log_add(&out);
     inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 5000000.0f,
                         0, PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
@@ -893,7 +780,7 @@ static void test_link_loss_raises_and_clears_its_own_inhibit(void)
 
     /* Arming during the loss is refused as inhibited, and the co-issued
      * record names link loss. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 30, 1200000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 30, 1, 1200000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_REJECTED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -907,7 +794,7 @@ static void test_link_loss_raises_and_clears_its_own_inhibit(void)
     CHECK(find_inhibit(&out, 1, 2, &rec));
     CHECK(rec.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 31, 1400000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 31, 1, 1400000ULL, &out);
     decode_operation_status(&out, &stage, &result);
     CHECK(stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(result == PAYLOAD_OPERATION_RESULT_SUCCESS);
@@ -924,8 +811,8 @@ static void test_inhibition_leaves_the_other_axes_alone(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1000000ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 1100000ULL, &out);
     inject_link_observation(true, 1200000ULL, &out);
     payload_manager_tick(&pm, 1300000ULL, &out); /* ends the run: completed */
 

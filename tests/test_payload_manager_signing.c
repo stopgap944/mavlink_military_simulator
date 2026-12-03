@@ -22,26 +22,8 @@
  * the consequence: a bench peer must share the instance-monotonic basis.
  */
 
-#include <stdio.h>
-#include <string.h>
+#include "pm_test_helpers.h"
 
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 0
-
-static struct payload_manager pm;
 static struct pm_config cfg;
 
 static mavlink_status_t *comm0(void)
@@ -65,27 +47,6 @@ static void pm_setup_signing(bool enabled)
     comm0()->signing_streams = NULL;
 }
 
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
-}
-
 static bool is_signed(const mavlink_message_t *m)
 {
     return (m->incompat_flags & MAVLINK_IFLAG_SIGNED) != 0;
@@ -103,7 +64,7 @@ static uint64_t wire_tstamp(const mavlink_message_t *m)
 
 /* A peer frame the bench produces without signing: the channel signs
  * nothing at pack time. */
-static void inject_command_long(uint16_t command, float p1, uint64_t now_usec,
+static void inject_unsigned_command_long(uint16_t command, float p1, uint64_t now_usec,
                                 struct pm_emit *out)
 {
     mavlink_message_t msg;
@@ -202,7 +163,7 @@ static void test_unsigned_inbound_is_accepted_while_switch_is_off(void)
 
     /* The only traffic the bench produces is unsigned; the manager must
      * answer it, never silently discard it. */
-    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+    inject_unsigned_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
                         5000000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_COMMAND_ACK) == 1);
@@ -248,7 +209,7 @@ static void test_unsigned_inbound_is_dropped_when_switch_is_on(void)
     pm_setup_signing(true);
 
     /* Unsigned, and not the signing setup: dropped without an answer. */
-    inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+    inject_unsigned_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
                         5000000ULL, &out);
     CHECK(out.count == 0);
     teardown();

@@ -1,24 +1,4 @@
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 0
-
-static struct payload_manager pm;
-static struct pm_emit out;
+#include "pm_test_helpers.h"
 
 /* Persistence shim for the board's non-volatile storage. It outlives every
  * simulated restart the way the settings partition on the board's QSPI NOR
@@ -31,6 +11,7 @@ struct fake_storage {
 };
 
 static struct fake_storage store;
+static struct pm_emit out;
 
 static bool shim_persist_instance_epoch(uint64_t epoch)
 {
@@ -52,82 +33,38 @@ static void device_boot(void)
     payload_manager_init(&pm, &active_cfg);
 }
 
+
+
+
+/* A stream interval set with wildcard selectors. */
+static void inject_set_interval_rule(uint32_t message_id, float interval_usec,
+                                     uint64_t now_usec)
+{
+    inject_set_interval(message_id, interval_usec, 0, 0, now_usec, &out);
+}
+
+/* A report pull for one message id, wildcard selectors. */
 static void inject_request_message(uint32_t message_id, uint64_t now_usec)
 {
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
-                                  MAV_CMD_REQUEST_MESSAGE, 0,
-                                  (float)message_id, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
-}
-
-static uint8_t emit_count(uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out.count; i++) {
-        if (out.msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out.count; i++) {
-        if (out.msgs[i].msgid == msgid) {
-            return &out.msgs[i];
-        }
-    }
-    return NULL;
-}
-
-/* MAV_CMD_SET_MESSAGE_INTERVAL from the Client: parameter 1 message id,
- * parameter 2 interval, then the selectors, 0 = wildcard. */
-static void inject_set_interval(uint32_t message_id, float interval_usec,
-                                uint64_t now_usec)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
-                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                                  (float)message_id, interval_usec,
-                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, (float)message_id, 0.0f, 0.0f,
+                        now_usec, &out);
 }
 
 /* An operation request addressed at one Function, carrying the instance
  * epoch the Client believes it is talking to. */
-static void inject_operation_request(uint8_t operation, uint16_t function_id,
-                                     uint64_t instance_epoch,
-                                     uint32_t request_id, uint64_t now_usec)
+static void inject_operation_request_epoch(uint8_t operation, uint16_t function_id,
+                                           uint64_t instance_epoch,
+                                           uint32_t request_id, uint64_t now_usec)
 {
-    mavlink_message_t msg;
-    mavlink_payload_operation_request_t req;
-    memset(&req, 0, sizeof(req));
-    req.request_time_usec = now_usec;
-    req.instance_epoch = instance_epoch;
-    req.request_id = request_id;
-    req.valid_for_msec = 1000;
-    req.payload_id = pm_config_bomb.payload_id;
-    req.function_id = function_id;
-    req.requester_system_id = TEST_REQ_SYSTEM_ID;
-    req.requester_component_id = TEST_REQ_COMPONENT_ID;
-    req.target_system = pm_config_bomb.system_id;
-    req.target_component = pm_config_bomb.component_id;
-    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    req.operation = operation;
-    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
-                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, operation, function_id,
+                                request_id, 0, instance_epoch, now_usec, &out);
 }
 
 static mavlink_command_ack_t ack_of(void)
 {
     mavlink_command_ack_t ack;
     memset(&ack, 0, sizeof(ack));
-    const mavlink_message_t *m = emit_first(MAVLINK_MSG_ID_COMMAND_ACK);
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK);
     if (m != NULL) {
         mavlink_msg_command_ack_decode(m, &ack);
     }
@@ -165,14 +102,14 @@ static void test_first_boot_starts_at_epoch_one_and_persists_it(void)
     CHECK(store.write_count == 1);
 
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, 1000000ULL);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
     mavlink_payload_state_t st;
-    mavlink_msg_payload_state_decode(emit_first(MAVLINK_MSG_ID_PAYLOAD_STATE), &st);
+    mavlink_msg_payload_state_decode(emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_STATE), &st);
     CHECK(st.instance_epoch == 1);
 
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_INFO, 1100000ULL);
     mavlink_payload_info_t info;
-    mavlink_msg_payload_info_decode(emit_first(MAVLINK_MSG_ID_PAYLOAD_INFO), &info);
+    mavlink_msg_payload_info_decode(emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_INFO), &info);
     CHECK(info.instance_epoch == 1);
 }
 
@@ -191,7 +128,7 @@ static void test_instance_epoch_grows_monotonically_across_restarts(void)
         device_boot();
         inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, 1000000ULL);
         mavlink_payload_state_t st;
-        mavlink_msg_payload_state_decode(emit_first(MAVLINK_MSG_ID_PAYLOAD_STATE), &st);
+        mavlink_msg_payload_state_decode(emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_STATE), &st);
         if (st.instance_epoch <= highest_seen) {
             monotonic = false;
         }
@@ -215,7 +152,7 @@ static void test_instance_only_restart_raises_instance_epoch_and_keeps_the_rest(
     memset(&store, 0, sizeof(store));
     device_boot();
 
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2000000ULL);
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2000000ULL);
     CHECK(ack_of().result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, 2250000ULL, &out);
@@ -226,7 +163,7 @@ static void test_instance_only_restart_raises_instance_epoch_and_keeps_the_rest(
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 2300000ULL);
     mavlink_payload_catalogue_status_t cs_before;
     mavlink_msg_payload_catalogue_status_decode(
-        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs_before);
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs_before);
     CHECK(cs_before.manager_epoch == 1);
 
     payload_manager_restart_instance(&pm, 3000000ULL, &out);
@@ -246,7 +183,7 @@ static void test_instance_only_restart_raises_instance_epoch_and_keeps_the_rest(
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 3300000ULL);
     mavlink_payload_catalogue_status_t cs_after;
     mavlink_msg_payload_catalogue_status_decode(
-        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs_after);
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs_after);
     CHECK(cs_after.manager_epoch == cs_before.manager_epoch);
 }
 
@@ -257,7 +194,7 @@ static void test_instance_only_restart_boots_functions_disarmed(void)
     memset(&store, 0, sizeof(store));
     device_boot();
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 1, 10, 1000000ULL);
+    inject_operation_request_epoch(PAYLOAD_OPERATION_ARM, 1, 1, 10, 1000000ULL);
     mavlink_payload_state_t armed = first_state_for(1);
     CHECK(armed.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
     CHECK(armed.instance_epoch == 1);
@@ -299,27 +236,27 @@ static void test_device_restart_moves_manager_epoch_and_discards_rules(void)
     memset(&store, 0, sizeof(store));
     device_boot();
 
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
     payload_manager_tick(&pm, 1250000ULL, &out);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
 
     /* The board restarts and initialises from what storage kept. */
     device_boot();
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 2000000ULL);
     mavlink_payload_catalogue_status_t cs;
     mavlink_msg_payload_catalogue_status_decode(
-        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
     CHECK(cs.manager_epoch == 2);
 
     /* The old rules did not survive: the old cadence falls silent. */
     payload_manager_tick(&pm, 2250000ULL, &out);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
     payload_manager_tick(&pm, 2500000ULL, &out);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
 
     /* Reinstall after noticing the manager epoch change: the stream is back,
      * under the new instance epoch. */
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2500000ULL);
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2500000ULL);
     CHECK(ack_of().result == MAV_RESULT_ACCEPTED);
     payload_manager_tick(&pm, 2750000ULL, &out);
     mavlink_payload_state_t st = first_state_for(1);
@@ -336,21 +273,21 @@ static void test_reports_before_and_after_a_restart_never_mix_under_one_epoch(vo
     memset(&store, 0, sizeof(store));
     device_boot();
 
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 1000000ULL);
     payload_manager_tick(&pm, 1250000ULL, &out);
     CHECK(all_states_carry_epoch(1));
 
     device_boot();
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2000000ULL);
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f, 2000000ULL);
     payload_manager_tick(&pm, 2250000ULL, &out);
     CHECK(all_states_carry_epoch(2));
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, /*still believing*/ 1,
+    inject_operation_request_epoch(PAYLOAD_OPERATION_ARM, 1, /*still believing*/ 1,
                              42, 2300000ULL);
     mavlink_payload_operation_status_t s;
     memset(&s, 0, sizeof(s));
     mavlink_msg_payload_operation_status_decode(
-        emit_first(MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
     CHECK(s.requested_instance_epoch == 1);
     CHECK(s.current_instance_epoch == 2);
 }

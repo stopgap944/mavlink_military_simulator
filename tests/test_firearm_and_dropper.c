@@ -11,26 +11,7 @@
  * own, an Activation spends a unit, and a Replenishment is shown only by a
  * PAYLOAD_RESOURCE report carrying a changed replenishment_epoch.
  */
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 7
-
-static struct payload_manager pm;
+#include "pm_test_helpers.h"
 
 /* A mutable copy of the row under test, so a case can give the magazine an
  * item count that exercises a branch (a partial burst, an exact exhaustion)
@@ -45,98 +26,7 @@ static void pm_setup(const struct pm_config *row)
 
 /* ---- inbound injectors, same shape as the activation suite ---- */
 
-static void inject_operation_request(uint8_t operation, uint16_t function_id,
-                                     uint32_t request_id, uint32_t session_id,
-                                     uint64_t now_usec, struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_payload_operation_request_t req;
-    memset(&req, 0, sizeof(req));
-    req.request_time_usec = now_usec;
-    req.instance_epoch = 1;
-    req.request_id = request_id;
-    req.session_id = session_id;
-    req.valid_for_msec = 1000;
-    req.descriptor_revision = 3;
-    req.payload_id = pm.cfg->payload_id;
-    req.function_id = function_id;
-    req.requester_system_id = TEST_REQ_SYSTEM_ID;
-    req.requester_component_id = TEST_REQ_COMPONENT_ID;
-    req.target_system = pm.cfg->system_id;
-    req.target_component = pm.cfg->component_id;
-    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    req.operation = operation;
-    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
-                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
-/* A report pull: COMMAND_LONG REQUEST_MESSAGE, param 1 the message id,
- * param 2 the payload selector, param 3 the Function selector, 0 wildcard. */
-static void inject_request_report(uint32_t message_id, uint16_t function_selector,
-                                  uint64_t now_usec, struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm.cfg->system_id, pm.cfg->component_id,
-                                  MAV_CMD_REQUEST_MESSAGE, 0,
-                                  message_id, 0.0f, (float)function_selector,
-                                  0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
 /* ---- emit-collection readers ---- */
-
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
-}
-
-static bool find_payload_info(const struct pm_emit *out, uint16_t function_id,
-                              mavlink_payload_info_t *info)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INFO) {
-            continue;
-        }
-        mavlink_msg_payload_info_decode(&out->msgs[i], info);
-        if (info->function_id == function_id) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
-                               mavlink_payload_state_t *st)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            continue;
-        }
-        mavlink_msg_payload_state_decode(&out->msgs[i], st);
-        if (st->function_id == function_id) {
-            return true;
-        }
-    }
-    return false;
-}
 
 static bool find_payload_resource(const struct pm_emit *out, uint16_t function_id,
                                   mavlink_payload_resource_t *r)
@@ -196,7 +86,7 @@ static void test_firearm_enumeration(void)
     struct pm_emit out;
     pm_setup(&pm_config_firearm);
 
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 5000000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 0, 5000000ULL, &out);
 
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
     mavlink_payload_info_t semi;
@@ -224,7 +114,7 @@ static void test_firearm_enumeration(void)
     CHECK(semi.payload_id != pm_config_bomb.payload_id);
     CHECK(semi.payload_id != pm_config_dropper.payload_id);
 
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 0, 5100000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 0, 0, 5100000ULL, &out);
     mavlink_payload_catalogue_status_t cs;
     memset(&cs, 0, sizeof(cs));
     const mavlink_message_t *csm =
@@ -250,7 +140,7 @@ static void test_firearm_arming_is_per_function(void)
     /* Nothing fans out: the other Mode is untouched, so its state is read by
      * pulling it rather than assuming it was reported. */
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 1);
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 2, 2000100ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 2, 0, 2000100ULL, &out);
     CHECK(find_payload_state(&out, 2, &st));
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
 }
@@ -345,7 +235,7 @@ static void test_firearm_exhaustion_and_replenishment(void)
     mavlink_payload_resource_t r;
     {
         struct pm_emit po;
-        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 2250000ULL, &po);
+        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 0, 2250000ULL, &po);
         CHECK(find_payload_resource(&po, 2, &r));
         CHECK(r.remaining_count == 10 - burst);
     }
@@ -359,7 +249,7 @@ static void test_firearm_exhaustion_and_replenishment(void)
 
     {
         struct pm_emit po;
-        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 2450000ULL, &po);
+        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 0, 2450000ULL, &po);
         CHECK(find_payload_resource(&po, 2, &r));
         CHECK(r.remaining_count == 0);
         CHECK(r.resource_state == PAYLOAD_RESOURCE_STATE_EXHAUSTED);
@@ -379,12 +269,12 @@ static void test_firearm_exhaustion_and_replenishment(void)
     payload_manager_tick(&pm, 2600000ULL, &out);
     {
         struct pm_emit po;
-        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 2650000ULL, &po);
+        inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 2, 0, 2650000ULL, &po);
         CHECK(find_payload_resource(&po, 2, &r));
         CHECK(r.remaining_count == 10);
         CHECK(r.replenishment_epoch == 2);
     }
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 2, 2700000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 2, 0, 2700000ULL, &out);
     CHECK(find_payload_state(&out, 2, &st));
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
 }
@@ -398,7 +288,7 @@ static void test_dropper_enumeration(void)
     struct pm_emit out;
     pm_setup(&pm_config_dropper);
 
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 5000000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 0, 5000000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 1);
     mavlink_payload_info_t rel;
     CHECK(find_payload_info(&out, 1, &rel));
@@ -411,7 +301,7 @@ static void test_dropper_enumeration(void)
     CHECK(rel.payload_id != pm_config_bomb.payload_id);
     CHECK(rel.payload_id != pm_config_firearm.payload_id);
 
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 0, 5100000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 0, 0, 5100000ULL, &out);
     mavlink_payload_catalogue_status_t cs;
     memset(&cs, 0, sizeof(cs));
     const mavlink_message_t *csm =
@@ -449,7 +339,7 @@ static void test_dropper_multiple_use_exhaustion_replenishment(void)
     payload_manager_tick(&pm, 2400000ULL, &out);
     CHECK(find_payload_state(&out, 1, &st));
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED);
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 2450000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 0, 2450000ULL, &out);
     CHECK(find_payload_resource(&out, 1, &r));
     CHECK(r.remaining_count == 0);
     CHECK(r.resource_state == PAYLOAD_RESOURCE_STATE_EXHAUSTED);
@@ -464,7 +354,7 @@ static void test_dropper_multiple_use_exhaustion_replenishment(void)
     /* Replenishment by a changed epoch refills and lifts completion. */
     cfg_local.resource_replenishment_epoch = 2;
     payload_manager_tick(&pm, 2600000ULL, &out);
-    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 2650000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 0, 2650000ULL, &out);
     CHECK(find_payload_resource(&out, 1, &r));
     CHECK(r.remaining_count == 2);
     CHECK(r.replenishment_epoch == 2);

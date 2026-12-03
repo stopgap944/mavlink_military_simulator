@@ -1,7 +1,4 @@
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
+#include "pm_test_helpers.h"
 
 /* Fault injection, proven through the one seam: configuration and an injected
  * clock in, messages out. The simulated payload misbehaves on a timer the
@@ -12,20 +9,6 @@
  * Every assertion is on what the core emits: the state report's health and
  * availability axes, the inhibit record, and the result a refused operation
  * names. Nothing reaches inside the fault timer. */
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 7
 
 /* Bench timings for the fault timer: a gap bounded enough that the walk below
  * always lands a strike, and a hold that divides the walk's step so the clear
@@ -72,26 +55,7 @@ static void fault_boot(uint8_t profile, uint32_t seed)
     payload_manager_init(&pm, &cfg_local);
 }
 
-static uint8_t emit_count(uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out.count; i++) {
-        if (out.msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
 
-static const mavlink_message_t *emit_first(uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out.count; i++) {
-        if (out.msgs[i].msgid == msgid) {
-            return &out.msgs[i];
-        }
-    }
-    return NULL;
-}
 
 /* The first state report for one Function in the collected emit. */
 static mavlink_payload_state_t first_state_for(uint16_t function_id)
@@ -151,35 +115,12 @@ static uint64_t walk_until_fault_record(uint64_t from_usec, bool want_clear,
 
 /* An operation request addressed at one Function, answered as the other
  * suites answer it. */
-static void inject_operation_request(uint8_t operation, uint16_t function_id,
-                                     uint32_t request_id, uint64_t now_usec)
-{
-    mavlink_message_t msg;
-    mavlink_payload_operation_request_t req;
-    memset(&req, 0, sizeof(req));
-    req.request_time_usec = now_usec;
-    req.instance_epoch = pm.instance_epoch;
-    req.request_id = request_id;
-    req.session_id = 1;
-    req.valid_for_msec = 1000;
-    req.payload_id = pm.cfg->payload_id;
-    req.function_id = function_id;
-    req.requester_system_id = TEST_REQ_SYSTEM_ID;
-    req.requester_component_id = TEST_REQ_COMPONENT_ID;
-    req.target_system = pm.cfg->system_id;
-    req.target_component = pm.cfg->component_id;
-    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    req.operation = operation;
-    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
-                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
-}
 
 static mavlink_payload_operation_status_t first_operation_status(void)
 {
     mavlink_payload_operation_status_t s;
     memset(&s, 0, sizeof(s));
-    const mavlink_message_t *m = emit_first(MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS);
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS);
     if (m != NULL) {
         mavlink_msg_payload_operation_status_decode(m, &s);
     }
@@ -196,13 +137,8 @@ static mavlink_payload_inhibit_t first_fault_record(void)
 
 static void inject_request_message(uint32_t message_id, uint64_t now_usec)
 {
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm.cfg->system_id, pm.cfg->component_id,
-                                  MAV_CMD_REQUEST_MESSAGE, 0,
-                                  (float)message_id, 0.0f, 0.0f, 0.0f, 0.0f,
-                                  0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+    inject_command_long(MAV_CMD_REQUEST_MESSAGE, (float)message_id, 0.0f, 0.0f,
+                        now_usec, &out);
 }
 
 /* A fault landing while the other records are quiet still refuses with a
@@ -242,14 +178,14 @@ static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
     bool all_refused = true;
     bool all_name_the_record = true;
     for (unsigned int i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
-        inject_operation_request(refused[i], 1, 100u + i,
-                                 landed_at + 10000ULL * (i + 1u));
+        inject_operation_request(refused[i], 1, 100u + i, 1,
+                             landed_at + 10000ULL * (i + 1u), &out);
         mavlink_payload_operation_status_t s = first_operation_status();
         if (s.stage != PAYLOAD_OPERATION_STAGE_REJECTED ||
             s.result != PAYLOAD_OPERATION_RESULT_INHIBITED) {
             all_refused = false;
         }
-        if (emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) != 1 ||
+        if (emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) != 1 ||
             first_fault_record().inhibit_state != PAYLOAD_INHIBIT_STATE_FAULT) {
             all_name_the_record = false;
         }
@@ -273,7 +209,7 @@ static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 1500000ULL);
     mavlink_payload_catalogue_status_t cs;
     mavlink_msg_payload_catalogue_status_decode(
-        emit_first(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
+        emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS), &cs);
     CHECK(cs.manager_epoch == 2);
 
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_STATE, 1520000ULL);
@@ -281,7 +217,8 @@ static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
     CHECK(rebooted.health == PAYLOAD_HEALTH_NOMINAL);
     CHECK(rebooted.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 200, 1540000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 200, 1,
+                             1540000ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
@@ -301,17 +238,19 @@ static void test_probe_is_unaffected_by_a_fail_safe(void)
 
     /* An arm really is refused here, so the fault gate is up when the probe
      * lands — the probe must not read unsupported, nor inhibited. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, landed_at + 5000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, 1,
+                             landed_at + 5000ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
 
-    inject_operation_request(PAYLOAD_OPERATION_NONE, 1, 401, landed_at + 10000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_NONE, 1, 401, 1,
+                             landed_at + 10000ULL, &out);
     mavlink_payload_operation_status_t s = first_operation_status();
     CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
     CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
     CHECK(s.current_instance_epoch == pm.instance_epoch);
     /* The probe only reads: no record rides beside it, and the Fail-safe and
      * its restart demand are untouched. */
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
     CHECK(payload_manager_needs_restart(&pm));
 }
 
@@ -355,11 +294,11 @@ static void test_self_clearing_fault_expires_and_returns_to_service(void)
     mavlink_payload_state_t back = first_state_for(1);
     CHECK(back.health == PAYLOAD_HEALTH_NOMINAL);
     CHECK(back.availability == PAYLOAD_AVAILABILITY_AVAILABLE);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
 
     /* Back in service: the payload takes an arm again with nothing done to it. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21,
-                             cleared_at + TEST_STEP_USEC);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 21, 1,
+                             cleared_at + TEST_STEP_USEC, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
@@ -384,7 +323,8 @@ static void test_instance_only_restart_clears_the_fail_safe_and_its_demand(void)
     CHECK(out.count == 0); /* startup reports stay the renewal duty's */
     CHECK(!payload_manager_needs_restart(&pm));
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 300, landed_at + 30000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 300, 1,
+                             landed_at + 30000ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
     mavlink_payload_state_t st = first_state_for(1);
     CHECK(st.health == PAYLOAD_HEALTH_NOMINAL);
@@ -394,7 +334,7 @@ static void test_instance_only_restart_clears_the_fail_safe_and_its_demand(void)
     /* The fault's record belongs to the Instance that raised it: a pull on the
      * new one says nothing about it. */
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, landed_at + 40000ULL);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 }
 
 /* The countdown the Client pulls, in the seconds the measurement carries: what
@@ -402,7 +342,7 @@ static void test_instance_only_restart_clears_the_fail_safe_and_its_demand(void)
 static float pull_countdown_seconds(uint64_t now_usec)
 {
     inject_request_message(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, now_usec);
-    const mavlink_message_t *m = emit_first(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT);
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT);
     if (m == NULL) {
         return -1.0f;
     }
@@ -455,8 +395,10 @@ static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(
     fault_configure(PM_FAULT_PROFILE_OFF, 0u);
     cfg_local.safe_separation_duration_usec = truth_window_usec;
     payload_manager_init(&pm, &cfg_local);
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, 2000000ULL);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 401, 2100000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, 1,
+                             2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 401, 1,
+                             2100000ULL, &out);
     CHECK(pull_countdown_seconds(2100000ULL) == 30.0f);
 
     /* A table that never heard of the factor is read as one, not as "no arm
@@ -465,8 +407,10 @@ static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(
     cfg_local.safe_separation_duration_usec = truth_window_usec;
     cfg_local.bench_time_scale = 0.0f;
     payload_manager_init(&pm, &cfg_local);
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 410, 2000000ULL);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 411, 2100000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 410, 1,
+                             2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 411, 1,
+                             2100000ULL, &out);
     CHECK(pull_countdown_seconds(2100000ULL) == 30.0f);
 
     /* A thirty-seconds-per-cycle bench run divides the wait by the factor
@@ -477,8 +421,10 @@ static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(
     cfg_local.safe_separation_duration_usec = truth_window_usec;
     cfg_local.bench_time_scale = 1.0f / by;
     payload_manager_init(&pm, &cfg_local);
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 420, 2000000ULL);
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 421, 2100000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 420, 1,
+                             2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 421, 1,
+                             2100000ULL, &out);
     CHECK(pull_countdown_seconds(2100000ULL) ==
           (float)scaled_window_usec / 1000000.0f);
     /* Still held through the scaled end instant, closed one tick later — the
@@ -494,7 +440,7 @@ static void test_time_scale_one_shows_the_truth_and_a_smaller_factor_shrinks_it(
     /* The close was announced on that tick, as any change is: a CLEAR report
      * for the record, one per Function advertising the capability. Read the
      * tick's emit before the pull that re-reads the record. */
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
     mavlink_payload_inhibit_t closed;
     CHECK(pull_inhibit_record(PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, scaled_end + 1ULL,
                               &closed));
@@ -524,8 +470,8 @@ static void test_both_fault_classes_in_one_log(void)
     CHECK(first_cleared_at - first_at == TEST_CLEAR_HOLD_USEC);
 
     /* The Client recovers from the first one inside the same log. */
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 500,
-                             first_cleared_at + TEST_STEP_USEC);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 500, 1,
+                             first_cleared_at + TEST_STEP_USEC, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 
     /* The next strike is the Fail-safe, and it holds. */
@@ -551,20 +497,16 @@ static void test_both_fault_classes_in_one_log(void)
         payload_manager_tick(&pm, t, &out);
     }
     CHECK(payload_manager_needs_restart(&pm));
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 510, much_later + 1000ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 510, 1,
+                             much_later + 1000ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
 }
 
-static void inject_set_interval(uint32_t message_id, float interval_usec,
-                                uint64_t now_usec)
+
+static void inject_set_interval_rule(uint32_t message_id, float interval_usec,
+                                     uint64_t now_usec)
 {
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm.cfg->system_id, pm.cfg->component_id,
-                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                                  (float)message_id, interval_usec,
-                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, &out);
+    inject_set_interval(message_id, interval_usec, 0, 0, now_usec, &out);
 }
 
 /* ---- Replayability ----
@@ -613,11 +555,12 @@ static void run_replay_session(struct replay_log *log, uint8_t profile,
 
         switch (step) {
         case 2:
-            inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 200000.0f, t);
+            inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_STATE, 200000.0f, t);
             replay_capture(log);
             break;
         case 5:
-            inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 11, t);
+            inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 11, 1,
+                             t, &out);
             replay_capture(log);
             break;
         case 8:
@@ -625,7 +568,8 @@ static void run_replay_session(struct replay_log *log, uint8_t profile,
             replay_capture(log);
             break;
         case 11:
-            inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 12, t);
+            inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 12, 1,
+                             t, &out);
             replay_capture(log);
             break;
         case 14:
@@ -637,7 +581,8 @@ static void run_replay_session(struct replay_log *log, uint8_t profile,
             replay_capture(log);
             break;
         case 21:
-            inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 13, t);
+            inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 13, 1,
+                             t, &out);
             replay_capture(log);
             break;
         default:
@@ -755,15 +700,15 @@ static void test_the_fault_record_keeps_currency_by_pull_and_by_rule(void)
 
     /* A Client that never saw the change report installs a rule and recovers
      * the record on the next scheduled copy, one per advertising Function. */
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 200000.0f,
+    inject_set_interval_rule(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 200000.0f,
                         landed_at + 20000ULL);
     mavlink_command_ack_t ack;
     memset(&ack, 0, sizeof(ack));
-    mavlink_msg_command_ack_decode(emit_first(MAVLINK_MSG_ID_COMMAND_ACK), &ack);
+    mavlink_msg_command_ack_decode(emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK), &ack);
     CHECK(ack.result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, landed_at + 220000ULL, &out);
-    CHECK(emit_count(MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
     CHECK(first_fault_record().inhibit_state == PAYLOAD_INHIBIT_STATE_FAULT);
 }
 
@@ -794,22 +739,26 @@ static void test_a_full_fault_and_rearm_cycle_fits_the_scaled_wait(void)
                                                       TEST_STEP_USEC);
     CHECK(cleared_at - landed_at == TEST_CLEAR_HOLD_USEC);
 
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 600, cleared_at + TEST_STEP_USEC);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 600, 1,
+                             cleared_at + TEST_STEP_USEC, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 
     uint64_t activated_at = cleared_at + 2ULL * TEST_STEP_USEC;
-    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 601, activated_at);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 601, 1,
+                             activated_at, &out);
     CHECK(first_operation_status().stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
 
     /* The arm delay after that Activation is the scaled one: refused up to the
      * end instant, taken one tick later, and all of it under a second. */
     uint64_t scaled_end = activated_at + scaled_window_usec;
     payload_manager_tick(&pm, scaled_end, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 602, scaled_end);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 602, 1,
+                             scaled_end, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
 
     payload_manager_tick(&pm, scaled_end + 1ULL, &out);
-    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 603, scaled_end + 1ULL);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 603, 1,
+                             scaled_end + 1ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
     CHECK(scaled_end + 1ULL - activated_at < 1000000ULL);
 }

@@ -1,28 +1,4 @@
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 0
-
-/* Selector parameters arrive as floats. The dialect lets a client leave an
- * unused one at NaN and says the receiver reads it as 0; NAN builds the case
- * the client actually sends. */
-#define NAN_PARAM (0.0f / 0.0f)
-
-static struct payload_manager pm;
+#include "pm_test_helpers.h"
 
 static void pm_setup(void)
 {
@@ -32,19 +8,8 @@ static void pm_setup(void)
 /* MAV_CMD_SET_MESSAGE_INTERVAL from the client. The dialect puts the message
  * id in parameter 1 and the interval in parameter 2, then the same selectors
  * the one-shot request uses, shifted by one: payload_id, function_id, record
- * selector. */
-static void inject_set_interval(uint32_t message_id, float interval_usec,
-                               uint64_t now_usec, struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
-                                  MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                                  (float)message_id, interval_usec,
-                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
+ * selector. This variant passes the raw floats, so a case can leave a
+ * selector at NaN the way a client does. */
 static void inject_set_interval_selectors(uint32_t message_id, float interval_usec,
                                           float payload_selector,
                                           float function_selector,
@@ -61,16 +26,6 @@ static void inject_set_interval_selectors(uint32_t message_id, float interval_us
     payload_manager_handle_message(&pm, &msg, now_usec, out);
 }
 
-static void inject_command_long(uint16_t command, float p1, uint64_t now_usec,
-                               struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
-                                  command, 0, p1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
 /* The same command on the integer carrier. */
 static void inject_command_int(uint16_t command, float p1, float p2,
                               uint64_t now_usec, struct pm_emit *out)
@@ -81,27 +36,6 @@ static void inject_command_int(uint16_t command, float p1, float p2,
                                  0, command, 0, 0,
                                  p1, p2, 0.0f, 0.0f, 0, 0, 0.0f);
     payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
 }
 
 static uint8_t emit_count_for_function(const struct pm_emit *out, uint32_t msgid,
@@ -196,7 +130,7 @@ static void test_wildcard_rule_streams_every_matching_function(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 500000.0f, 2000000ULL, &out);
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 500000.0f, 0, 0, 2000000ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, 2500000ULL, &out);
@@ -382,7 +316,7 @@ static void test_unrecognised_command_is_answered_unsupported(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_command_long(MAV_CMD_MAVLINK_M_STORE_SAFE, 0.0f, 1000000ULL, &out);
+    inject_command_long(MAV_CMD_MAVLINK_M_STORE_SAFE, 0.0f, 0.0f, 0.0f, 1000000ULL, &out);
     CHECK(out.count == 1);
     CHECK(ack_of(&out).command == MAV_CMD_MAVLINK_M_STORE_SAFE);
     CHECK(ack_of(&out).result == MAV_RESULT_UNSUPPORTED);
@@ -399,7 +333,7 @@ static void test_interval_for_a_message_not_streamed_is_unsupported(void)
     struct pm_emit out;
     pm_setup();
 
-    inject_set_interval(MAVLINK_MSG_ID_ATTITUDE, 250000.0f, 1000000ULL, &out);
+    inject_set_interval(MAVLINK_MSG_ID_ATTITUDE, 250000.0f, 0, 0, 1000000ULL, &out);
     CHECK(out.count == 1);
     CHECK(ack_of(&out).result == MAV_RESULT_UNSUPPORTED);
 
@@ -453,7 +387,7 @@ static void test_catalogue_status_stream_is_broadcast(void)
     pm_setup();
 
     inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, 500000.0f,
-                        1000000ULL, &out);
+                        0, 0, 1000000ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, 1500000ULL, &out);
@@ -488,7 +422,7 @@ static void test_rule_installed_later_takes_effect_without_a_restart(void)
     payload_manager_tick(&pm, 2500000ULL, &out);
     CHECK(out.count == 0);
 
-    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INFO, 300000.0f, 2500000ULL, &out);
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INFO, 300000.0f, 0, 0, 2500000ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, 2800000ULL, &out);

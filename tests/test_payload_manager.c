@@ -1,85 +1,13 @@
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 0
-
-/* The dialect's unused-parameter marker: the standard NaN literal avoids a
- * math.h dependency, the same way the intervals suite builds it. */
-#define NAN_PARAM (0.0f / 0.0f)
-
-static struct payload_manager pm;
+#include "pm_test_helpers.h"
 
 static void pm_setup(void)
 {
     payload_manager_init(&pm, &pm_config_bomb);
 }
 
-/* Send a COMMAND_LONG from the client, addressed to this manager. */
-static void inject_command_long(uint16_t command, float p1, float p2, float p3,
-                                uint64_t now_usec, struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                                  pm_config_bomb.system_id, pm_config_bomb.component_id,
-                                  command, 0, p1, p2, p3, 0.0f, 0.0f, 0.0f, 0.0f);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
-}
-
-static bool find_payload_info(const struct pm_emit *out, uint16_t function_id,
-                              mavlink_payload_info_t *info)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INFO) {
-            continue;
-        }
-        mavlink_msg_payload_info_decode(&out->msgs[i], info);
-        if (info->function_id == function_id) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool label_is(const char *field, const char *want)
 {
     return strncmp(field, want, MAVLINK_MSG_PAYLOAD_INFO_FIELD_FUNCTION_LABEL_LEN) == 0;
-}
-
-/* Count emitted messages of one kind. */
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-/* First emitted message of one kind, or NULL. */
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
 }
 
 static void test_heartbeat_keeps_generic_identity(void)
@@ -299,21 +227,6 @@ static void test_catalogue_status_counts_state_and_digest(void)
     CHECK(cs.requester_component_id == TEST_REQ_COMPONENT_ID);
     CHECK(cs.target_system == TEST_REQ_SYSTEM_ID);
     CHECK(cs.target_component == TEST_REQ_COMPONENT_ID);
-}
-
-static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
-                               mavlink_payload_state_t *st)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            continue;
-        }
-        mavlink_msg_payload_state_decode(&out->msgs[i], st);
-        if (st->function_id == function_id) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static void test_request_state_returns_one_fresh_copy(void)

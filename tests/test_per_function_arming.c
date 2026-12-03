@@ -5,29 +5,7 @@
  * messages out. Every assertion is on what the core emits and on the state a
  * client would read back, never on internal fields or wire byte counts.
  */
-#include <stdio.h>
-#include <string.h>
-
-#include "payload_manager.h"
-
-static int g_failures = 0;
-
-#define CHECK(cond) do { \
-    if (cond) { \
-        printf("PASS: %s\n", #cond); \
-    } else { \
-        printf("FAIL: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
-        g_failures++; \
-    } \
-} while (0)
-
-/* A requester component id of 0 is invalid for an operation, so the test
- * client uses a nonzero one. The packet source equals the requester ids:
- * there is no gateway on the bench link. */
-#define TEST_REQ_SYSTEM_ID    1
-#define TEST_REQ_COMPONENT_ID 7
-
-static struct payload_manager pm;
+#include "pm_test_helpers.h"
 
 /* A two-Function payload whose command-detonate Function advertises only arm
  * and disarm, so a self-test against it is a generic operation the Function
@@ -67,72 +45,6 @@ static const struct pm_config cfg_arm_only = {
 static void pm_setup(void)
 {
     payload_manager_init(&pm, &pm_config_bomb);
-}
-
-/* Emit-count and first-of-kind helpers over the emit collection. */
-static uint8_t emit_count(const struct pm_emit *out, uint32_t msgid)
-{
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            n++;
-        }
-    }
-    return n;
-}
-
-static const mavlink_message_t *emit_first(const struct pm_emit *out, uint32_t msgid)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid == msgid) {
-            return &out->msgs[i];
-        }
-    }
-    return NULL;
-}
-
-static bool find_payload_state(const struct pm_emit *out, uint16_t function_id,
-                               mavlink_payload_state_t *st)
-{
-    for (uint8_t i = 0; i < out->count; i++) {
-        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            continue;
-        }
-        mavlink_msg_payload_state_decode(&out->msgs[i], st);
-        if (st->function_id == function_id) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* An operation request addressed at one Function of the active configuration.
- * The core does not validate epoch, descriptor or lifetime in this ticket, so
- * the request carries plausible values that are echoed back unchanged. */
-static void inject_operation_request(uint8_t operation, uint16_t function_id,
-                                     uint32_t request_id, uint32_t session_id,
-                                     uint64_t now_usec, struct pm_emit *out)
-{
-    mavlink_message_t msg;
-    mavlink_payload_operation_request_t req;
-    memset(&req, 0, sizeof(req));
-    req.request_time_usec = now_usec;
-    req.instance_epoch = 1;
-    req.request_id = request_id;
-    req.session_id = session_id;
-    req.valid_for_msec = 1000;
-    req.descriptor_revision = 3;
-    req.payload_id = pm.cfg->payload_id;
-    req.function_id = function_id;
-    req.requester_system_id = TEST_REQ_SYSTEM_ID;
-    req.requester_component_id = TEST_REQ_COMPONENT_ID;
-    req.target_system = pm.cfg->system_id;
-    req.target_component = pm.cfg->component_id;
-    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    req.operation = operation;
-    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
-                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
-    payload_manager_handle_message(&pm, &msg, now_usec, out);
 }
 
 static void inject_cancel(uint16_t function_id, uint32_t request_id,
