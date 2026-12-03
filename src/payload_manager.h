@@ -77,18 +77,26 @@ enum pm_fault_profile {
  * identifier, as the inhibit ids are; a value of 0 grants nothing. */
 #define PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING 1
 
-/* One installed stream rule. The message id together with the full selector
- * tuple identifies it, so two different tuples are two rules and the same
- * tuple replaces what it found. A selector of 0 is a wildcard at that level;
- * record_selector is resource_id, inhibit_id or measurement_id, whichever the
- * message names. interval_usec of 0 means the payload type's own default for
- * that report: unsolicited today, a data change otherwise. */
-struct pm_stream_rule {
-    bool in_use;
+/* How a Client addresses one report: the message id together with the full
+ * selector tuple, the key the contract gives the Stream rule table. A
+ * selector of 0 is a wildcard at that level; record_selector is resource_id,
+ * inhibit_id or measurement_id, whichever the message names. The same tuple
+ * names one rule and one one-shot pull alike, so the lookup, the interval
+ * command and the installed rule all carry this one type. */
+struct pm_selector_tuple {
     uint32_t message_id;
     uint16_t payload_selector;
     uint16_t function_selector;
     uint16_t record_selector;
+};
+
+/* One installed stream rule. The selector tuple identifies it, so two
+ * different tuples are two rules and the same tuple replaces what it found.
+ * interval_usec of 0 means the payload type's own default for that report:
+ * unsolicited today, a data change otherwise. */
+struct pm_stream_rule {
+    bool in_use;
+    struct pm_selector_tuple sel;
     uint32_t interval_usec;
     uint64_t last_emitted_usec;
 };

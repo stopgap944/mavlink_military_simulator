@@ -1112,20 +1112,17 @@ static int pm_stream_kind_of(uint32_t message_id)
 }
 
 static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
-                                               uint32_t message_id,
-                                               uint16_t payload_selector,
-                                               uint16_t function_selector,
-                                               uint16_t record_selector)
+                                               const struct pm_selector_tuple *sel)
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
         struct pm_stream_rule *rule = &pm->rules[i];
         if (!rule->in_use) {
             continue;
         }
-        if (rule->message_id == message_id &&
-            rule->payload_selector == payload_selector &&
-            rule->function_selector == function_selector &&
-            rule->record_selector == record_selector) {
+        if (rule->sel.message_id == sel->message_id &&
+            rule->sel.payload_selector == sel->payload_selector &&
+            rule->sel.function_selector == sel->function_selector &&
+            rule->sel.record_selector == sel->record_selector) {
             return rule;
         }
     }
@@ -1159,14 +1156,14 @@ static void handle_set_message_interval(struct payload_manager *pm,
     }
 
     int32_t interval = interval_param(cmd.param2);
-    uint16_t payload_selector = selector_param(cmd.param3);
-    uint16_t function_selector = selector_param(cmd.param4);
-    uint16_t record_selector = selector_param(cmd.param5);
+    struct pm_selector_tuple sel = {
+        .message_id = message_id,
+        .payload_selector = selector_param(cmd.param3),
+        .function_selector = selector_param(cmd.param4),
+        .record_selector = selector_param(cmd.param5),
+    };
 
-    struct pm_stream_rule *rule = find_stream_rule(pm, message_id,
-                                                   payload_selector,
-                                                   function_selector,
-                                                   record_selector);
+    struct pm_stream_rule *rule = find_stream_rule(pm, &sel);
     if (interval < 0) {
         /* Removal takes out the identical rule and answers accepted even when
          * that rule is already absent or its target has gone. */
@@ -1179,10 +1176,7 @@ static void handle_set_message_interval(struct payload_manager *pm,
     } else {
         rule = claim_stream_rule(pm);
         rule->in_use = true;
-        rule->message_id = message_id;
-        rule->payload_selector = payload_selector;
-        rule->function_selector = function_selector;
-        rule->record_selector = record_selector;
+        rule->sel = sel;
         rule->interval_usec = (uint32_t)interval;
         rule->last_emitted_usec = now_usec;
     }
@@ -1201,52 +1195,52 @@ static void emit_rule_reports(struct payload_manager *pm,
                               uint64_t now_usec, uint8_t renewed_mask,
                               struct pm_emit *out)
 {
-    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
-        if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
+    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
+        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
             /* An unsolicited report is broadcast: requester and target 0. */
             emit_catalogue_status(pm, now_usec, 0, 0, out);
         }
         return;
     }
 
-    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
         /* A scheduled observation of each raised record whose selector
          * matches; a record never raised has no schedule to keep. */
-        if (selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
-            emit_raised_inhibit_reports(pm, rule->function_selector,
-                                        rule->record_selector, now_usec, out);
+        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
+            emit_raised_inhibit_reports(pm, rule->sel.function_selector,
+                                        rule->sel.record_selector, now_usec, out);
         }
         return;
     }
 
-    if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
-        if (selector_matches(rule->payload_selector, pm->cfg->payload_id) &&
-            selector_matches(rule->record_selector,
+    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
+        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id) &&
+            selector_matches(rule->sel.record_selector,
                              PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
-            emit_measurement_reports(pm, rule->function_selector, now_usec, out);
+            emit_measurement_reports(pm, rule->sel.function_selector, now_usec, out);
         }
         return;
     }
 
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (!selector_matches(rule->payload_selector, pm->cfg->payload_id)) {
+        if (!selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
             break;
         }
-        if (!selector_matches(rule->function_selector,
+        if (!selector_matches(rule->sel.function_selector,
                               pm->cfg->functions[i].function_id)) {
             continue;
         }
-        if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
+        if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
             emit_payload_info(pm, i, now_usec, out);
-        } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
+        } else if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
             if ((renewed_mask >> i) & 1u) {
                 continue; /* the renewal already sent this report this tick */
             }
             emit_payload_state(pm, i, now_usec, out);
-        } else if (rule->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+        } else if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
             /* The pool report is filed under each advertising Function; the
              * rule's record selector is the resource id it names. */
-            if (!selector_matches(rule->record_selector, pm->cfg->resource_id) ||
+            if (!selector_matches(rule->sel.record_selector, pm->cfg->resource_id) ||
                 !function_advertises_resource(&pm->cfg->functions[i])) {
                 continue;
             }
@@ -1263,7 +1257,7 @@ static uint32_t rule_interval_usec(const struct payload_manager *pm,
     if (rule->interval_usec != 0) {
         return rule->interval_usec;
     }
-    return pm->cfg->default_interval_usec[pm_stream_kind_of(rule->message_id)];
+    return pm->cfg->default_interval_usec[pm_stream_kind_of(rule->sel.message_id)];
 }
 
 static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
