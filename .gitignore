@@ -9,3 +9,4 @@ build/
 src.zip
 python_client/
 __pycache__/
+deps/generated/

@@ -298,7 +298,7 @@ static void test_timesync_request_is_answered_on_the_report_clock(void)
 
     mavlink_message_t msg;
     mavlink_msg_timesync_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                              0, 123456);
+                              0, 123456, 0, 0);
     payload_manager_handle_message(&pm, &msg, 7000000ULL, &out);
 
     CHECK(emit_count(&out, MAVLINK_MSG_ID_TIMESYNC) == 1);
@@ -314,6 +314,10 @@ static void test_timesync_request_is_answered_on_the_report_clock(void)
      * carries, so a client can age reports without a real-time clock. */
     CHECK(ts.tc1 == 123456);
     CHECK(ts.ts1 == 7000000000);
+    /* Mainline TIMESYNC carries an explicit target; the reply names the
+     * requester it is answering. */
+    CHECK(ts.target_system == TEST_REQ_SYSTEM_ID);
+    CHECK(ts.target_component == TEST_REQ_COMPONENT_ID);
 }
 
 static void test_timesync_response_is_not_answered(void)
@@ -323,7 +327,7 @@ static void test_timesync_response_is_not_answered(void)
 
     mavlink_message_t msg;
     mavlink_msg_timesync_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
-                              999, 123456);
+                              999, 123456, 0, 0);
     payload_manager_handle_message(&pm, &msg, 7000000ULL, &out);
 
     CHECK(emit_count(&out, MAVLINK_MSG_ID_TIMESYNC) == 0);

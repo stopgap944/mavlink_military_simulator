@@ -2,11 +2,13 @@ cmake_minimum_required(VERSION 3.20.0)
 project(pgm_host_tests C)
 enable_testing()
 
-set(DIALECT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lib/generated/include")
+set(DIALECT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../deps/generated/include/mavlink/v2.0")
 if(NOT EXISTS "${DIALECT_INCLUDE_DIR}/military/mavlink.h")
   message(FATAL_ERROR
     "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")
 endif()
+
+set(PGM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lib/payload_manager")
 
 set(PGM_TEST_SUITES
   payload_manager
@@ -23,9 +25,9 @@ set(PGM_TEST_SUITES
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_${suite}.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/payload_manager.c")
+    "${PGM_DIR}/payload_manager.c")
   target_include_directories(test_${suite} PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+    "${PGM_DIR}"
     "${DIALECT_INCLUDE_DIR}")
   target_compile_options(test_${suite} PRIVATE -Wno-address-of-packed-member)
   add_test(NAME ${suite} COMMAND test_${suite})

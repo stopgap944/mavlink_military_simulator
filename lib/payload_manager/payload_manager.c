@@ -1970,7 +1970,8 @@ static void handle_timesync(const struct payload_manager *pm,
     }
     mavlink_msg_timesync_pack(pm->cfg->system_id, pm->cfg->component_id,
                               &out->msgs[out->count++],
-                              ts.ts1, (int64_t)(now_usec * 1000ULL));
+                              ts.ts1, (int64_t)(now_usec * 1000ULL),
+                              (uint8_t)msg->sysid, (uint8_t)msg->compid);
 }
 
 void payload_manager_handle_message(struct payload_manager *pm,

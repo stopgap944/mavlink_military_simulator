@@ -10,8 +10,9 @@ Names follow `GLOSSARY.md`: Payload Manager, Payload, Function, Mode, Client, Ac
 Replenishment, Instance, Inhibit record, Stream rule, Renewal duty, Manager epoch, Bench
 link, Safe separation timer, Fail-safe, Private function, Display label.
 
-Source of truth for behaviour is the payload manager core (`src/payload_manager.h`,
-`src/payload_manager.c`). This document records what its fourteen implementation tickets
+Source of truth for behaviour is the payload manager core
+(`lib/payload_manager/payload_manager.h`, `lib/payload_manager/payload_manager.c`).
+This document records what its fourteen implementation tickets
 decided; the tickets are under `.scratch/generic-payload-manager/`.
 
 **If you are writing the Client rather than the firmware**, read

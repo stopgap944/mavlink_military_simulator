@@ -1,62 +1,88 @@
 #!/usr/bin/env bash
-# Generate the MAVLink-M dialect C headers from the pinned dialect definition.
+# Generate the MAVLink-M dialect C headers from the pinned dialect definitions.
 #
-# The `lib` submodule (Dronecode/mavlink-military) no longer commits generated
-# headers, so this script produces them on demand into lib/generated/include,
-# which the build adds to its include path. The generated tree is not committed
-# (the submodule's .gitignore ignores generated/).
+# The dialect has two halves and each is a checkout under deps/, pinned by commit
+# and by the content hash of the definition file it reads:
 #
-# Provenance (re-checkable): the dialect is pinned to a single commit AND the
-# content hash of the definition it reads, recorded below and verified against
-# the actual checkout before generating. Override the check with
-# ALLOW_UNPINNED_DIALECT=1 only when deliberately moving the pin.
+#   deps/mavlink-military  Dronecode/mavlink-military  military.xml  (the dialect)
+#   deps/mavlink           mavlink/mavlink              common.xml    (the standard half)
+#
+# Neither half's definitions come from the installed pymavlink any more: pymavlink
+# supplies only the generator, so a clean clone on another machine generates the
+# same headers rather than whatever the local library copy happens to hold.
+#
+# The generated tree is not committed. The build adds the output root to its
+# include path, so DIALECT_OUT below and DIALECT_INCLUDE_DIR in CMakeLists.txt and
+# tests/CMakeLists.txt must name the same directory.
+#
+# Provenance (re-checkable): both pins are recorded below and verified against the
+# actual checkouts before generating. Override the check with
+# ALLOW_UNPINNED_DIALECT=1 only when deliberately moving a pin.
 #
 # Usage: ./scripts/generate_dialect.sh
 # Env:   PYMAVLINK_PYTHON  python with pymavlink (default below)
-#        DIALECT_OUT       output root (default lib/generated/include)
+#        DIALECT_OUT       output root (default deps/generated/include/mavlink/v2.0)
 set -euo pipefail
 
-PINNED_COMMIT="6375c3447c08ee41efc4803d4533af6d64478c8c"
-PINNED_XML_BLOB="f2398fd6aa7354c1e126bf2404cd69d93019ff56"
+PINNED_MILITARY_COMMIT="6375c3447c08ee41efc4803d4533af6d64478c8c"
+PINNED_MILITARY_BLOB="f2398fd6aa7354c1e126bf2404cd69d93019ff56"
+
+# mavlink/mavlink is the mainline standard half. Pinned to its master as of the
+# base swap; the hash is of message_definitions/v1.0/common.xml, the file the
+# military dialect includes.
+PINNED_MAVLINK_COMMIT="4e2d89b80930fcf03b5f55b50adffa43547e1157"
+PINNED_MAVLINK_BLOB="241061a383bf9de7d00504b87f1ba21a334b8842"
 
 PYMAVLINK_PYTHON="${PYMAVLINK_PYTHON:-/opt/homebrew/Caskroom/miniconda/base/bin/python}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-lib_dir="$repo_root/lib"
-out_dir="${DIALECT_OUT:-$lib_dir/generated/include}"
+military_dir="$repo_root/deps/mavlink-military"
+mavlink_dir="$repo_root/deps/mavlink"
+std_dir="$mavlink_dir/message_definitions/v1.0"
+out_dir="${DIALECT_OUT:-$repo_root/deps/generated/include/mavlink/v2.0}"
 
-# --- verify the dialect provenance against the pinned commit and definition ---
-actual_commit="$(git -C "$lib_dir" rev-parse HEAD)"
-if [ "$actual_commit" != "$PINNED_COMMIT" ]; then
-  echo "error: lib is at $actual_commit, not the pinned dialect commit $PINNED_COMMIT." >&2
-  echo "       Run: git -C lib checkout $PINNED_COMMIT" >&2
-  [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
-fi
+# --- verify each half's provenance against its pinned commit and definition ---
+verify_pin() {
+  local label="$1" dir="$2" file="$3" want_commit="$4" want_blob="$5"
+  if [ ! -d "$dir/.git" ] && [ ! -f "$dir/.git" ]; then
+    echo "error: $label not checked out at $dir." >&2
+    echo "       Run: git submodule update --init ${dir#"$repo_root"/}" >&2
+    exit 1
+  fi
+  local actual_commit actual_blob
+  actual_commit="$(git -C "$dir" rev-parse HEAD)"
+  actual_blob="$(git -C "$dir" hash-object "$file")"
+  if [ "$actual_commit" != "$want_commit" ]; then
+    echo "error: $label is at $actual_commit, not the pinned $want_commit." >&2
+    echo "       Run: git -C ${dir#"$repo_root"/} checkout $want_commit" >&2
+    [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
+  fi
+  if [ "$actual_blob" != "$want_blob" ]; then
+    echo "error: $label/$file hashes to $actual_blob, not the pinned $want_blob." >&2
+    [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
+  fi
+  echo "$label provenance OK: commit $actual_commit, $file blob $actual_blob"
+}
 
-actual_xml="$(git -C "$lib_dir" hash-object military.xml)"
-if [ "$actual_xml" != "$PINNED_XML_BLOB" ]; then
-  echo "error: lib/military.xml hashes to $actual_xml, not the pinned $PINNED_XML_BLOB." >&2
-  [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
-fi
+verify_pin "Military dialect" "$military_dir" "military.xml" \
+  "$PINNED_MILITARY_COMMIT" "$PINNED_MILITARY_BLOB"
+verify_pin "Mainline standard half" "$mavlink_dir" \
+  "message_definitions/v1.0/common.xml" "$PINNED_MAVLINK_COMMIT" "$PINNED_MAVLINK_BLOB"
 
-echo "Dialect provenance OK: commit $actual_commit, military.xml blob $actual_xml"
-
-# --- locate pymavlink's standard message definitions (common -> standard -> minimal) ---
+# --- locate the generator (pymavlink supplies mavgen, not the definitions) ---
 if ! command -v "$PYMAVLINK_PYTHON" >/dev/null 2>&1; then
   echo "error: python not found: $PYMAVLINK_PYTHON (set PYMAVLINK_PYTHON)." >&2
   exit 1
 fi
-std_dir="$("$PYMAVLINK_PYTHON" -c 'import os, pymavlink; print(os.path.join(os.path.dirname(pymavlink.__file__), "message_definitions", "v1.0"))')"
-if [ ! -f "$std_dir/common.xml" ]; then
-  echo "error: pymavlink standard definitions not found at $std_dir." >&2
-  exit 1
-fi
 
-# --- generate into a staging dir so military.xml's <include>common.xml</include> resolves ---
+# --- stage so military.xml's <include>common.xml</include> resolves ---
+# The mainline checkout carries its own message_definitions/v1.0/military.xml, the
+# old upstream military dialect, which is not this project's dialect: the
+# Dronecode definition is copied last so it is the one that wins.
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp "$std_dir"/*.xml "$stage"/
-cp "$lib_dir"/military.xml "$stage"/
+cp "$military_dir"/military.xml "$stage"/
 
 rm -rf "$out_dir"
 mkdir -p "$out_dir"

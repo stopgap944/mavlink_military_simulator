@@ -15,7 +15,7 @@ export ZEPHYR_TOOLCHAIN_VARIANT ?= zephyr
 export ZEPHYR_SDK_INSTALL_DIR   ?= $(HOME)/zephyr-sdk-1.0.1
 
 BUILD_ROOT ?= $(CURDIR)/build
-DIALECT_FLAG := lib/generated/include/military/mavlink.h
+DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
 
 .PHONY: all dialect test teensy40 teensy41 nucleo boards clean
 

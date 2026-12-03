@@ -1,0 +1,6 @@
+[submodule "deps/mavlink"]
+	path = deps/mavlink
+	url = https://github.com/mavlink/mavlink.git
+[submodule "deps/mavlink-military"]
+	path = deps/mavlink-military
+	url = https://github.com/Dronecode/mavlink-military.git

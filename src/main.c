@@ -7,7 +7,7 @@
 #include <string.h>
 #include <military/mavlink.h>
 
-#include "payload_manager.h"
+#include <payload_manager/payload_manager.h>
 
 #define CHUNK 64
 #define MAV_STACK_SIZE 2048
