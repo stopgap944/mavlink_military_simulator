@@ -266,17 +266,17 @@ void payload_manager_restart_instance(struct payload_manager *pm,
      * reports for the loaded store, exactly as at init. */
     pm->pool.remaining_count = pm->cfg->resource_capacity;
     pm->pool.replenishment_epoch = pm->cfg->resource_replenishment_epoch;
-    /* The inhibit records are Instance state too: neither has been raised
-     * yet, the board re-observes the link on its own schedule, and the
-     * countdown restarts with the first Activation of the new Instance. */
-    memset(&pm->safe_separation, 0, sizeof(pm->safe_separation));
-    memset(&pm->link_loss, 0, sizeof(pm->link_loss));
+    /* The inhibit records are Instance state too: none has been raised yet,
+     * the board re-observes the link on its own schedule, the countdown
+     * restarts with the first Activation of the new Instance, and the fault
+     * the seeded timer expresses goes back to nominal — this is exactly the
+     * restart a Fail-safe waits for. */
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        memset(&pm->inhibits[i], 0, sizeof(pm->inhibits[i]));
+    }
     pm->measurement_report_sequence = 0;
-    /* The fault is Instance state too: this is exactly the restart a Fail-safe
-     * waits for, so the demand and the axes it moved both go back to nominal,
-     * and the new Instance draws its own sequence from the same configured
+    /* The new Instance draws its own fault sequence from the same configured
      * seed rather than carrying the old one's half-drawn number. */
-    memset(&pm->fault, 0, sizeof(pm->fault));
     pm_fault_state_init(pm);
 }
 
@@ -588,33 +588,53 @@ static bool function_advertises_inhibit(const struct pm_function_config *fn)
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_INHIBIT) != 0;
 }
 
+/* The descriptor table: one row per inhibit record, naming it with the
+ * stable id and the reason the interface contract names. The record's state
+ * lives in the manager under the matching enum pm_inhibit_index, so the
+ * record itself, its reason and the emitters that walk all records read
+ * this one table — a fourth record is an enum entry and a row here, not a
+ * switch and a triple of ifs repeated in every emitter. Qualify reasons
+ * against PAYLOAD_INHIBIT_REASON only — the codewords collide across
+ * enums. */
+struct pm_inhibit_descriptor {
+    uint16_t inhibit_id;
+    uint8_t reason; /* PAYLOAD_INHIBIT_REASON the record names */
+};
+
+static const struct pm_inhibit_descriptor
+    pm_inhibit_descriptors[PM_INHIBIT_COUNT] = {
+        [PM_INHIBIT_SAFE_SEPARATION] = {PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                        PAYLOAD_INHIBIT_REASON_LOCKOUT},
+        [PM_INHIBIT_LINK_LOSS] = {PM_INHIBIT_ID_LINK_LOSS,
+                                  PAYLOAD_INHIBIT_REASON_COMMUNICATION},
+        [PM_INHIBIT_FAULT] = {PM_INHIBIT_ID_FAULT,
+                              PAYLOAD_INHIBIT_REASON_HEALTH},
+    };
+
+/* Which record a contract id names: the Safe separation timer answers an id
+ * the table does not carry, as the lookup always has. */
+static enum pm_inhibit_index inhibit_index_of(uint16_t inhibit_id)
+{
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        if (pm_inhibit_descriptors[i].inhibit_id == inhibit_id) {
+            return (enum pm_inhibit_index)i;
+        }
+    }
+    return PM_INHIBIT_SAFE_SEPARATION;
+}
+
 static struct pm_inhibit_record *inhibit_record(struct payload_manager *pm,
                                                 uint16_t inhibit_id)
 {
-    switch (inhibit_id) {
-    case PM_INHIBIT_ID_LINK_LOSS:
-        return &pm->link_loss;
-    case PM_INHIBIT_ID_FAULT:
-        return &pm->fault;
-    default:
-        return &pm->safe_separation;
-    }
+    return &pm->inhibits[inhibit_index_of(inhibit_id)];
 }
 
 /* The category each record's reason names: the bench link for link loss, the
  * payload's own health for a fault, the arm delay for the safe separation
- * timer. Qualify against PAYLOAD_INHIBIT_REASON only — the codewords collide
- * across enums. */
+ * timer. */
 static uint8_t inhibit_reason_for(uint16_t inhibit_id)
 {
-    switch (inhibit_id) {
-    case PM_INHIBIT_ID_LINK_LOSS:
-        return PAYLOAD_INHIBIT_REASON_COMMUNICATION;
-    case PM_INHIBIT_ID_FAULT:
-        return PAYLOAD_INHIBIT_REASON_HEALTH;
-    default:
-        return PAYLOAD_INHIBIT_REASON_LOCKOUT;
-    }
+    return pm_inhibit_descriptors[inhibit_index_of(inhibit_id)].reason;
 }
 
 /* The record's state as reported: a Fail-safe says FAULT rather than ACTIVE,
@@ -639,8 +659,9 @@ static uint8_t inhibit_state_of(const struct payload_manager *pm,
 static bool safe_separation_holds(const struct payload_manager *pm,
                                   uint64_t now_usec)
 {
-    return pm->safe_separation.raised && pm->safe_separation.active &&
-           now_usec <= pm->safe_separation.until_usec;
+    const struct pm_inhibit_record *sep =
+        &pm->inhibits[PM_INHIBIT_SAFE_SEPARATION];
+    return sep->raised && sep->active && now_usec <= sep->until_usec;
 }
 
 /* What refuses arming: a record's own state, not the raw clock. The safe
@@ -649,7 +670,12 @@ static bool safe_separation_holds(const struct payload_manager *pm,
  * exactly as the Client's last report says. */
 static bool pm_inhibit_holds(const struct payload_manager *pm)
 {
-    return pm->safe_separation.active || pm->link_loss.active || pm->fault.active;
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        if (pm->inhibits[i].active) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
@@ -711,26 +737,21 @@ static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id
 /* One fresh observation of every record that has been raised this Instance and
  * matches the selectors — the shared shape of a scheduled pass and of a one-shot
  * pull. A record never raised is absent rather than reported as CLEAR, so a
- * Client learns nothing about a condition the payload never had. */
+ * Client learns nothing about a condition the payload never had. The walk
+ * follows the descriptor table, so the records report in table order. */
 static void emit_raised_inhibit_reports(struct payload_manager *pm,
                                        uint16_t function_selector,
                                        uint16_t record_selector,
                                        uint64_t now_usec, struct pm_emit *out)
 {
-    if (pm->safe_separation.raised &&
-        selector_matches(record_selector, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER)) {
-        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
-                                      function_selector, now_usec, out);
-    }
-    if (pm->link_loss.raised &&
-        selector_matches(record_selector, PM_INHIBIT_ID_LINK_LOSS)) {
-        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
-                                      function_selector, now_usec, out);
-    }
-    if (pm->fault.raised &&
-        selector_matches(record_selector, PM_INHIBIT_ID_FAULT)) {
-        emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_FAULT,
-                                      function_selector, now_usec, out);
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        if (pm->inhibits[i].raised &&
+            selector_matches(record_selector,
+                             pm_inhibit_descriptors[i].inhibit_id)) {
+            emit_inhibit_reports_filtered(pm,
+                                          pm_inhibit_descriptors[i].inhibit_id,
+                                          function_selector, now_usec, out);
+        }
     }
 }
 
@@ -747,7 +768,8 @@ static void emit_measurement_reports(struct payload_manager *pm,
     }
     uint32_t report_sequence = ++pm->measurement_report_sequence;
     float remaining_sec =
-        (float)(pm->safe_separation.until_usec - now_usec) / 1000000.0f;
+        (float)(pm->inhibits[PM_INHIBIT_SAFE_SEPARATION].until_usec - now_usec) /
+        1000000.0f;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         const struct pm_function_config *fn = &pm->cfg->functions[i];
         if (!selector_matches(function_selector, fn->function_id) ||
@@ -795,9 +817,10 @@ static bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
     if (pm->cfg->safe_separation_duration_usec == 0) {
         return false; /* this payload type opens no window */
     }
-    pm->safe_separation.raised = true;
-    pm->safe_separation.active = true;
-    pm->safe_separation.until_usec =
+    struct pm_inhibit_record *sep = &pm->inhibits[PM_INHIBIT_SAFE_SEPARATION];
+    sep->raised = true;
+    sep->active = true;
+    sep->until_usec =
         now_usec + pm_scaled_duration_usec(pm->cfg,
                                           pm->cfg->safe_separation_duration_usec);
     return true;
@@ -809,9 +832,9 @@ static bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
 static void close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
                                   struct pm_emit *out)
 {
-    if (pm->safe_separation.raised && pm->safe_separation.active &&
-        now_usec > pm->safe_separation.until_usec) {
-        pm->safe_separation.active = false;
+    struct pm_inhibit_record *sep = &pm->inhibits[PM_INHIBIT_SAFE_SEPARATION];
+    if (sep->raised && sep->active && now_usec > sep->until_usec) {
+        sep->active = false;
         emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
 }
@@ -821,11 +844,12 @@ void payload_manager_report_link(struct payload_manager *pm, bool down,
 {
     out->count = 0;
     pm_refresh_signing_clock(pm, now_usec);
-    if (pm->link_loss.active == down) {
+    struct pm_inhibit_record *link = &pm->inhibits[PM_INHIBIT_LINK_LOSS];
+    if (link->active == down) {
         return; /* the state already recorded: nothing changed to report */
     }
-    pm->link_loss.raised = true;
-    pm->link_loss.active = down;
+    link->raised = true;
+    link->active = down;
     emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
 }
 
@@ -918,6 +942,8 @@ static uint8_t emit_fault_change(struct payload_manager *pm, uint64_t now_usec,
 static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
                              struct pm_emit *out)
 {
+    struct pm_inhibit_record *fault_rec = &pm->inhibits[PM_INHIBIT_FAULT];
+
     if (pm->cfg->fault_profile == PM_FAULT_PROFILE_OFF) {
         return 0;
     }
@@ -931,7 +957,7 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
         }
         pm->fault_state.active = false;
         pm->fault_state.holds_until_restart = false;
-        pm->fault.active = false;
+        fault_rec->active = false;
         uint8_t reported_mask = emit_fault_change(pm, now_usec, out);
         /* Back in service: the seeded timer runs again for the next surprise. */
         pm->fault_state.next_strike_usec =
@@ -965,8 +991,8 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
         pm->fault_state.clears_at_usec =
             now_usec + (uint64_t)pm->cfg->fault_clear_hold_usec;
     }
-    pm->fault.raised = true;
-    pm->fault.active = true;
+    fault_rec->raised = true;
+    fault_rec->active = true;
     return emit_fault_change(pm, now_usec, out);
 }
 
@@ -1718,7 +1744,7 @@ static void handle_operation_request(struct payload_manager *pm,
     } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
-    } else if (pm->fault.active) {
+    } else if (pm->inhibits[PM_INHIBIT_FAULT].active) {
         /* The payload's own fault refuses operations — a Fail-safe most of
          * all, since nothing short of a restart commands it back into action.
          * The refusal names the inhibited result rather than a bare
@@ -1834,17 +1860,14 @@ static void handle_operation_request(struct payload_manager *pm,
         emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
     if (report_inhibit) {
-        if (pm->safe_separation.active) {
-            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
-                                          req.function_id, now_usec, out);
-        }
-        if (pm->link_loss.active) {
-            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_LINK_LOSS,
-                                          req.function_id, now_usec, out);
-        }
-        if (pm->fault.active) {
-            emit_inhibit_reports_filtered(pm, PM_INHIBIT_ID_FAULT,
-                                          req.function_id, now_usec, out);
+        /* The refusal names what is holding: every record still active goes
+         * out beside the status, in table order. */
+        for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+            if (pm->inhibits[i].active) {
+                emit_inhibit_reports_filtered(pm,
+                                              pm_inhibit_descriptors[i].inhibit_id,
+                                              req.function_id, now_usec, out);
+            }
         }
     }
 

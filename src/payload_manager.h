@@ -71,6 +71,16 @@ enum pm_fault_profile {
 /* The fault the seeded timer raises: reason HEALTH, no linked measurement.
  * Raised together with the health and availability axes, never on its own. */
 #define PM_INHIBIT_ID_FAULT 3
+/* One entry per inhibit record: the record's state lives in the manager
+ * under this index, and the descriptor table in payload_manager.c names the
+ * same row with its contract id and reason. A fourth record is one entry
+ * here and one descriptor row. */
+enum pm_inhibit_index {
+    PM_INHIBIT_SAFE_SEPARATION,
+    PM_INHIBIT_LINK_LOSS,
+    PM_INHIBIT_FAULT,
+    PM_INHIBIT_COUNT
+};
 /* The countdown the safe separation timer links: remaining time in seconds,
  * kind PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S, role
  * PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR. A contract-named
@@ -239,8 +249,8 @@ struct pm_resource_pool {
     uint32_t replenishment_epoch;
 };
 
-/* One of the payload's two inhibit records: the safe separation timer and
- * link loss. raised marks a record that has existed this Instance — a client
+/* One inhibit record's state, one row per entry of enum pm_inhibit_index:
+ * raised marks a record that has existed this Instance — a client
  * is told nothing about a record that has never been raised. active is the
  * condition as last observed: for the safe separation timer it holds while
  * the window is open, and the window clears on the first tick strictly later
@@ -342,20 +352,17 @@ struct payload_manager {
     /* The one payload-level resource pool the resource-capable Functions
      * spend from. */
     struct pm_resource_pool pool;
-    /* The two named inhibit records: the Safe separation timer, opened by an
-     * accepted Activation, and link loss, observed by the board through
-     * payload_manager_report_link. Payload-level conditions: each report is
-     * filed under every Function that advertises the inhibit capability and
-     * the client deduplicates on inhibit_id. Currency is by change and by
-     * rule: open and close emit a report of their own, and an installed
+    /* The inhibit records, one per row of the descriptor table in
+     * payload_manager.c, indexed by enum pm_inhibit_index: the Safe
+     * separation timer, opened by an accepted Activation; link loss,
+     * observed by the board through payload_manager_report_link; and the
+     * fault the seeded timer raises. Payload-level conditions: each report
+     * is filed under every Function that advertises the inhibit capability
+     * and the client deduplicates on inhibit_id. Currency is by change and
+     * by rule: open and close emit a report of their own, and an installed
      * PAYLOAD_INHIBIT rule keeps the record fresh so a lost change report is
      * recovered on the next interval. */
-    struct pm_inhibit_record safe_separation;
-    struct pm_inhibit_record link_loss;
-    /* The fault the seeded timer raises, and the third inhibit record it is
-     * expressed with. Payload-level, like the other two: its report is filed
-     * under every Function that advertises the inhibit capability. */
-    struct pm_inhibit_record fault;
+    struct pm_inhibit_record inhibits[PM_INHIBIT_COUNT];
     struct pm_fault_state fault_state;
     /* Rises with every countdown measurement report; the measurement the safe
      * separation timer links, one stream, client deduplicates the copies
