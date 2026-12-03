@@ -1089,26 +1089,176 @@ static int32_t interval_param(float p)
     return param_is_nan(p) ? 0 : (int32_t)p;
 }
 
+/* ---- The report routes: one table keyed by message id ----
+ *
+ * The message id a Client names picks the report three ways at once: which
+ * stream kind its default interval is filed under, what a due Stream rule
+ * emits, and what a REQUEST_MESSAGE pull can produce. One row per
+ * streamable report owns all three, so adding a report is one row plus its
+ * emit function — not a cascade to repeat in three places. */
+
+/* One fresh observation of the report the selector tuple names, filed under
+ * every Function it selects. renewed_mask answers the renewal duty's share
+ * of a scheduled pass (a pull passes 0); requester_sysid and
+ * requester_compid are who a PAYLOAD_CATALOGUE_STATUS names — 0,0 for an
+ * unscheduled broadcast, the Client for a pull. */
+struct pm_report_route {
+    uint32_t message_id;
+    enum pm_stream_kind kind;
+    void (*emit)(struct payload_manager *pm, const struct pm_selector_tuple *sel,
+                 uint64_t now_usec, uint8_t renewed_mask,
+                 uint8_t requester_sysid, uint8_t requester_compid,
+                 struct pm_emit *out);
+};
+
+static void emit_route_info(struct payload_manager *pm,
+                            const struct pm_selector_tuple *sel,
+                            uint64_t now_usec, uint8_t renewed_mask,
+                            uint8_t requester_sysid, uint8_t requester_compid,
+                            struct pm_emit *out)
+{
+    (void)renewed_mask;
+    (void)requester_sysid;
+    (void)requester_compid;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (!selector_matches(sel->function_selector,
+                              pm->cfg->functions[i].function_id)) {
+            continue;
+        }
+        emit_payload_info(pm, i, now_usec, out);
+    }
+}
+
+static void emit_route_state(struct payload_manager *pm,
+                             const struct pm_selector_tuple *sel,
+                             uint64_t now_usec, uint8_t renewed_mask,
+                             uint8_t requester_sysid, uint8_t requester_compid,
+                             struct pm_emit *out)
+{
+    (void)requester_sysid;
+    (void)requester_compid;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (!selector_matches(sel->function_selector,
+                              pm->cfg->functions[i].function_id)) {
+            continue;
+        }
+        if ((renewed_mask >> i) & 1u) {
+            continue; /* the renewal already sent this report this tick */
+        }
+        emit_payload_state(pm, i, now_usec, out);
+    }
+}
+
+static void emit_route_resource(struct payload_manager *pm,
+                                const struct pm_selector_tuple *sel,
+                                uint64_t now_usec, uint8_t renewed_mask,
+                                uint8_t requester_sysid, uint8_t requester_compid,
+                                struct pm_emit *out)
+{
+    (void)renewed_mask;
+    (void)requester_sysid;
+    (void)requester_compid;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        /* The pool report is filed under each advertising Function; the
+         * record selector is the resource id it names. */
+        if (!selector_matches(sel->function_selector,
+                              pm->cfg->functions[i].function_id) ||
+            !selector_matches(sel->record_selector, pm->cfg->resource_id) ||
+            !function_advertises_resource(&pm->cfg->functions[i])) {
+            continue;
+        }
+        emit_payload_resource(pm, i, now_usec, out);
+    }
+}
+
+static void emit_route_inhibit(struct payload_manager *pm,
+                               const struct pm_selector_tuple *sel,
+                               uint64_t now_usec, uint8_t renewed_mask,
+                               uint8_t requester_sysid, uint8_t requester_compid,
+                               struct pm_emit *out)
+{
+    (void)renewed_mask;
+    (void)requester_sysid;
+    (void)requester_compid;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    /* One fresh observation of each raised record whose selectors match;
+     * a record never raised has no schedule to keep. */
+    emit_raised_inhibit_reports(pm, sel->function_selector,
+                                sel->record_selector, now_usec, out);
+}
+
+static void emit_route_measurement(struct payload_manager *pm,
+                                   const struct pm_selector_tuple *sel,
+                                   uint64_t now_usec, uint8_t renewed_mask,
+                                   uint8_t requester_sysid, uint8_t requester_compid,
+                                   struct pm_emit *out)
+{
+    (void)renewed_mask;
+    (void)requester_sysid;
+    (void)requester_compid;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id) ||
+        !selector_matches(sel->record_selector,
+                          PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
+        return;
+    }
+    emit_measurement_reports(pm, sel->function_selector, now_usec, out);
+}
+
+static void emit_route_catalogue_status(struct payload_manager *pm,
+                                        const struct pm_selector_tuple *sel,
+                                        uint64_t now_usec, uint8_t renewed_mask,
+                                        uint8_t requester_sysid,
+                                        uint8_t requester_compid,
+                                        struct pm_emit *out)
+{
+    (void)renewed_mask;
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    emit_catalogue_status(pm, now_usec, requester_sysid, requester_compid, out);
+}
+
+static const struct pm_report_route pm_report_routes[] = {
+    {MAVLINK_MSG_ID_PAYLOAD_INFO,             PM_STREAM_INFO,             emit_route_info},
+    {MAVLINK_MSG_ID_PAYLOAD_STATE,            PM_STREAM_STATE,            emit_route_state},
+    {MAVLINK_MSG_ID_PAYLOAD_RESOURCE,         PM_STREAM_RESOURCE,         emit_route_resource},
+    {MAVLINK_MSG_ID_PAYLOAD_INHIBIT,          PM_STREAM_INHIBIT,          emit_route_inhibit},
+    {MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,      PM_STREAM_MEASUREMENT,      emit_route_measurement},
+    {MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS, PM_STREAM_CATALOGUE_STATUS, emit_route_catalogue_status},
+};
+
+#define PM_REPORT_ROUTE_COUNT \
+    (sizeof(pm_report_routes) / sizeof(pm_report_routes[0]))
+
+/* The route a message id names, or NULL when it names no report this
+ * manager can put on a schedule or produce for a pull. */
+static const struct pm_report_route *pm_report_route_for(uint32_t message_id)
+{
+    for (uint8_t i = 0; i < PM_REPORT_ROUTE_COUNT; i++) {
+        if (pm_report_routes[i].message_id == message_id) {
+            return &pm_report_routes[i];
+        }
+    }
+    return NULL;
+}
+
 /* Which streamable report a message id names, or -1 when the id is not a
  * report this manager can put on a schedule. */
 static int pm_stream_kind_of(uint32_t message_id)
 {
-    switch (message_id) {
-    case MAVLINK_MSG_ID_PAYLOAD_INFO:
-        return PM_STREAM_INFO;
-    case MAVLINK_MSG_ID_PAYLOAD_STATE:
-        return PM_STREAM_STATE;
-    case MAVLINK_MSG_ID_PAYLOAD_RESOURCE:
-        return PM_STREAM_RESOURCE;
-    case MAVLINK_MSG_ID_PAYLOAD_INHIBIT:
-        return PM_STREAM_INHIBIT;
-    case MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT:
-        return PM_STREAM_MEASUREMENT;
-    case MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS:
-        return PM_STREAM_CATALOGUE_STATUS;
-    default:
-        return -1;
-    }
+    const struct pm_report_route *route = pm_report_route_for(message_id);
+    return route != NULL ? (int)route->kind : -1;
 }
 
 static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
@@ -1186,7 +1336,9 @@ static void handle_set_message_interval(struct payload_manager *pm,
 }
 
 /* The reports due under one rule now, each a new observation with its own
- * report_sequence and observation time. A Function whose renewal already put
+ * report_sequence and observation time. The route table dispatches on the
+ * rule's message id; an unscheduled report is broadcast, so the catalogue
+ * route gets requester and target 0. A Function whose renewal already put
  * this exact state report on the wire this tick (bit set in renewed_mask)
  * gets no second identical copy: the rule takes the renewal's report as its
  * scheduled observation. */
@@ -1195,58 +1347,12 @@ static void emit_rule_reports(struct payload_manager *pm,
                               uint64_t now_usec, uint8_t renewed_mask,
                               struct pm_emit *out)
 {
-    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
-        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
-            /* An unsolicited report is broadcast: requester and target 0. */
-            emit_catalogue_status(pm, now_usec, 0, 0, out);
-        }
-        return;
+    const struct pm_report_route *route =
+        pm_report_route_for(rule->sel.message_id);
+    if (route == NULL) {
+        return; /* the rule names no report this manager produces */
     }
-
-    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
-        /* A scheduled observation of each raised record whose selector
-         * matches; a record never raised has no schedule to keep. */
-        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
-            emit_raised_inhibit_reports(pm, rule->sel.function_selector,
-                                        rule->sel.record_selector, now_usec, out);
-        }
-        return;
-    }
-
-    if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
-        if (selector_matches(rule->sel.payload_selector, pm->cfg->payload_id) &&
-            selector_matches(rule->sel.record_selector,
-                             PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
-            emit_measurement_reports(pm, rule->sel.function_selector, now_usec, out);
-        }
-        return;
-    }
-
-    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (!selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
-            break;
-        }
-        if (!selector_matches(rule->sel.function_selector,
-                              pm->cfg->functions[i].function_id)) {
-            continue;
-        }
-        if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_INFO) {
-            emit_payload_info(pm, i, now_usec, out);
-        } else if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            if ((renewed_mask >> i) & 1u) {
-                continue; /* the renewal already sent this report this tick */
-            }
-            emit_payload_state(pm, i, now_usec, out);
-        } else if (rule->sel.message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
-            /* The pool report is filed under each advertising Function; the
-             * rule's record selector is the resource id it names. */
-            if (!selector_matches(rule->sel.record_selector, pm->cfg->resource_id) ||
-                !function_advertises_resource(&pm->cfg->functions[i])) {
-                continue;
-            }
-            emit_payload_resource(pm, i, now_usec, out);
-        }
-    }
+    route->emit(pm, &rule->sel, now_usec, renewed_mask, 0, 0, out);
 }
 
 /* What a rule schedules at: the interval the client installed, or this payload
@@ -1342,81 +1448,31 @@ static void handle_command_long(struct payload_manager *pm,
          * leave any unused parameter at NaN, the receiver reads it as 0, and
          * every float-to-integer conversion stays defined. */
         uint32_t requested = message_id_param(cmd.param1);
-        uint16_t payload_selector = selector_param(cmd.param2);
-        uint16_t function_selector = selector_param(cmd.param3);
-        /* The record selector sits at parameter 4 for the one-shot reading,
-         * one place left of the interval command's parameter 5: inhibit_id
-         * or measurement_id, whichever the named message carries, zero
-         * wildcard. */
-        uint16_t record_selector = selector_param(cmd.param4);
-        bool can_produce = requested == MAVLINK_MSG_ID_PAYLOAD_INFO ||
-                           requested == MAVLINK_MSG_ID_PAYLOAD_STATE ||
-                           requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE ||
-                           requested == MAVLINK_MSG_ID_PAYLOAD_INHIBIT ||
-                           requested == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT ||
-                           requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
+        struct pm_selector_tuple sel = {
+            .message_id = requested,
+            .payload_selector = selector_param(cmd.param2),
+            .function_selector = selector_param(cmd.param3),
+            /* The record selector sits at parameter 4 for the one-shot
+             * reading, one place left of the interval command's parameter 5:
+             * inhibit_id or measurement_id, whichever the named message
+             * carries, zero wildcard. */
+            .record_selector = selector_param(cmd.param4),
+        };
+        const struct pm_report_route *route = pm_report_route_for(requested);
 
-        if (!can_produce) {
+        if (route == NULL) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
                              msg->sysid, msg->compid, out);
             return;
         }
-
-        if (requested == MAVLINK_MSG_ID_PAYLOAD_INFO) {
-            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
-                    break;
-                }
-                if (!selector_matches(function_selector,
-                                      pm->cfg->functions[i].function_id)) {
-                    continue;
-                }
-                emit_payload_info(pm, i, now_usec, out);
-            }
-        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_STATE) {
-            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
-                    break;
-                }
-                if (!selector_matches(function_selector,
-                                      pm->cfg->functions[i].function_id)) {
-                    continue;
-                }
-                emit_payload_state(pm, i, now_usec, out);
-            }
-        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
-            /* One fresh pool report per Function that advertises the
-             * resource capability, so a Function-scoped query always
-             * answers; the copies name one pool through their resource id. */
-            for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-                if (!selector_matches(payload_selector, pm->cfg->payload_id)) {
-                    break;
-                }
-                if (!selector_matches(function_selector,
-                                      pm->cfg->functions[i].function_id) ||
-                    !function_advertises_resource(&pm->cfg->functions[i])) {
-                    continue;
-                }
-                emit_payload_resource(pm, i, now_usec, out);
-            }
-        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
-            /* One fresh observation of each raised record the selectors
-             * name; a record never raised answers as absent. */
-            if (selector_matches(payload_selector, pm->cfg->payload_id)) {
-                emit_raised_inhibit_reports(pm, function_selector,
-                                            record_selector, now_usec, out);
-            }
-        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
-            if (selector_matches(payload_selector, pm->cfg->payload_id) &&
-                selector_matches(record_selector,
-                                 PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
-                emit_measurement_reports(pm, function_selector, now_usec, out);
-            }
-        } else if (requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
-            if (selector_matches(payload_selector, pm->cfg->payload_id)) {
-                emit_catalogue_status(pm, now_usec, msg->sysid, msg->compid, out);
-            }
+        /* A one-shot pool pull is payload-level: this manager has never
+         * filtered it by resource id, so its record selector reads as the
+         * wildcard here and only here. */
+        if (route->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+            sel.record_selector = 0;
         }
+
+        route->emit(pm, &sel, now_usec, 0, msg->sysid, msg->compid, out);
         emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
                          msg->sysid, msg->compid, out);
     } else {
