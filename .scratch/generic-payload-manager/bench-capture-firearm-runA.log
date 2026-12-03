@@ -1,0 +1,178 @@
+=== initial drain (discarded backlog burst, first 1.0 s) ===
+  drained 19 frames: {'HEARTBEAT': 17, 'PAYLOAD_INHIBIT': 2}
+  bad/resync bytes: 11
+
+=== enumerate: PAYLOAD_INFO wildcard -> one record per Function ===
+  [  1.160] PAYLOAD_INFO                 pl=10 fn=1 type=503 caps=511 pat=51 ep=1 plabel='firearm' flabel='semi-auto'
+  [  1.160] PAYLOAD_INFO                 pl=10 fn=2 type=503 caps=511 pat=51 ep=1 plabel='firearm' flabel='full-auto'
+  [  1.160] COMMAND_ACK                  cmd=512 result=0
+  [  1.561] HEARTBEAT                    type=0 ap=8 base=0 custom=DISARMED status=4
+  [  2.562] HEARTBEAT                    type=0 ap=8 base=0 custom=DISARMED status=4
+
+=== catalogue status ===
+  [  2.765] PAYLOAD_CATALOGUE_STATUS     mepoch=1 pc=1 fc=2 seq=1 state=UNAVAILABLE digest0=allzero
+  [  2.765] COMMAND_ACK                  cmd=512 result=0
+  [  3.566] HEARTBEAT                    type=0 ap=8 base=0 custom=DISARMED status=4
+
+=== pool at rest: one-shot resource -> capacity and full remaining ===
+  [  4.171] PAYLOAD_RESOURCE             fn=1 res=1 seq=1 rem=30 cap=30 rep=1 state=AVAILABLE
+  [  4.171] PAYLOAD_RESOURCE             fn=2 res=1 seq=1 rem=30 cap=30 rep=1 state=AVAILABLE
+  [  4.171] COMMAND_ACK                  cmd=512 result=0
+  [  4.571] HEARTBEAT                    type=0 ap=8 base=0 custom=DISARMED status=4
+
+=== arm Function 1 -> ARMED report ===
+  [  5.572] HEARTBEAT                    type=0 ap=8 base=0 custom=DISARMED status=4
+  [  5.573] PAYLOAD_OPERATION_STATUS     op=ARM stage=COMPLETED result=SUCCESS fn=1 req=1014865254 sess=1 redep=0 curep=1 tgt=(1,0)
+  [  5.573] PAYLOAD_STATE                fn=1 ep=1 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  6.074] PAYLOAD_STATE                fn=1 ep=1 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  6.576] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [  6.576] PAYLOAD_STATE                fn=1 ep=1 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  7.075] PAYLOAD_STATE                fn=1 ep=1 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== activate Function 1 -> spends ONE unit and returns ARMED, not COMPLETED ===
+  [  7.182] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1014865255 sess=1 redep=0 curep=1 tgt=(1,0)
+  [  7.182] PAYLOAD_STATE                fn=1 ep=1 seq=5 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  7.182] PAYLOAD_RESOURCE             fn=1 res=1 seq=2 rem=29 cap=30 rep=1 state=AVAILABLE
+  [  7.182] PAYLOAD_INHIBIT              fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [  7.182] PAYLOAD_INHIBIT              fn=2 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [  7.282] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1014865255 sess=1 redep=0 curep=1 tgt=(1,0)
+  [  7.282] PAYLOAD_STATE                fn=1 ep=1 seq=6 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  7.582] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [  7.783] PAYLOAD_STATE                fn=1 ep=1 seq=7 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  8.283] PAYLOAD_STATE                fn=1 ep=1 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  8.583] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [  8.783] PAYLOAD_STATE                fn=1 ep=1 seq=9 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== pool after one spend ===
+  [  9.186] PAYLOAD_RESOURCE             fn=1 res=1 seq=3 rem=29 cap=30 rep=1 state=AVAILABLE
+  [  9.186] PAYLOAD_RESOURCE             fn=2 res=1 seq=2 rem=29 cap=30 rep=1 state=AVAILABLE
+  [  9.186] COMMAND_ACK                  cmd=512 result=0
+  [  9.287] PAYLOAD_STATE                fn=1 ep=1 seq=10 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  9.587] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [  9.787] PAYLOAD_STATE                fn=1 ep=1 seq=11 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 10.288] PAYLOAD_STATE                fn=1 ep=1 seq=12 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 10.588] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+
+=== arm Function 2 (the other Mode) -> shared pool, not a second one ===
+  [ 10.590] PAYLOAD_OPERATION_STATUS     op=ARM stage=REJECTED result=INHIBITED fn=2 req=1014865256 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 10.590] PAYLOAD_INHIBIT              fn=2 iid=1 seq=2 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 10.790] PAYLOAD_STATE                fn=1 ep=1 seq=13 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 11.291] PAYLOAD_STATE                fn=1 ep=1 seq=14 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 11.591] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 11.791] PAYLOAD_STATE                fn=1 ep=1 seq=15 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 12.192] PAYLOAD_INHIBIT              fn=1 iid=1 seq=3 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 12.192] PAYLOAD_INHIBIT              fn=2 iid=1 seq=3 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+
+=== activate Function 2 -> ONE activation spends the whole burst ===
+  [ 12.194] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865257 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 12.294] PAYLOAD_STATE                fn=1 ep=1 seq=16 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 12.597] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 12.797] PAYLOAD_STATE                fn=1 ep=1 seq=17 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 13.297] PAYLOAD_STATE                fn=1 ep=1 seq=18 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 13.595] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 13.795] PAYLOAD_STATE                fn=1 ep=1 seq=19 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== pool after the burst ===
+  [ 14.199] PAYLOAD_RESOURCE             fn=1 res=1 seq=4 rem=29 cap=30 rep=1 state=AVAILABLE
+  [ 14.199] PAYLOAD_RESOURCE             fn=2 res=1 seq=3 rem=29 cap=30 rep=1 state=AVAILABLE
+  [ 14.199] COMMAND_ACK                  cmd=512 result=0
+  [ 14.299] PAYLOAD_STATE                fn=1 ep=1 seq=20 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 14.599] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 14.799] PAYLOAD_STATE                fn=1 ep=1 seq=21 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 15.300] PAYLOAD_STATE                fn=1 ep=1 seq=22 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 15.600] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+
+=== drain burst 1 ===
+  [ 15.602] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865258 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 15.802] PAYLOAD_STATE                fn=1 ep=1 seq=23 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 16.302] PAYLOAD_STATE                fn=1 ep=1 seq=24 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 16.603] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 16.803] PAYLOAD_STATE                fn=1 ep=1 seq=25 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 17.303] PAYLOAD_STATE                fn=1 ep=1 seq=26 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== drain burst 2 ===
+  [ 17.407] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865259 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 17.607] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 17.808] PAYLOAD_STATE                fn=1 ep=1 seq=27 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 18.308] PAYLOAD_STATE                fn=1 ep=1 seq=28 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 18.609] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 18.809] PAYLOAD_STATE                fn=1 ep=1 seq=29 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== drain burst 3 ===
+  [ 19.208] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865260 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 19.408] PAYLOAD_STATE                fn=1 ep=1 seq=30 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 19.617] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 19.909] PAYLOAD_STATE                fn=1 ep=1 seq=31 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 20.409] PAYLOAD_STATE                fn=1 ep=1 seq=32 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 20.609] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 20.918] PAYLOAD_STATE                fn=1 ep=1 seq=33 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== drain burst 4 ===
+  [ 21.010] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865261 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 21.410] PAYLOAD_STATE                fn=1 ep=1 seq=34 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 21.610] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 21.911] PAYLOAD_STATE                fn=1 ep=1 seq=35 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 22.411] PAYLOAD_STATE                fn=1 ep=1 seq=36 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 22.611] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+
+=== drain burst 5 ===
+  [ 22.815] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865262 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 22.915] PAYLOAD_STATE                fn=1 ep=1 seq=37 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 23.416] PAYLOAD_STATE                fn=1 ep=1 seq=38 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 23.616] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 23.916] PAYLOAD_STATE                fn=1 ep=1 seq=39 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 24.417] PAYLOAD_STATE                fn=1 ep=1 seq=40 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 24.617] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+
+=== drain burst 6 ===
+  [ 24.619] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865263 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 24.919] PAYLOAD_STATE                fn=1 ep=1 seq=41 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 25.420] PAYLOAD_STATE                fn=1 ep=1 seq=42 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 25.620] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 25.920] PAYLOAD_STATE                fn=1 ep=1 seq=43 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 26.421] PAYLOAD_STATE                fn=1 ep=1 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== drain burst 7 ===
+  [ 26.422] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865264 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 26.622] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 26.923] PAYLOAD_STATE                fn=1 ep=1 seq=45 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 27.423] PAYLOAD_STATE                fn=1 ep=1 seq=46 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 27.623] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 27.924] PAYLOAD_STATE                fn=1 ep=1 seq=47 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== drain burst 8 ===
+  [ 28.227] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865265 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 28.427] PAYLOAD_STATE                fn=1 ep=1 seq=48 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 28.628] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 28.928] PAYLOAD_STATE                fn=1 ep=1 seq=49 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 29.428] PAYLOAD_STATE                fn=1 ep=1 seq=50 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 29.629] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 29.929] PAYLOAD_STATE                fn=1 ep=1 seq=51 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+=== activate again once spent -> refused, not silently accepted ===
+  [ 30.032] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1014865266 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 30.433] PAYLOAD_STATE                fn=1 ep=1 seq=52 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 30.633] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 30.933] PAYLOAD_STATE                fn=1 ep=1 seq=53 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 31.434] PAYLOAD_STATE                fn=1 ep=1 seq=54 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 31.634] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+
+=== disarm Function 2 -> DISARMED report, and no further spends ===
+  [ 31.635] PAYLOAD_OPERATION_STATUS     op=DISARM stage=COMPLETED result=SUCCESS fn=2 req=1014865267 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 31.936] PAYLOAD_STATE                fn=1 ep=1 seq=55 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 32.436] PAYLOAD_STATE                fn=1 ep=1 seq=56 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [ 32.637] HEARTBEAT                    type=0 ap=8 base=0 custom=ARMED status=4
+  [ 32.937] PAYLOAD_STATE                fn=1 ep=1 seq=57 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+
+################ SUMMARY ################
+payload under test: 10
+capture span: 33.24 s, 124 frames, 11 bad/resync
+  COMMAND_ACK                    5
+  HEARTBEAT                      32
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                5
+  PAYLOAD_OPERATION_STATUS       15
+  PAYLOAD_RESOURCE               7
+  PAYLOAD_STATE                  57
+checked absent from the whole capture: ESAD_STATE, ESAD_ARMING, PAYLOAD_OPERATION_CANCEL
