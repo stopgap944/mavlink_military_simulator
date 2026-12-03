@@ -1,0 +1,43 @@
+t        event
+   1.16  PAYLOAD_OPERATION_STATUS op=ARM stage=COMPLETED result=SUCCESS fn=1 req=1015936298 sess=1 redep=0 curep=1 tgt=(1,0)
+   2.67  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936299 sess=1 redep=0 curep=1 tgt=(1,0)
+   2.67  PAYLOAD_RESOURCE         fn=1 res=1 seq=1 rem=7 cap=8 rep=1 state=AVAILABLE
+   2.67  PAYLOAD_INHIBIT          fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   2.77  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936299 sess=1 redep=0 curep=1 tgt=(1,0)
+   4.67  waiting for the lockout to clear
+   4.67  PAYLOAD_INHIBIT          fn=1 iid=1 seq=2 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+   5.67  PAYLOAD_OPERATION_STATUS op=ARM stage=COMPLETED result=SUCCESS fn=1 req=1015936300 sess=1 redep=0 curep=1 tgt=(1,0)
+   7.18  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936301 sess=1 redep=0 curep=1 tgt=(1,0)
+   7.18  PAYLOAD_RESOURCE         fn=1 res=1 seq=2 rem=6 cap=8 rep=1 state=AVAILABLE
+   7.18  PAYLOAD_INHIBIT          fn=1 iid=1 seq=3 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   7.28  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936301 sess=1 redep=0 curep=1 tgt=(1,0)
+   8.78  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936302 sess=1 redep=0 curep=1 tgt=(1,0)
+   8.78  PAYLOAD_RESOURCE         fn=1 res=1 seq=3 rem=5 cap=8 rep=1 state=AVAILABLE
+   8.78  PAYLOAD_INHIBIT          fn=1 iid=1 seq=4 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   8.88  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936302 sess=1 redep=0 curep=1 tgt=(1,0)
+  10.38  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936303 sess=1 redep=0 curep=1 tgt=(1,0)
+  10.38  PAYLOAD_RESOURCE         fn=1 res=1 seq=4 rem=4 cap=8 rep=1 state=AVAILABLE
+  10.38  PAYLOAD_INHIBIT          fn=1 iid=1 seq=5 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  10.49  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936303 sess=1 redep=0 curep=1 tgt=(1,0)
+  11.99  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936304 sess=1 redep=0 curep=1 tgt=(1,0)
+  11.99  PAYLOAD_RESOURCE         fn=1 res=1 seq=5 rem=3 cap=8 rep=1 state=AVAILABLE
+  11.99  PAYLOAD_INHIBIT          fn=1 iid=1 seq=6 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  12.09  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936304 sess=1 redep=0 curep=1 tgt=(1,0)
+  13.59  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936305 sess=1 redep=0 curep=1 tgt=(1,0)
+  13.59  PAYLOAD_RESOURCE         fn=1 res=1 seq=6 rem=2 cap=8 rep=1 state=AVAILABLE
+  13.59  PAYLOAD_INHIBIT          fn=1 iid=1 seq=7 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  13.69  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936305 sess=1 redep=0 curep=1 tgt=(1,0)
+  15.20  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936306 sess=1 redep=0 curep=1 tgt=(1,0)
+  15.20  PAYLOAD_RESOURCE         fn=1 res=1 seq=7 rem=1 cap=8 rep=1 state=AVAILABLE
+  15.20  PAYLOAD_INHIBIT          fn=1 iid=1 seq=8 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  15.30  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936306 sess=1 redep=0 curep=1 tgt=(1,0)
+  16.80  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=1015936307 sess=1 redep=0 curep=1 tgt=(1,0)
+  16.80  PAYLOAD_RESOURCE         fn=1 res=1 seq=8 rem=0 cap=8 rep=1 state=EXHAUSTED
+  16.80  PAYLOAD_INHIBIT          fn=1 iid=1 seq=9 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  16.90  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=1015936307 sess=1 redep=0 curep=1 tgt=(1,0)
+  18.40  PAYLOAD_OPERATION_STATUS op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=1015936308 sess=1 redep=0 curep=1 tgt=(1,0)
+  18.40  PAYLOAD_RESOURCE         fn=1 res=1 seq=9 rem=0 cap=8 rep=1 state=EXHAUSTED
+  18.80  PAYLOAD_INHIBIT          fn=1 iid=1 seq=10 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  20.01  PAYLOAD_OPERATION_STATUS op=DISARM stage=COMPLETED result=SUCCESS fn=1 req=1015936309 sess=1 redep=0 curep=1 tgt=(1,0)
+
+message kinds seen: {'HEARTBEAT': 21, 'PAYLOAD_INHIBIT': 10, 'PAYLOAD_OPERATION_STATUS': 20, 'PAYLOAD_RESOURCE': 9, 'PAYLOAD_STATE': 51}

@@ -7,18 +7,26 @@ does not send, and a reboot is seen to drop and restore the link.
 **Blocked by:** 09 (Fault injection), 10 (Firearm and dropper land as data), 11 (Signing behind a
 default-off switch), 12 (ESAD off the connector).
 
-**Status:** in-review — bomb run captured; firearm/dropper, reboot and fault runs need a
-build the Program button cannot reach. Evidence: `.scratch/generic-payload-manager/`
-`bench-capture-bomb.md`, `bench-capture-bomb-runB.log`, `bench_capture.py`.
+**Status:** in-review — bomb, firearm and dropper runs captured; only the reboot and fault
+runs remain, both needing the fault build. Evidence: `.scratch/generic-payload-manager/`
+`bench-capture-bomb.md`, `bench-capture-bomb-runB.log`, `bench-capture-firearm.md`,
+`bench-capture-firearm-runA.log`, `bench-capture-firearm-runB.log`,
+`bench-capture-dropper-runA.log`, `bench_capture.py`, `bench_capture_multiuse.py`,
+`bench_capture_firearm2.py`.
 
 - [x] A captured log of the connector for a bomb run contains exactly the intended message
       set, with no message missing and none unexpected. (Capture A is the full cycle — arm,
       activate, countdown under a rule, arming refused while the window holds; Capture B adds
       `TIMESYNC` and the one-shot pulls. Together the only kinds seen are the ten of §14, all
       with the contract's field values.)
-- [ ] A capture for a firearm run and for a dropper run confirm the same surface with their own
-      Functions and counts. — Only the bomb image is flashed and the Program button cannot be
-      pressed, so a firearm/dropper capture needs a rebuild-and-flash.
+- [x] A capture for a firearm run and for a dropper run confirm the same surface with their own
+      Functions and counts. — Both flashed and captured. Firearm (payload id 10): two Function
+      records from one wildcard request, one pool of 30 reported under both Functions under the
+      same `resource_id`, a full-auto activation spending its burst of five (30→…→3), the last
+      burst spending the three units left instead of refusing, then an exhausted pool reported
+      with `WRONG_STATE` beside the refusal. Dropper (payload id 12, `activation_pattern`
+      `MULTIPLE`, one Function): eight single-item releases down to an exhausted pool, same
+      refusal pattern. No ESAD, event, operator-control or control-status frame in either run.
 - [x] The deliberately-not-sent list is verified absent: catalogue and component metadata
       exchange, events, operator control and control status, typed profile traffic. (No
       `FILE_TRANSFER_PROTOCOL`, no ESAD frame, no component-metadata, event, operator-control,
