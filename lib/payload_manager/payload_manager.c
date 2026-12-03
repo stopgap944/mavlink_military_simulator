@@ -408,6 +408,76 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
+/* ---- Which rule schedules one record ----
+ *
+ * "Where several rules match one record, the shortest interval wins, and the
+ * record has one schedule" (Querying and Streaming Reports). The rule table
+ * stays the install surface with its identity semantics; scheduling resolves
+ * per record at emission, so overlapping rules — a wildcard plus a
+ * single-Function rule, say — give each record one stream at the shortest
+ * matching interval rather than one copy per matching rule. */
+
+static uint32_t rule_interval_usec(const struct payload_manager *pm,
+                                   const struct pm_stream_rule *rule);
+
+/* The rule that schedules one resolved record: the shortest effective
+ * interval among the rules that match it. A rule restored to the payload
+ * type's default of 0 schedules nothing and never wins. Ties break by table
+ * order: the first match wins and an equal shadowed behind it answers to it
+ * until the winner goes. A resolved id of 0 names a payload-level record
+ * with no Function or record dimension (the catalogue status), which every
+ * selector at that level selects: there is nothing there for the selector
+ * to narrow. */
+static const struct pm_stream_rule *record_scheduling_rule(
+    const struct payload_manager *pm, uint32_t message_id,
+    uint16_t function_id, uint16_t record_id)
+{
+    const struct pm_stream_rule *winner = NULL;
+    uint32_t winner_interval_usec = 0;
+
+    for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+        const struct pm_stream_rule *rule = &pm->rules[i];
+        if (!rule->in_use || rule->sel.message_id != message_id) {
+            continue;
+        }
+        if (!selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
+            continue;
+        }
+        if (function_id != 0 &&
+            !selector_matches(rule->sel.function_selector, function_id)) {
+            continue;
+        }
+        if (record_id != 0 &&
+            !selector_matches(rule->sel.record_selector, record_id)) {
+            continue;
+        }
+        uint32_t interval = rule_interval_usec(pm, rule);
+        if (interval == 0) {
+            continue; /* unsolicited default: no schedule to win with */
+        }
+        if (winner == NULL || interval < winner_interval_usec) {
+            winner = rule;
+            winner_interval_usec = interval;
+        }
+    }
+    return winner;
+}
+
+/* Whether the rule the scheduled pass is visiting now is the one that
+ * schedules this record. Outside a scheduled pass — a one-shot pull or a
+ * change report — there is no schedule to resolve and every matched record
+ * is emitted. */
+static bool pass_rule_schedules_record(const struct payload_manager *pm,
+                                       uint16_t function_id,
+                                       uint16_t record_id)
+{
+    if (pm->pass_rule == NULL) {
+        return true;
+    }
+    return record_scheduling_rule(pm, pm->pass_rule->sel.message_id,
+                                  function_id, record_id) == pm->pass_rule;
+}
+
 /* ---- The renewal duty ----
  *
  * A Function in a live state keeps refreshing its state report so a client
@@ -724,7 +794,9 @@ static void emit_inhibit_reports_filtered(struct payload_manager *pm,
     uint32_t report_sequence = ++inhibit_record(pm, inhibit_id)->report_sequence;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (!selector_matches(function_selector, pm->cfg->functions[i].function_id) ||
-            !function_advertises_inhibit(&pm->cfg->functions[i])) {
+            !function_advertises_inhibit(&pm->cfg->functions[i]) ||
+            !pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+                                        inhibit_id)) {
             continue;
         }
         emit_inhibit_record(pm, i, inhibit_id, report_sequence, now_usec, out);
@@ -777,6 +849,8 @@ static void emit_measurement_reports(struct payload_manager *pm,
         const struct pm_function_config *fn = &pm->cfg->functions[i];
         if (!selector_matches(function_selector, fn->function_id) ||
             (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT) == 0 ||
+            !pass_rule_schedules_record(pm, fn->function_id,
+                                        PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING) ||
             out->count == PM_MAX_EMIT) {
             continue;
         }
@@ -1143,6 +1217,10 @@ static void emit_route_info(struct payload_manager *pm,
                               pm->cfg->functions[i].function_id)) {
             continue;
         }
+        if (!pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+                                        0)) {
+            continue;
+        }
         emit_payload_info(pm, i, now_usec, out);
     }
 }
@@ -1165,6 +1243,10 @@ static void emit_route_state(struct payload_manager *pm,
         }
         if ((renewed_mask >> i) & 1u) {
             continue; /* the renewal already sent this report this tick */
+        }
+        if (!pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+                                        0)) {
+            continue;
         }
         emit_payload_state(pm, i, now_usec, out);
     }
@@ -1189,6 +1271,10 @@ static void emit_route_resource(struct payload_manager *pm,
                               pm->cfg->functions[i].function_id) ||
             !selector_matches(sel->record_selector, pm->cfg->resource_id) ||
             !function_advertises_resource(&pm->cfg->functions[i])) {
+            continue;
+        }
+        if (!pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+                                        pm->cfg->resource_id)) {
             continue;
         }
         emit_payload_resource(pm, i, now_usec, out);
@@ -1239,6 +1325,12 @@ static void emit_route_catalogue_status(struct payload_manager *pm,
 {
     (void)renewed_mask;
     if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return;
+    }
+    /* The catalogue status is one payload-level record: 0,0 has no Function or
+     * record dimension, so every rule naming this message selects it and the
+     * shortest of their intervals schedules it. */
+    if (!pass_rule_schedules_record(pm, 0, 0)) {
         return;
     }
     emit_catalogue_status(pm, now_usec, requester_sysid, requester_compid, out);
@@ -1295,7 +1387,9 @@ static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
 }
 
 /* The rule table is fixed-size and no capacity is budgeted here, so an
- * install always answers accepted and the first slot makes way. */
+ * install always answers accepted and the first slot makes way. The capacity
+ * policy — a budget and TEMPORARILY_REJECTED in place of the eviction — is
+ * ticket 12's, not this one's. */
 static struct pm_stream_rule *claim_stream_rule(struct payload_manager *pm)
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
@@ -1356,7 +1450,8 @@ static void handle_set_message_interval(struct payload_manager *pm,
  * route gets requester and target 0. A Function whose renewal already put
  * this exact state report on the wire this tick (bit set in renewed_mask)
  * gets no second identical copy: the rule takes the renewal's report as its
- * scheduled observation. */
+ * scheduled observation. Where the rule shares a record with a shorter rule,
+ * the route holds the record back: the shorter rule's own visit emits it. */
 static void emit_rule_reports(struct payload_manager *pm,
                               const struct pm_stream_rule *rule,
                               uint64_t now_usec, uint8_t renewed_mask,
@@ -1396,11 +1491,19 @@ static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec
         if ((now_usec - rule->last_emitted_usec) < interval) {
             continue;
         }
-        /* The schedule advances whether the rule's own copy went out or the
-         * renewal's copy answered for it, so the collision does not shift the
-         * rule's rhythm. */
+        /* The schedule advances whether the rule's own copy went out, the
+         * renewal's copy answered for it, or a shorter rule already schedules
+         * every record this one selects, so none of those shifts the rule's
+         * rhythm — and a rule that was shadowed falls back cleanly when the
+         * shorter rule goes. */
         rule->last_emitted_usec = now_usec;
+        /* The rule visits the records its selectors name; each record goes
+         * out only for the one rule that schedules it, so where several rules
+         * match one record the shortest interval wins and the record has one
+         * schedule (Querying and Streaming Reports). */
+        pm->pass_rule = rule;
         emit_rule_reports(pm, rule, now_usec, renewed_mask, out);
+        pm->pass_rule = NULL;
     }
 }
 

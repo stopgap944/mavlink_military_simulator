@@ -427,6 +427,13 @@ struct payload_manager {
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
+    /* The rule the scheduled emission pass is visiting right now, non-NULL
+     * only inside emit_scheduled_reports. Emission is per record, not per
+     * rule: where several rules match one record the shortest interval wins
+     * and the record has one schedule (Querying and Streaming Reports), so a
+     * report route puts a matched record on the wire only for the one rule
+     * that schedules it. */
+    const struct pm_stream_rule *pass_rule;
 };
 
 /* Starts the manager against a configuration. Emits nothing yet: unsolicited
