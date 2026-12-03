@@ -22,7 +22,7 @@ signing switch raised, which until now was proven only through the host seam.
 | A signed host request is accepted and answered | `COMMAND_ACK` ×3, `PAYLOAD_INFO` ×2, `PAYLOAD_CATALOGUE_STATUS`, `PAYLOAD_OPERATION_STATUS` answering `ARM` with `COMPLETED / SUCCESS`, `PAYLOAD_STATE` ×30 |
 | An unsigned frame other than `SETUP_SIGNING` is dropped without an answer | unsigned catalogue pull answered `False`; the identical pull signed answered `mepoch=1 pc=1 fc=2 state=UNAVAILABLE` |
 | `SETUP_SIGNING` is accepted unsigned | sent unsigned with the zero key, and signed traffic worked from then on |
-| Link loss still behaves as §5 says | the backlog opened carrying `iid=2 reason=COMMUNICATION state=ACTIVE`, cleared once the host held the port |
+| Link loss still behaves as §5 says | the backlog opened carrying `iid=2 reason=COMMUNICATION state=CLEAR`, the observation that arrives once the host holds the port; no capture shows the record `ACTIVE`, because a host was always present to clear it |
 
 ## Findings
 

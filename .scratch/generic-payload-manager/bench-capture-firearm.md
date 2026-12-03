@@ -51,7 +51,8 @@ The magazine drained through full-auto, which is what exercises the shared pool.
    and repeated activations are *not* blocked by a held window, which is what makes
    fire-to-fire cycling work. Recorded here for the contract, §inhibit semantics.
 2. **A stale backlog makes the first read of a session misleading**, as the bomb run
-   found; Run A's drain window carried 44 heartbeats and 2 inhibit records in one burst.
+   found; Run A's drain window carried 17 heartbeats and 2 inhibit records in one burst, and the bomb
+   runs drained larger ones (39 and 45 heartbeats), the ring buffer being about a second deep.
    Both harnesses discard it before measuring.
 3. **The pool is process-scoped, so a run does not start at full capacity.** Run B began
    at `rem=28` because Run A had already spent units and this build has no path to a
