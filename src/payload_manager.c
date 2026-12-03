@@ -352,6 +352,30 @@ static void copy_label(char *dst, size_t dst_len, const char *src)
     }
 }
 
+/* The leading fields every report re-stamps: observation time, instance
+ * epoch, the identifiers naming what is reported, the originating system and
+ * component, and the instance-monotonic time basis. The record emitters add
+ * a sequence number and a validity period on top, which the header fill
+ * stamps in the same one place. PAYLOAD_CATALOGUE_STATUS reports the
+ * manager, not a Function, so it fills its own shape by hand. */
+#define PM_FILL_REPORT_IDENTITY(r, pm, fn, now_usec) \
+    do { \
+        (r)->observation_time_usec = (now_usec); \
+        (r)->instance_epoch = (pm)->instance_epoch; \
+        (r)->payload_id = (pm)->cfg->payload_id; \
+        (r)->function_id = (fn)->function_id; \
+        (r)->original_system_id = (pm)->cfg->system_id; \
+        (r)->original_component_id = (pm)->cfg->component_id; \
+        (r)->time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC; \
+    } while (0)
+
+#define PM_FILL_REPORT_HEADER(r, pm, fn, seq, now_usec) \
+    do { \
+        PM_FILL_REPORT_IDENTITY((r), (pm), (fn), (now_usec)); \
+        (r)->report_sequence = (seq); \
+        (r)->valid_for_msec = (fn)->valid_for_msec; \
+    } while (0)
+
 static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
                               uint64_t now_usec, struct pm_emit *out)
 {
@@ -361,15 +385,9 @@ static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
     mavlink_payload_info_t info;
     memset(&info, 0, sizeof(info));
-    info.observation_time_usec = now_usec;
-    info.instance_epoch = pm->instance_epoch;
+    PM_FILL_REPORT_IDENTITY(&info, pm, fn, now_usec);
     info.capability_flags = fn->capability_flags;
-    info.payload_id = pm->cfg->payload_id;
-    info.function_id = fn->function_id;
     info.function_type = fn->function_type;
-    info.original_system_id = pm->cfg->system_id;
-    info.original_component_id = pm->cfg->component_id;
-    info.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
     info.payload_category = pm->cfg->payload_category;
     info.activation_pattern = fn->activation_pattern;
     copy_label(info.payload_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_PAYLOAD_LABEL_LEN,
@@ -452,15 +470,7 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
     struct pm_function_state *st = &pm->functions[fn_index];
     mavlink_payload_state_t state;
     memset(&state, 0, sizeof(state));
-    state.observation_time_usec = now_usec;
-    state.instance_epoch = pm->instance_epoch;
-    state.report_sequence = ++st->report_sequence;
-    state.valid_for_msec = fn->valid_for_msec;
-    state.payload_id = pm->cfg->payload_id;
-    state.function_id = fn->function_id;
-    state.original_system_id = pm->cfg->system_id;
-    state.original_component_id = pm->cfg->component_id;
-    state.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    PM_FILL_REPORT_HEADER(&state, pm, fn, ++st->report_sequence, now_usec);
     state.availability = pm_fault_active(&pm->fault_state)
                              ? PAYLOAD_AVAILABILITY_UNAVAILABLE
                              : PAYLOAD_AVAILABILITY_AVAILABLE;
@@ -510,19 +520,11 @@ static void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
     struct pm_function_state *st = &pm->functions[fn_index];
     mavlink_payload_resource_t r;
     memset(&r, 0, sizeof(r));
-    r.observation_time_usec = now_usec;
-    r.instance_epoch = pm->instance_epoch;
-    r.report_sequence = ++st->resource_report_sequence;
-    r.valid_for_msec = fn->valid_for_msec;
+    PM_FILL_REPORT_HEADER(&r, pm, fn, ++st->resource_report_sequence, now_usec);
     r.replenishment_epoch = pm->pool.replenishment_epoch;
     r.remaining_count = pm->pool.remaining_count;
     r.capacity = pm->cfg->resource_capacity;
-    r.payload_id = pm->cfg->payload_id;
-    r.function_id = fn->function_id;
     r.resource_id = pm->cfg->resource_id;
-    r.original_system_id = pm->cfg->system_id;
-    r.original_component_id = pm->cfg->component_id;
-    r.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
     r.resource_state = pm->pool.remaining_count == 0
                            ? PAYLOAD_RESOURCE_STATE_EXHAUSTED
                            : PAYLOAD_RESOURCE_STATE_AVAILABLE;
@@ -661,12 +663,7 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
     struct pm_inhibit_record *rec = inhibit_record(pm, inhibit_id);
     mavlink_payload_inhibit_t r;
     memset(&r, 0, sizeof(r));
-    r.observation_time_usec = now_usec;
-    r.instance_epoch = pm->instance_epoch;
-    r.report_sequence = report_sequence;
-    r.valid_for_msec = fn->valid_for_msec;
-    r.payload_id = pm->cfg->payload_id;
-    r.function_id = fn->function_id;
+    PM_FILL_REPORT_HEADER(&r, pm, fn, report_sequence, now_usec);
     r.inhibit_id = inhibit_id;
     if (inhibit_id == PM_INHIBIT_ID_SAFE_SEPARATION_TIMER &&
         safe_separation_holds(pm, now_usec)) {
@@ -675,12 +672,9 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
         r.measurement_id = PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
         r.measurement_role = PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR;
     }
-    r.original_system_id = pm->cfg->system_id;
-    r.original_component_id = pm->cfg->component_id;
     /* This device owns the reason for both records: the timer it runs and
      * the link it observes. */
     r.reason_source_component_id = pm->cfg->component_id;
-    r.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
     r.inhibit_state = inhibit_state_of(pm, inhibit_id, rec);
     r.inhibit_reason = inhibit_reason_for(inhibit_id);
     mavlink_msg_payload_inhibit_encode(pm->cfg->system_id, pm->cfg->component_id,
@@ -763,18 +757,10 @@ static void emit_measurement_reports(struct payload_manager *pm,
         }
         mavlink_payload_measurement_t m;
         memset(&m, 0, sizeof(m));
-        m.observation_time_usec = now_usec;
-        m.instance_epoch = pm->instance_epoch;
+        PM_FILL_REPORT_HEADER(&m, pm, fn, report_sequence, now_usec);
         m.value = remaining_sec;
-        m.report_sequence = report_sequence;
-        m.valid_for_msec = fn->valid_for_msec;
-        m.payload_id = pm->cfg->payload_id;
-        m.function_id = fn->function_id;
         m.measurement_id = PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
         m.measurement_kind = PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S;
-        m.original_system_id = pm->cfg->system_id;
-        m.original_component_id = pm->cfg->component_id;
-        m.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
         m.measurement_validity = PAYLOAD_MEASUREMENT_VALIDITY_VALID;
         m.health = PAYLOAD_HEALTH_NOMINAL;
         mavlink_msg_payload_measurement_encode(pm->cfg->system_id,
