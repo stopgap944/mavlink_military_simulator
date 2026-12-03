@@ -246,6 +246,8 @@ void payload_manager_restart_instance(struct payload_manager *pm,
 
     pm->next_operation_record = 0;
     memset(pm->operation_records, 0, sizeof(pm->operation_records));
+    pm->next_released_key = 0;
+    memset(pm->released_keys, 0, sizeof(pm->released_keys));
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
         pm->functions[i].report_sequence = 0;
@@ -1606,6 +1608,53 @@ static int8_t find_running_activation(const struct payload_manager *pm,
     return -1;
 }
 
+/* Whether the request's key is one the round-robin store dropped its outcome
+ * for: still recognised, so a repeat is not run as a new request, but the
+ * outcome is no longer held (Repeated Requests and Records). */
+static bool released_key_known(const struct payload_manager *pm,
+                               const mavlink_payload_operation_request_t *req)
+{
+    for (uint8_t i = 0; i < PM_MAX_RELEASED_KEYS; i++) {
+        const struct pm_released_key *k = &pm->released_keys[i];
+        if (k->used && k->requester_system_id == req->requester_system_id &&
+            k->requester_component_id == req->requester_component_id &&
+            k->session_id == req->session_id && k->request_id == req->request_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Move a record's key to the released store so a later repeat is recognised
+ * but finds no held outcome, when the round-robin reuses its slot. */
+static void release_record_key(struct payload_manager *pm,
+                               const struct pm_operation_record *rec)
+{
+    uint8_t slot = pm->next_released_key;
+    struct pm_released_key *k = &pm->released_keys[slot];
+    k->used = true;
+    k->requester_system_id = rec->requester_system_id;
+    k->requester_component_id = rec->requester_component_id;
+    k->session_id = rec->session_id;
+    k->request_id = rec->request_id;
+    pm->next_released_key = (uint8_t)((slot + 1) % PM_MAX_RELEASED_KEYS);
+}
+
+/* Every field but the key and the descriptor fields the repeat must match for
+ * the recorded outcome to be replayed: a descriptor_revision or
+ * profile_version difference answers PROFILE_MISMATCH instead, and any
+ * difference here answers UNKNOWN + DUPLICATE (Repeated Requests and Records). */
+static bool request_matches_record(const mavlink_payload_operation_request_t *req,
+                                   const struct pm_operation_record *rec)
+{
+    return req->operation == rec->operation &&
+           req->payload_id == rec->payload_id &&
+           req->function_id == rec->function_id &&
+           req->action_id == rec->action_id &&
+           req->property_id == rec->property_id &&
+           req->binding_id == rec->binding_id;
+}
+
 /* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
  * stage and result are passed so the same record answers a fresh request, a
  * duplicate (UNKNOWN/DUPLICATE) and a cancel (recorded outcome, cancel time).
@@ -1703,11 +1752,48 @@ static void handle_operation_request(struct payload_manager *pm,
     rec.requested_instance_epoch = req.instance_epoch;
     rec.descriptor_revision = req.descriptor_revision;
 
-    /* A resend on the same requester, session and request key is answered as a
-     * duplicate and never re-runs the operation, so a lossy link cannot
-     * double-answer or double-apply. */
-    if (find_operation_record(pm, req.requester_system_id, req.requester_component_id,
-                              req.session_id, req.request_id) >= 0) {
+    /* Step 4: a request under the key of a request already recorded is answered
+     * from the record and neither re-run nor re-checked (Repeated Requests and
+     * Records), so the answer never contradicts the recorded request. */
+    int8_t prior = find_operation_record(pm, req.requester_system_id,
+                                         req.requester_component_id, req.session_id,
+                                         req.request_id);
+    if (prior >= 0) {
+        const struct pm_operation_record *found = &pm->operation_records[prior];
+        if (req.descriptor_revision != found->descriptor_revision ||
+            req.profile_version != found->profile_version) {
+            /* descriptor_revision or profile_version differs: REJECTED with
+             * PROFILE_MISMATCH, under the repeat's own status key so it does
+             * not match the recorded request's status. */
+            emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+                                  PAYLOAD_OPERATION_STAGE_REJECTED,
+                                  PAYLOAD_OPERATION_RESULT_PROFILE_MISMATCH, out);
+        } else if (!request_matches_record(&req, found)) {
+            /* A field other than the key and the descriptor differs. */
+            emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
+                                  PAYLOAD_OPERATION_STAGE_UNKNOWN,
+                                  PAYLOAD_OPERATION_RESULT_DUPLICATE, out);
+        } else if (found->result_time_usec == 0) {
+            /* Every field matches but no status has been sent for the request
+             * yet: replay its current (not yet final) stage at the replay time,
+             * there being no recorded result time to age it with. */
+            emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
+                                  found->stage, found->result, out);
+        } else {
+            /* The recorded outcome — the current stage of a request still
+             * running, the final stage and result of one that has finished —
+             * carried at the time the manager originally produced it, so a
+             * resend after a lost final status recovers the outcome without
+             * re-running the operation. */
+            emit_operation_status(pm, found, msg->sysid, msg->compid,
+                                  found->result_time_usec, 0,
+                                  found->stage, found->result, out);
+        }
+        return;
+    }
+    if (released_key_known(pm, &req)) {
+        /* The key is still recognised but its outcome is no longer held:
+         * UNKNOWN with DUPLICATE, and the repeat is not executed. */
         emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                               PAYLOAD_OPERATION_STAGE_UNKNOWN,
                               PAYLOAD_OPERATION_RESULT_DUPLICATE, out);
@@ -1718,6 +1804,19 @@ static void handle_operation_request(struct payload_manager *pm,
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
     rec.target_system_id = msg->sysid;
     rec.target_component_id = msg->compid;
+
+    /* Claim the record slot before the checks run and before anything is
+     * executed, so the request is recorded as soon as it passes steps 1 to 3
+     * whether or not a status ends up being sent for it (Processing Order step
+     * 4). The key the round-robin reuses moves to the released store. */
+    uint8_t record_slot = pm->next_operation_record;
+    if (pm->operation_records[record_slot].used) {
+        release_record_key(pm, &pm->operation_records[record_slot]);
+    }
+    rec.result_time_usec = 0; /* recorded, but no status sent yet */
+    pm->operation_records[record_slot] = rec;
+    pm->next_operation_record =
+        (uint8_t)((record_slot + 1) % PM_MAX_OPERATION_RECORDS);
 
     /* A Function that draws on the pool cannot start an Activation run with
      * nothing to spend, whoever armed it and whatever the other Modes did. */
@@ -1807,6 +1906,7 @@ static void handle_operation_request(struct payload_manager *pm,
             struct pm_operation_record *running = &pm->operation_records[run];
             running->stage = PAYLOAD_OPERATION_STAGE_CANCELLED;
             running->result = PAYLOAD_OPERATION_RESULT_PREEMPTED;
+            running->result_time_usec = now_usec;
             running->preempting_change_source = PAYLOAD_CHANGE_SOURCE_REQUEST;
             running->preempting_system_id = req.requester_system_id;
             running->preempting_component_id = req.requester_component_id;
@@ -1845,6 +1945,8 @@ static void handle_operation_request(struct payload_manager *pm,
     }
     rec.stage = stage;
     rec.result = result;
+    /* The status is produced now, so the record ages a replay from this time. */
+    rec.result_time_usec = now_usec;
 
     emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                           stage, result, out);
@@ -1870,9 +1972,8 @@ static void handle_operation_request(struct payload_manager *pm,
         }
     }
 
-    pm->operation_records[pm->next_operation_record] = rec;
-    pm->next_operation_record =
-        (uint8_t)((pm->next_operation_record + 1) % PM_MAX_OPERATION_RECORDS);
+    /* Update the record claimed early with the outcome actually reported. */
+    pm->operation_records[record_slot] = rec;
 }
 
 static void handle_operation_cancel(struct payload_manager *pm,
@@ -1935,6 +2036,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
             struct pm_operation_record *running = &pm->operation_records[run];
             running->stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
             running->result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+            running->result_time_usec = now_usec;
             emit_operation_status(pm, running,
                                   running->target_system_id,
                                   running->target_component_id,

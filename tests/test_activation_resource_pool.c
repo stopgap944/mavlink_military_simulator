@@ -448,8 +448,10 @@ static void test_duplicate_activate_while_executing_is_answered_duplicate(void)
     inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 902, 55, 2120000ULL, &out);
     mavlink_payload_operation_status_t s;
     CHECK(find_status(&out, 902, &s));
-    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
-    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNKNOWN);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+    /* Ticket 02 (Repeated Requests and Records): a repeat of a still-running
+     * request answers its current stage (EXECUTING), not a duplicate pair. */
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
 
     /* The in-flight run still completes normally afterwards. */

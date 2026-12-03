@@ -191,8 +191,11 @@ static void test_duplicate_request_is_answered_as_duplicate(void)
     mavlink_payload_operation_status_t s;
     mavlink_msg_payload_operation_status_decode(
         emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
-    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
-    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    /* Ticket 02 (Repeated Requests and Records): a repeat under a recorded key
+     * is answered with the recorded COMPLETED/SUCCESS, not a flat duplicate
+     * pair; the no-state-report check above still proves it did not re-run. */
     /* The duplicate does not re-run the operation: no new state report. */
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
     CHECK(s.request_id == 141 && s.session_id == 55);

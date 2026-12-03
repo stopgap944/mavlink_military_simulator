@@ -20,7 +20,8 @@ set(PGM_TEST_SUITES
   safe_separation_inhibit
   epochs_restart
   fault_injection
-  firearm_and_dropper)
+  firearm_and_dropper
+  resend_recorded_status)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

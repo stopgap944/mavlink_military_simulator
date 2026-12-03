@@ -25,10 +25,22 @@
  * capability, so a change and a due rule can land more copies on one tick. */
 #define PM_MAX_EMIT 16
 #define PM_MAX_STREAM_RULES 8
-/* Recent operation requests held for duplicate suppression and to answer a
- * cancellation from the recorded outcome. A single client on the bench link
- * does not outrun this; the slot is reused round-robin once it wraps. */
-#define PM_MAX_OPERATION_RECORDS 4
+/* Recent operation requests held so that a repeat under the recorded key is
+ * answered from the record — the recorded final stage and result of a finished
+ * request, the current stage of one still running — rather than a flat
+ * duplicate pair, and to answer a cancellation from the recorded outcome.
+ * Sized to hold every outcome a single resending link on the bench can have
+ * outstanding and recently finished at once, so a resend sent to recover a
+ * lost final status still finds its outcome; the slot is reused round-robin
+ * once it wraps and the overwritten key moves to the released-key store. A
+ * capacity, not a protocol contract (Repeated Requests and Records). */
+#define PM_MAX_OPERATION_RECORDS 16
+/* Keys whose record the round-robin store has overwritten to make room. The
+ * key is still recognised, so a repeat under it is not run as a new request,
+ * but its outcome is no longer held and the repeat answers UNKNOWN +
+ * DUPLICATE. A bounded approximation of the spec's separate outcome store for
+ * a full record set; a capacity, not contract. */
+#define PM_MAX_RELEASED_KEYS 8
 #define PM_HEARTBEAT_INTERVAL_USEC 1000000ULL
 
 /* The reports a client can install a stream rule for, in the order
@@ -316,6 +328,11 @@ struct pm_operation_record {
     uint32_t descriptor_revision;
     uint8_t stage;                 /* PAYLOAD_OPERATION_STAGE, the recorded outcome */
     uint16_t result;               /* PAYLOAD_OPERATION_RESULT, the recorded outcome */
+    /* The monotonic time the manager produced the last status it reported for
+     * this request, so a replay carries that original time rather than the
+     * replay's (Repeated Requests and Records). Zero means no status has been
+     * sent for the request yet, so the replay carries the replay time. */
+    uint64_t result_time_usec;
     /* Next hop recorded from the request's packet source, so a status for a
      * run that ends on a later tick reaches the same address as the answer
      * sent at request time. */
@@ -326,6 +343,18 @@ struct pm_operation_record {
     uint8_t preempting_change_source;  /* PAYLOAD_CHANGE_SOURCE */
     uint8_t preempting_system_id;
     uint8_t preempting_component_id;
+};
+
+/* A request key whose record the round-robin store overwrote to make room:
+ * the key stays recognised so a repeat is not run as a new request, but the
+ * outcome is no longer held, so the repeat answers UNKNOWN + DUPLICATE
+ * (Repeated Requests and Records). */
+struct pm_released_key {
+    bool used;
+    uint8_t requester_system_id;
+    uint8_t requester_component_id;
+    uint32_t session_id;
+    uint32_t request_id;
 };
 
 struct payload_manager {
@@ -348,6 +377,8 @@ struct payload_manager {
     uint16_t selected_function_id; /* which Function the operator input drives */
     uint8_t next_operation_record;
     struct pm_operation_record operation_records[PM_MAX_OPERATION_RECORDS];
+    struct pm_released_key released_keys[PM_MAX_RELEASED_KEYS];
+    uint8_t next_released_key;
     struct pm_function_state functions[PM_MAX_FUNCTIONS];
     /* The one payload-level resource pool the resource-capable Functions
      * spend from. */
