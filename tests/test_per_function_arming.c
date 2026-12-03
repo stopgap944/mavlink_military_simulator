@@ -227,9 +227,13 @@ static void test_selecting_a_different_function_emits_nothing(void)
     inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 121, 55, 2000000ULL, &out);
     CHECK(find_payload_state(&out, 1, &(mavlink_payload_state_t){0}));
 
-    /* Move the operator input to drive the other Mode: nothing goes out. */
-    payload_manager_select_function(&pm, 2, &out);
-    CHECK(out.count == 0);
+    /* Move the operator input to drive the other Mode: nothing goes out.
+     * The selection takes no emit collection — it has nothing to put in
+     * one — so the proof is on the wire: the next tick at the same instant
+     * carries no state report for the move. */
+    payload_manager_select_function(&pm, 2);
+    payload_manager_tick(&pm, 2000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
 
     /* And the arm that was already in place is undisturbed. */
     inject_request_state(1, 2100000ULL, &out);

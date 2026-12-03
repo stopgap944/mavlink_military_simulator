@@ -466,9 +466,10 @@ bool payload_manager_needs_restart(const struct payload_manager *pm);
 
 /* Moves which Function an operator input drives. This is a local act on the
  * device: it changes no Function's arming and emits nothing at all, which is
- * why changing the selected Mode can never arm or disarm anything. */
+ * why changing the selected Mode can never arm or disarm anything. It takes
+ * no emit collection because it has nothing to put in one. */
 void payload_manager_select_function(struct payload_manager *pm,
-                                     uint16_t function_id, struct pm_emit *out);
+                                     uint16_t function_id);
 
 /* One inbound MAVLink message from the bench link. The core answers what it
  * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,

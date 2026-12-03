@@ -1543,9 +1543,8 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
 }
 
 void payload_manager_select_function(struct payload_manager *pm,
-                                     uint16_t function_id, struct pm_emit *out)
+                                     uint16_t function_id)
 {
-    out->count = 0;
     pm->selected_function_id = function_id;
 }
 
