@@ -5,7 +5,7 @@ gets one stream of that record, at the shortest of the intervals that match it �
 intervals. Scheduling becomes something the manager resolves per record rather than something each rule
 does on its own.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Querying and Streaming Reports ("Where several rules
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Querying and Streaming Reports ("Where several rules
 match one record, the shortest interval wins, and the record has one schedule").
 
 **Blocked by:** None (can start immediately). Gates 12.

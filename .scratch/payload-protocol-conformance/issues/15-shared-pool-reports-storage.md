@@ -5,9 +5,9 @@ becomes visible on the wire as a measurement, without pulling typed profile oper
 can watch the shared resource move by pulling one measurement, and can tell it apart from the Safe
 separation countdown it already reports.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Querying and Streaming Reports and § Existing MAVLink
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Querying and Streaming Reports and § Existing MAVLink
 Services (a measurement carries only readings no standard message represents; the catalogue is the inventory);
-the measurement kind in `lib/military.xml`.
+the measurement kind in `deps/mavlink-military/military.xml`.
 
 **Blocked by:** None (can start immediately).
 

@@ -5,7 +5,7 @@ request, and the report says the Function itself was the cause. The capability i
 Function of the bomb row, so today the simulator promises a thing it never demonstrates — and a Client
 reading the flag has no way to check it is being told the truth.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations (self-activation and the change source of
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations (self-activation and the change source of
 the most recent lifecycle change), § Report Renewal and Display (a Self-activating Function is kept current
 in any state).
 

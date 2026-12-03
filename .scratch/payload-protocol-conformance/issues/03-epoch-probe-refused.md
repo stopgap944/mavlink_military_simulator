@@ -5,7 +5,7 @@ to find out which Instance it is talking to, the answer is the refusal the Proce
 successful completion. The probe changes nothing and completes nothing; it exists so its status can name
 the current Instance epoch.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Processing Order step 6, § Instance Changes.
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Processing Order step 6, § Instance Changes.
 
 **Blocked by:** None (can start immediately).
 

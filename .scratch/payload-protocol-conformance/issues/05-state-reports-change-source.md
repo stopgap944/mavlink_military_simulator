@@ -4,7 +4,7 @@
 who, when a request did it. Today the field that carries the cause is never set, so a Client cannot tell
 its own arming from another Client's, from the Payload's own act, or from manager policy.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations (`PAYLOAD_STATE` carries the change
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations (`PAYLOAD_STATE` carries the change
 source and the requester of the most recent lifecycle change).
 
 **Blocked by:** None (can start immediately).

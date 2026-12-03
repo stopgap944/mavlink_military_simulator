@@ -5,7 +5,7 @@ Status: ready-for-agent
 ## Problem Statement
 
 The simulator was built and verified against the forty-five sequence diagrams, and it passes every
-one of those checks. But the normative prose of the protocol — `lib/docs/en/services/generic_payload.md`,
+one of those checks. But the normative prose of the protocol — `deps/mavlink-military/docs/en/services/generic_payload.md`,
 vendored in this repo at the very commit the dialect is pinned to, and never read during the first
 fourteen tickets — says things the diagrams do not. Reading it turns up eight places where a Client
 written to the spec sees something other than what the spec promises it:
@@ -121,7 +121,7 @@ ordering is equally legal.
 39. As a maintainer, I want each deliberate departure from a diagram recorded with the clause that permits it, so that the next reader does not mistake latitude for a bug.
 40. As a maintainer, I want the emit batch and operation-record capacities treated as capacities rather than contract, so that growing them for this pass does not read as a protocol change.
 41. As a future simulated payload, I want the Activation duration to be a row of the payload table scaled by the existing bench knob, so that a new payload picks its own timings and a capture still runs fast.
-42. As an auditor, I want every behaviour in this pass traced to a named section of `lib/docs/en/services/generic_payload.md`, so that conformance is checkable against vendored text rather than against anyone's summary.
+42. As an auditor, I want every behaviour in this pass traced to a named section of `deps/mavlink-military/docs/en/services/generic_payload.md`, so that conformance is checkable against vendored text rather than against anyone's summary.
 43. As an agent picking up a ticket, I want each fix stated as the clause it satisfies and the emitted frame that proves it, so that I can implement and verify without re-reading the whole protocol.
 
 ## Implementation Decisions
@@ -267,11 +267,11 @@ ordering is equally legal.
 
 ## Further Notes
 
-- `lib/docs/en/services/generic_payload.md` is the authority for this pass and is already in the repo at the
+- `deps/mavlink-military/docs/en/services/generic_payload.md` is the authority for this pass and is already in the repo at the
   dialect pin, so every claim in it is checkable offline and version-locked. Section names used above —
   *Operations*, *Processing Order*, *Stops*, *Instance Changes*, *Repeated Requests and Records*,
   *Querying and Streaming Reports*, *Command Results*, *Incomplete Exchanges*, *Report Renewal and Display*,
-  *Discovery* — are the citations tickets should carry. `lib/docs/en/services/payload_metadata.md` covers the
+  *Discovery* — are the citations tickets should carry. `deps/mavlink-military/docs/en/services/payload_metadata.md` covers the
   catalogue material left out of scope.
 - The sequence diagrams stay useful and stay in the interface control document map, but they are now known
   to be illustrations, not the contract. Two specific misreadings to correct wherever they appear: the

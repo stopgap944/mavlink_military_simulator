@@ -4,7 +4,7 @@
 operation as successfully completed but never reaches the spent-looking lifecycle state, so a Client cannot
 mistake it for something used up. The dialect names the pattern; no row uses it yet.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations (activation-pattern table, the
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations (activation-pattern table, the
 indefinitely-repeatable row: never the completed state).
 
 **Blocked by:** None (can start immediately).

@@ -6,7 +6,7 @@ before it says yes; when it does not, the existing rules are left exactly as the
 later, rules are suspended to make room and the Client is told, in rate-limited text, both when that
 happens and when a rule comes back.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Querying and Streaming Reports (budget, reserve and
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Querying and Streaming Reports (budget, reserve and
 maximum inventory; the worst-case load computation; suspension order; the rate-limited status text).
 
 **Blocked by:** 11 (Overlapping Stream rules give each record one schedule).

@@ -5,7 +5,7 @@ request once operation has begun, reports that it is running, and completes the 
 stopped. The dialect names this pattern and the pattern table describes it, but no row uses it, so the
 running state and the stop exchange are never exercised.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations (activation-pattern table, the continuous
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations (activation-pattern table, the continuous
 row).
 
 **Blocked by:** 06 (Activations take real time, and the stages show it).

@@ -5,7 +5,7 @@ bound, and the answer can be a refusal that says the device has not decided yet 
 arriving, and still taking effect, afterwards. Before this ticket the exchange has no room to be interesting:
 nothing runs long enough to be cancelled while it is running.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Stops (the response bound, the refusal at the bound,
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Stops (the response bound, the refusal at the bound,
 a later decision reported with the cancelling and cancelled stages).
 
 **Blocked by:** 06 (Activations take real time, and the stages show it).

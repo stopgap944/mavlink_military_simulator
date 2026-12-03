@@ -6,7 +6,7 @@ prefactor the cancellation, continuous-operation and fault-ending tickets all ne
 there is nowhere for those behaviours to happen. A Function that wants the old behaviour configures a zero
 duration and keeps it.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations (activation-pattern table; the stage and
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations (activation-pattern table; the stage and
 result pairs a receiver will not discard).
 
 **Blocked by:** None (can start immediately). Gates 07, 08, 09 and 14.

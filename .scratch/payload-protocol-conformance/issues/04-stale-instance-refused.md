@@ -6,7 +6,7 @@ second round trip. A request the old Instance had already accepted ends as a fai
 rather than being carried out on a replacement Payload that never heard of it. Note that epoch 0 counts as
 stale, which is a change for the Client side as much as for the simulator.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Processing Order step 8, § Instance Changes.
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Processing Order step 8, § Instance Changes.
 
 **Blocked by:** None (can start immediately). Related to 03: the refusal is what makes the probe worth
 sending, but neither gates the other.

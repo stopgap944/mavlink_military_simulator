@@ -6,7 +6,7 @@ departments has been carrying several entries that are not departures at all, an
 deviations things the sequence diagrams drew as illustration. A reader should finish either document without
 having to work out for themselves whether a behaviour is a bug, a choice, or a rule.
 
-**Clause:** Every section of `lib/docs/en/services/generic_payload.md` cited by tickets 01 to 16, so this
+**Clause:** Every section of `deps/mavlink-military/docs/en/services/generic_payload.md` cited by tickets 01 to 16, so this
 ticket is where those citations land.
 
 **Blocked by:** 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16 — every other ticket in this

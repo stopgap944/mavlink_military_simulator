@@ -5,7 +5,7 @@ only ever answer accepted, unsupported, or the carrier-only result, so a Client 
 does not exist is told "accepted" and hears nothing, and a Client that sends a fractional interval is told
 "accepted" and gets a wildcard. Both mistakes cost the Client a round trip to discover.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Command Results (the condition-to-result table) and
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Command Results (the condition-to-result table) and
 § Querying and Streaming Reports (selector parameter values).
 
 **Blocked by:** None (can start immediately).

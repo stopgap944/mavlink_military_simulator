@@ -7,7 +7,7 @@ real Client, and it exercises — from the reading side — the results table an
 pass changes. Its two stated assumptions, component metadata and 50 Hz, land squarely on things this pass
 touches, so they get settled here rather than left in a comment block.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Discovery, § Querying and Streaming Reports, § Command
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Discovery, § Querying and Streaming Reports, § Command
 Results.
 
 **Blocked by:** 01 (Pin the dialect base and take the standard half from mainline), 12 (An over-subscribed

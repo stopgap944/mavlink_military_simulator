@@ -6,7 +6,7 @@ final stage and result for a finished request, the current stage for one still r
 the manager originally produced it. This is the one case the resend mechanism exists for, and today it is
 the one case answered wrongly.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Repeated Requests and Records, § Operations.
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Repeated Requests and Records, § Operations.
 
 **Blocked by:** None (can start immediately).
 

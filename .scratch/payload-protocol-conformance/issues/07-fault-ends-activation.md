@@ -4,7 +4,7 @@
 failure rather than finishing successfully, which is the only way a failed Activation can be told apart
 from a successful one. Before this ticket a fault could only refuse operations that had not started.
 
-**Clause:** `lib/docs/en/services/generic_payload.md` § Operations ("One that a fault ends reports FAILED
+**Clause:** `deps/mavlink-military/docs/en/services/generic_payload.md` § Operations ("One that a fault ends reports FAILED
 with FAULT").
 
 **Blocked by:** 06 (Activations take real time, and the stages show it).
