@@ -8,3 +8,4 @@ build/
 .claude/
 src.zip
 python_client/
+__pycache__/
