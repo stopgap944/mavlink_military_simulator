@@ -11,12 +11,29 @@ the measurement kind in `deps/mavlink-military/military.xml`.
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** dropped — premise checked against the dialect and rejected; the reading it wanted is already on the wire
 
-- [ ] The row whose Modes share a pool publishes a measurement of the storage-information kind alongside that pool
-- [ ] It is sent on request and on schedule, and outside the schedule only when its validity or its health changes
-- [ ] A change-driven measurement report is throttled to at most once per half its validity period, and comes from the reserve
-- [ ] It is pullable by its own measurement selector and is not conflated with the Safe separation countdown
-- [ ] Its value moves with the pool, so a Client can see the shared resource change without watching the resource report
-- [ ] A listed measurement with no report for the current Instance is treated as not reported, never as a default value
-- [ ] Capture: the storage measurement pulled by its own selector on the wire
+## Comments
+
+Checked before any work was spent on it, and it does not hold:
+
+- `PAYLOAD_MEASUREMENT_KIND` in `deps/mavlink-military/military.xml` has no storage entry at all. Its
+  fourteen entries are `UNKNOWN`, `TEMPERATURE_C`, `VOLTAGE_V`, `DISTANCE_M`, `PRESSURE_PA`, `SPEED_M_S`,
+  `ACCELERATION_M_S2`, `DURATION_S`, `CURRENT_A`, `POWER_W`, `FREQUENCY_HZ`, `DATA_RATE_BPS`,
+  `DURATION_REMAINING_S` and `RESERVED`. There is no "storage-information kind" to publish.
+- `STORAGE_INFORMATION` is the standard MAVLink storage message, and the protocol page mentions it exactly
+  once: the *Shared Resource Exhausted* scene, where a recorder shares storage with a survey sensor. That
+  scene is a `PROFILE` operation with `action_id`, `binding_id` and a JSON `input` — typed profile
+  operations, which this pass puts out of scope.
+- The clause ticket 15 cites is the one that argues against it. § Existing MAVLink Services:
+  "`PAYLOAD_MEASUREMENT` carries only readings that no standard message represents". A shared Unit pool
+  *is* represented by a standard message, so a measurement of it would duplicate rather than express.
+- That message is already emitted and already captured. The firearm bench run shows
+  `PAYLOAD_RESOURCE ... rem=0 cap=30 state=EXHAUSTED`
+  (`.scratch/generic-payload-manager/bench-capture-firearm.md`), which is user story 31's reading, on the
+  wire, with a transcript.
+
+So story 31 is satisfied as things stand. The only duty left here is to say so in the interface control
+document — that `PAYLOAD_RESOURCE` is the carrier for a shared pool, and that the storage scene in the
+diagrams belongs to typed profile operations — which folds into ticket 17.
+

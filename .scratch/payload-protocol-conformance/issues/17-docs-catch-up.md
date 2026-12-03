@@ -18,7 +18,8 @@ set, so the documents describe the finished device.
 - [ ] The arming-only Inhibit gate is flagged against the diagram that refuses an activation, naming the unpublished catalogue prevents list as the reason and ADR-0005 as what keeps that list absent
 - [ ] The probe refusal and the epoch-0 staleness rule are recorded as Client-visible changes, each with the change a Client needs
 - [ ] The diagram map is corrected: the accepted stage shown as illustration, the acknowledgement ordering no longer listed as a deviation, and the rows this pass makes match moved out of the differences table
-- [ ] The wire surface section records the new traffic: the status text, the cancelling stage, the two new activation patterns, the storage measurement, and every result the manager can now refuse with
+- [ ] The wire surface section records the new traffic: the status text, the cancelling stage, the two new activation patterns, and every result the manager can now refuse with
+- [ ] The wire surface section says plainly that `PAYLOAD_RESOURCE` is the carrier for a shared Unit pool, and that the *Shared Resource Exhausted* storage scene in the diagrams belongs to typed profile operations and so is out of scope here — the finding that dropped ticket 15
 - [ ] Every behaviour introduced in this pass is traced to the section of the vendored protocol page that requires or permits it
 - [ ] The client guide's worked session matches the wire after the pass, its transcript replaced from a post-pass capture
 - [ ] Nothing in either document contradicts the eight fixes or the latitude list when re-read cold
