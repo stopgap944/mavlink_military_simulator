@@ -41,6 +41,12 @@ Where the documents landed: `docs/interface-control-document.md` (the contract),
 `GLOSSARY.md` gained four terms the contract needed and the glossary lacked: Manager epoch, Inhibit
 record, Stream rule, Renewal duty.
 
+**Later, superseded.** The throwaway note has been replaced by
+`docs/client-interface-guide.md` and deleted: the client effort started, so the note had done its
+job, exactly as this ticket's own box expected. The guide keeps everything the note carried, adds the
+behaviour found on hardware afterwards, and maps the upstream sequence diagrams against what the
+device really does.
+
 Ambiguities and gaps found while writing, in the order they matter:
 
 - **The reverse-domain keys had no source.** The dialect puts `privateTypeKey` in the catalogue

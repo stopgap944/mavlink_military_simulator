@@ -11,8 +11,13 @@ Replenishment, Instance, Inhibit record, Stream rule, Renewal duty, Manager epoc
 link, Safe separation timer, Fail-safe, Private function, Display label.
 
 Source of truth for behaviour is the payload manager core (`src/payload_manager.h`,
-`src/payload_manager.c`). This document records what its thirteen implementation tickets
+`src/payload_manager.c`). This document records what its fourteen implementation tickets
 decided; the tickets are under `.scratch/generic-payload-manager/`.
+
+**If you are writing the Client rather than the firmware**, read
+`docs/client-interface-guide.md` first: same contract, ordered by what a client does, with the
+flows checked against captured hardware and mapped against the upstream sequence diagrams. This
+document stays the authority when the two disagree.
 
 ---
 
@@ -541,6 +546,7 @@ Each of these is a deviation, with its reason. Do not repair one without reading
 | `PAYLOAD_OPERATION_STATUS` is the only answer to an operation request; a `COMMAND_ACK` is never sent for one. | The protocol's own correlation rules: operation status carries the Instance, the stage, the result and the preemption fields a `COMMAND_ACK` cannot. |
 | A `PAYLOAD_RESOURCE` pull ignores the record selector of §6: a `resource_id` the Payload does not have still answers its pool. The inhibit and measurement pulls honour it. | Every row here owns one pool with one `resource_id`, so the selector cannot distinguish anything today, and honouring it would only answer nothing where the pool is the true answer. Fix it when a Payload carries more than one pool, not before. Recorded from the hardware capture rather than found in review. |
 | `ARMING`, `ACTIVE` and `DEACTIVATING` are never reported. What the device reports is `DISARMED`, `ARMED`, `ACTIVATING` (for one tick) and `COMPLETED`. | These are simulated device types: arming and firing are instantaneous, so the Activation run completes on the first tick strictly later than the request and the intermediate states have no duration to be seen in. They are reserved for hardware with real travel time — which needs the activation-duration field of §18 — not oversights. The renewal duty already treats all five live states as live, and the heartbeat mirror rule (§2) ranks the full ladder, so a type that does report them needs no rule change. Deliberate; confirm with the owner before any "fix" adds a fake duration. |
+| The operation stages are a subset: `EXECUTING`, `COMPLETED`, `REJECTED` and `CANCELLED` are emitted, while `RECEIVED`, `ACCEPTED`, `FAILED` and `CANCELLING` never are. | Same cause as the row above — nothing here runs long enough to be received, accepted and cancelled in turn, so a request is answered on the tick it is taken. Written down because every upstream sequence diagram shows an `ACCEPTED` stage, so its absence reads as a gap rather than a choice: a Client must not wait for `ACCEPTED`, since the first stage of a successful activation is `EXECUTING`, whose `result` is `UNKNOWN` because the result carries nothing until the stage says so. Distinct from a `COMMAND_ACK` `result=ACCEPTED`, which means a command was accepted. |
 
 ## 16. Payload type selection
 
