@@ -1,0 +1,100 @@
+=== initial drain (discarded backlog burst, first 1.0 s) ===
+  drained 41 frames: {'HEARTBEAT': 39, 'PAYLOAD_INHIBIT': 2}
+  drain inhibit record: fn=1 iid=2 seq=20 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  drain inhibit record: fn=2 iid=2 seq=20 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  bad/resync bytes: 33
+
+=== timesync request (TIMESYNC tc1=0) -> answered from the report clock ===
+  [  1.160] TIMESYNC                     tc1=4660 ts1=1784683000000
+  [  1.466] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== enumerate: PAYLOAD_INFO wildcard (cmd 512 id 53100, sel 0/0/0) ===
+  [  2.364] PAYLOAD_INFO                 pl=11 fn=1 type=65534 caps=511 pat=15 ep=1 plabel='bomb' flabel='command-detonate'
+  [  2.364] PAYLOAD_INFO                 pl=11 fn=2 type=65534 caps=1023 pat=15 ep=1 plabel='bomb' flabel='proximity'
+  [  2.364] COMMAND_ACK                  cmd=512 result=0
+  [  2.464] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [  3.465] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== catalogue status: REQUEST_MESSAGE id 53107 (sel 0/0/0) ===
+  [  3.866] PAYLOAD_CATALOGUE_STATUS     mepoch=1 pc=1 fc=2 seq=4 state=UNAVAILABLE digest0=allzero
+  [  3.866] COMMAND_ACK                  cmd=512 result=0
+  [  4.468] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== one-shot state on request: REQUEST_MESSAGE id 53101 fn 1 ===
+  [  5.369] PAYLOAD_STATE                fn=1 ep=1 seq=15 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  [  5.369] COMMAND_ACK                  cmd=512 result=0
+  [  5.470] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [  6.470] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== one-shot resource on request: REQUEST_MESSAGE id 53102 (wildcard) ===
+  [  6.873] PAYLOAD_RESOURCE             fn=1 res=1 seq=2 rem=0 cap=1 rep=1 state=EXHAUSTED
+  [  6.873] PAYLOAD_RESOURCE             fn=2 res=1 seq=1 rem=0 cap=1 rep=1 state=EXHAUSTED
+  [  6.874] COMMAND_ACK                  cmd=512 result=0
+  [  7.474] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== one-shot inhibit on request: REQUEST_MESSAGE id 53103 (wildcard) ===
+  [  8.377] PAYLOAD_INHIBIT              fn=1 iid=1 seq=4 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [  8.377] PAYLOAD_INHIBIT              fn=2 iid=1 seq=4 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [  8.377] PAYLOAD_INHIBIT              fn=1 iid=2 seq=21 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  8.378] PAYLOAD_INHIBIT              fn=2 iid=2 seq=21 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  8.378] COMMAND_ACK                  cmd=512 result=0
+  [  8.478] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [  9.478] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== one-shot measurement on request: REQUEST_MESSAGE id 53104 (wildcard) ===
+  [  9.883] COMMAND_ACK                  cmd=512 result=0
+  [ 10.492] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== arm fn 2 (proximity): per-Function arm -> ARMED + renewal ===
+  [ 11.388] PAYLOAD_OPERATION_STATUS     op=ARM stage=COMPLETED result=SUCCESS fn=2 req=1007233926 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 11.388] PAYLOAD_STATE                fn=2 ep=1 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 11.489] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 11.889] PAYLOAD_STATE                fn=2 ep=1 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 12.390] PAYLOAD_STATE                fn=2 ep=1 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 12.490] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 12.890] PAYLOAD_STATE                fn=2 ep=1 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 13.390] PAYLOAD_STATE                fn=2 ep=1 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 13.490] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== activate fn 2: store already spent -> wrong-state + exhausted ===
+  [ 13.891] PAYLOAD_STATE                fn=2 ep=1 seq=6 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 13.891] PAYLOAD_OPERATION_STATUS     op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=1007233927 sess=1 redep=0 curep=1 tgt=(1,0)
+  [ 13.891] PAYLOAD_RESOURCE             fn=2 res=1 seq=2 rem=0 cap=1 rep=1 state=EXHAUSTED
+  [ 14.392] PAYLOAD_STATE                fn=2 ep=1 seq=7 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 14.492] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 14.893] PAYLOAD_STATE                fn=2 ep=1 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 15.393] PAYLOAD_STATE                fn=2 ep=1 seq=9 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+
+=== install measurement stream rule (cmd 511 id 53104, 0.5s, wildcards) ===
+  [ 15.395] COMMAND_ACK                  cmd=511 result=0
+  [ 15.495] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 15.896] PAYLOAD_STATE                fn=2 ep=1 seq=10 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 16.396] PAYLOAD_STATE                fn=2 ep=1 seq=11 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 16.496] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 16.896] PAYLOAD_STATE                fn=2 ep=1 seq=12 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 17.397] PAYLOAD_STATE                fn=2 ep=1 seq=13 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 17.497] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+
+=== remove measurement rule (cmd 511 id 53104, interval -1, wildcards) ===
+  [ 17.898] PAYLOAD_STATE                fn=2 ep=1 seq=14 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 17.899] COMMAND_ACK                  cmd=511 result=0
+  [ 18.400] PAYLOAD_STATE                fn=2 ep=1 seq=15 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 18.500] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 18.900] PAYLOAD_STATE                fn=2 ep=1 seq=16 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 19.405] PAYLOAD_STATE                fn=2 ep=1 seq=17 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  [ 19.501] HEARTBEAT                    type=0 ap=8 base=0 custom=COMPLETED status=4
+  [ 19.901] PAYLOAD_STATE                fn=2 ep=1 seq=18 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+
+################ SUMMARY ################
+capture span: 20.40 s, 59 frames total, 33 bad/resync
+message kinds seen (count):
+  COMMAND_ACK                    8
+  HEARTBEAT                      19
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                4
+  PAYLOAD_OPERATION_STATUS       2
+  PAYLOAD_RESOURCE               3
+  PAYLOAD_STATE                  19
+  TIMESYNC                       1
+heartbeat count: 19, intervals: [0.998, 1.001, 1.002, 1.003, 0.999, 1.004, 1.004, 1.0, 1.014, 0.997, 1.001, 1.001, 1.002, 1.003, 1.001, 1.001, 1.003, 1.001]

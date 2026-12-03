@@ -348,9 +348,10 @@ Function-scoped query always answers, and the Client deduplicates on the resourc
 Reports use the instance-monotonic time basis (`PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC`) backed
 by the device uptime clock. Every state, inhibit and measurement report carries
 `observation_time_usec`, `time_basis` and `valid_for_msec`, so a Client ages a report from the wire
-alone and needs no real-time clock on the device. `TIMESYNC` is answered only for an initial request — `tc1` zero — with the
-answer echoing `ts1` and carrying the device clock, converted to nanoseconds, in `tc2`. A
-`TIMESYNC` with `tc1` already filled is the Client's echo and is not answered.
+alone and needs no real-time clock on the device. `TIMESYNC` is answered only for an initial request — `tc1` zero —
+where the answer echoes the request's `ts1` into its own `tc1` and carries the device
+clock, converted to nanoseconds, in its own `ts1`. A `TIMESYNC` with `tc1` already filled
+is the Client's echo and is not answered.
 
 Freshness is the Client's to compute. A stale `ACTIVE` inhibit record means hold, never
 readiness; readiness is a fresh report showing `CLEAR`.
@@ -596,26 +597,46 @@ on `CONFIG_THREAD_ANALYZER` for it in the log), the Teensies check in hardware t
 hardware guard — this Zephyr no longer has a `THREAD_STACK_OVERFLOW_CHECK` option. For
 maintainers: nothing may live on the mav thread's 2048 bytes without fitting its budget.
 
-**Still pending on hardware** — bench-link acceptance, ticket 13, which has no capture recorded
-yet:
+**Proven on the bench link (ticket 13)** — captured on the bomb image (faults off,
+signing off, scale 1.0); evidence in `.scratch/generic-payload-manager/bench-capture-bomb.md`:
 
-- the physical power-cycle survival of the stored epoch. Through the seam this is proven against
-  a store that outlives the manager; the battery-backed register does not satisfy it.
-- the real reboot dropping and restoring the link, with the host re-enumerating, the gap visible
-  in the log, and the Instance epoch moving forward across it. The default mode is implemented;
-  the observable gap is not yet captured.
-- interoperation with a bench host in both signing positions. Proven at the seam; a live
-  bench-link log is still board acceptance.
-- the bench capture of the wire surface itself: a bomb run containing exactly the intended
-  message set, the firearm and dropper runs confirming the same surface with their own Functions
-  and counts, and the deliberately-not-sent list of §14 verified absent.
-- a fault run showing the fault expressed across health, availability and its inhibit record on
-  the wire rather than only in the core's state.
-- the link-loss trigger is wired: the board polls the CDC-ACM DTR line on each 100 ms poll
-  and reports it as the observation (§5) — the only link state a CDC-ACM device-side port
-  can actually see, not a signal invented to read always present. What remains for the
-  bench capture is the record raising and clearing around the host really closing and
-  reopening the port.
+- the wire surface of a bomb run is exactly the intended set of §14: every one of the ten
+  sent kinds appeared with the contract's field values, and no unexpected kind appeared.
+  `TIMESYNC` is seen answering a `tc1=0` request and reports the device clock in ns;
+  `PAYLOAD_MEASUREMENT` is seen streaming the safe separation countdown once a rule is
+  installed and is silent on a one-shot pull with no window, as §5 and §6 require.
+- the deliberately-not-sent list of §14 is verified absent over the whole capture
+  including the open-time backlog: no ESAD frame, no `FILE_TRANSFER_PROTOCOL`, no
+  component-metadata exchange, no event message, no operator-control/control-status
+  message, no typed-profile traffic.
+- interoperation with a real bench host **with signing off**: a live round trip —
+  enumeration, catalogue status, one-shot pulls, arm/activate/arming-refused, rule
+  install and remove — all answered correctly on unsigned frames.
+- the heartbeat is 1 Hz and its `custom_mode` mirror rule advances with the most advanced
+  Function across the run (§2).
+- the link-loss record (CDC-ACM DTR, §5) clears on each host open: every attach's backlog
+  carried its `CLEAR` observation and arming succeeded, which an active record would
+  refuse; its `report_sequence` climbs across successive open/close cycles, the trace of
+  a raise-then-clear each time the host drops and retakes the port.
+
+**Still pending on hardware** — what this fault-off, bomb-only, unrebootable capture could
+not show:
+
+- the firearm run and the dropper run confirming the same surface with their own Functions
+  and counts. Only the bomb image is flashed and the Program button cannot be pressed, so
+  these need a rebuild-and-flash of each type.
+- the real reboot dropping and restoring the link, with the host re-enumerating, the gap
+  visible in the log, and **both** epochs moving forward across it. With fault injection
+  off nothing triggers `sys_reboot`, and no reboot occurred across the captures (the
+  `TIMESYNC` device clock rose monotonically and both epochs stayed 1), so this needs the
+  fault (Fail-safe) build.
+- a fault run showing the fault expressed across health, availability and its inhibit
+  record on the wire, not only in the core's state — likewise needs the fault build.
+- interoperation **with signing on**: proven at the seam; a live bench-link log needs a
+  build with the signing flag raised (the off position is captured above).
+- the physical power-cycle survival of the stored epoch. Proven through the seam against a
+  store that outlives the manager; the battery-backed register does not satisfy it, and
+  the board cannot be power-cycled from here.
 
 ## 18. Left open
 
