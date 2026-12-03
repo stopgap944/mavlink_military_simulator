@@ -22,8 +22,14 @@
 #define PM_MAX_FUNCTIONS 4
 /* 8 covered one report per Function plus an answer; payload-level inhibit
  * records are filed under every Function that advertises the inhibit
- * capability, so a change and a due rule can land more copies on one tick. */
-#define PM_MAX_EMIT 16
+ * capability, so a change and a due rule can land more copies on one tick;
+ * an Activation with a configured duration can now put a grant ACCEPTED at
+ * the request and an EXECUTING or COMPLETED status on a later tick, so a
+ * completion tick can carry a status, a change-driven state report, every
+ * inhibit copy the payload opens, the renewal duty for every Function and
+ * the scheduled rule reports for one tick on top. A capacity, not a
+ * contract: a bigger table can raise it further. */
+#define PM_MAX_EMIT 24
 #define PM_MAX_STREAM_RULES 8
 /* Recent operation requests held so that a repeat under the recorded key is
  * answered from the record — the recorded final stage and result of a finished
@@ -136,6 +142,18 @@ struct pm_function_config {
      * pool: one for a Mode with no burst, a burst for a full-auto Mode. 0 is
      * read as 1, so a Function that never heard of the field spends one. */
     uint32_t burst_size;
+    /* The interval an accepted Activation of this Function occupies. The
+     * bench factor on the payload row (pm_config.bench_time_scale) compresses
+     * it the same way it compresses the Safe separation timer, so a capture
+     * runs at full speed or compressed and a new Payload row sets its own
+     * timing. 0 preserves the next-tick behaviour: the run is opened at the
+     * grant and closes on the first tick strictly later than the grant, and
+     * the stage sequence stays EXECUTING at the grant, COMPLETED at the close.
+     * A non-zero duration lets the run report ACCEPTED at the grant,
+     * EXECUTING on the first tick after the grant and inside the interval,
+     * and COMPLETED with SUCCESS on the first tick strictly later than the
+     * end of the interval. */
+    uint32_t activation_duration_usec;
 };
 
 /* The board's offer of non-volatile storage: the core computes the next
@@ -247,6 +265,13 @@ struct pm_function_state {
     /* Set when an accepted Activation starts its run; the run ends on the
      * first tick later than this instant, unless a stop preempts it first. */
     uint64_t activating_since_usec;
+    /* End of the Activation's configured interval on the monotonic clock,
+     * scaled from the Function's activation_duration_usec by the payload
+     * row's bench factor. The run closes on the first tick strictly later
+     * than this. A zero duration stores the same instant as
+     * activating_since_usec, so the close is on the first tick strictly later
+     * than the grant — the next-tick behaviour the zero-duration row wants. */
+    uint64_t activating_until_usec;
 };
 
 /* The payload's one resource pool: units shared by every Function that

@@ -262,6 +262,7 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->functions[i].next_renewal_usec = 0;
         pm->functions[i].renewal_until_usec = 0;
         pm->functions[i].activating_since_usec = 0;
+        pm->functions[i].activating_until_usec = 0;
     }
     /* The pool is scoped to the payload and its instance epoch: the new
      * Instance draws on a fresh pool at the Replenishment epoch the board
@@ -1592,8 +1593,9 @@ static int8_t find_operation_record(const struct payload_manager *pm,
 }
 
 /* Index of the record of this Function's Activation run in flight — the one
- * recorded EXECUTING and not yet answered — or -1. One run at a time per
- * Function: ACTIVATE is refused while the Function is already ACTIVATING. */
+ * recorded ACCEPTED at the grant or EXECUTING inside the interval and not
+ * yet answered — or -1. One run at a time per Function: ACTIVATE is refused
+ * while the Function is already ACTIVATING. */
 static int8_t find_running_activation(const struct payload_manager *pm,
                                       uint16_t function_id)
 {
@@ -1601,7 +1603,8 @@ static int8_t find_running_activation(const struct payload_manager *pm,
         const struct pm_operation_record *r = &pm->operation_records[i];
         if (r->used && r->payload_id == pm->cfg->payload_id &&
             r->function_id == function_id &&
-            r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING) {
+            (r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING ||
+             r->stage == PAYLOAD_OPERATION_STAGE_ACCEPTED)) {
             return (int8_t)i;
         }
     }
@@ -1871,12 +1874,29 @@ static void handle_operation_request(struct payload_manager *pm,
         report_pool = pool_dry;
     } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE) {
         /* The run starts: the units are spent now, the Function moves onto
-         * ACTIVATING, and the request stays open as EXECUTING until the run
-         * ends on a later tick or a stop preempts it first. A full-auto Mode
+         * ACTIVATING, and the request stays open until the run ends on a
+         * later tick or a stop preempts it first. A full-auto Mode
          * spends a burst from the one shared pool in this single Activation;
          * against a partly-filled magazine it spends what is left rather than
          * refusing or overspending, so the count lands at zero and the run
-         * completes the magazine. */
+         * completes the magazine.
+         *
+         * The interval: a Function's `activation_duration_usec` is scaled by
+         * the same bench factor that compresses the Safe separation timer, so
+         * a capture runs at full speed or compressed and every Payload row
+         * sets its own timing. A zero duration collapses the interval to the
+         * grant instant and preserves today's next-tick behaviour for rows
+         * that want it.
+         *
+         * The stage sequence with a non-zero interval becomes the documented
+         * one — § Operations, activation-pattern table: "COMPLETED with
+         * SUCCESS when the action finishes", reached through ACCEPTED at the
+         * grant and EXECUTING while the run holds. ACCEPTED is permitted
+         * latitude, not a mandate (the spec's "Latitude is recorded" note:
+         * "`ACCEPTED` is never mandated, only shown"); we emit it because the
+         * sequence diagrams show it. Dialect
+         * (PAYLOAD_OPERATION_STAGE): "RECEIVED, ACCEPTED, EXECUTING, and
+         * CANCELLING carry UNKNOWN". */
         if (function_advertises_resource(fn)) {
             uint32_t burst = fn->burst_size != 0 ? fn->burst_size : 1;
             uint32_t spend = burst < pm->pool.remaining_count ? burst
@@ -1885,7 +1905,11 @@ static void handle_operation_request(struct payload_manager *pm,
         }
         st->activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVATING;
         st->activating_since_usec = now_usec;
-        stage = PAYLOAD_OPERATION_STAGE_EXECUTING;
+        uint64_t run_usec = pm_scaled_duration_usec(pm->cfg,
+                                                    fn->activation_duration_usec);
+        st->activating_until_usec = now_usec + run_usec;
+        stage = run_usec > 0 ? PAYLOAD_OPERATION_STAGE_ACCEPTED
+                             : PAYLOAD_OPERATION_STAGE_EXECUTING;
         result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
         report_state = true;
         report_pool = function_advertises_resource(fn);
@@ -2023,7 +2047,40 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
         if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
             continue;
         }
-        if (now_usec <= st->activating_since_usec) {
+        /* End of the configured interval, or the grant instant for a
+         * zero-duration row (activating_until_usec was set to the grant
+         * there), so the close is on the first tick strictly later than
+         * that instant. Same discipline the Safe separation window uses. */
+        uint64_t until = st->activating_until_usec != 0 ? st->activating_until_usec
+                                                          : st->activating_since_usec;
+        if (now_usec <= until) {
+            /* Still inside the interval: on the first tick strictly later
+             * than the grant, an ACCEPTED grant moves to EXECUTING under the
+             * same status key, so a Client sees "granted, running, finished"
+             * as three moments on the wire. The Function's ladder position
+             * is unchanged (ACTIVATING throughout), so no state report rides
+             * with it.
+             *
+             * A zero-duration row has no ACCEPTED to move on (the grant
+             * already answered EXECUTING), so nothing is emitted here and
+             * today's next-tick behaviour is preserved exactly.
+             *
+             * Dialect (PAYLOAD_OPERATION_STAGE): EXECUTING carries UNKNOWN. */
+            if (now_usec > st->activating_since_usec) {
+                int8_t run = find_running_activation(pm,
+                                                     pm->cfg->functions[i].function_id);
+                if (run >= 0 &&
+                    pm->operation_records[run].stage == PAYLOAD_OPERATION_STAGE_ACCEPTED) {
+                    struct pm_operation_record *running = &pm->operation_records[run];
+                    running->stage = PAYLOAD_OPERATION_STAGE_EXECUTING;
+                    emit_operation_status(pm, running,
+                                          running->target_system_id,
+                                          running->target_component_id,
+                                          now_usec, 0,
+                                          PAYLOAD_OPERATION_STAGE_EXECUTING,
+                                          PAYLOAD_OPERATION_RESULT_UNKNOWN, out);
+                }
+            }
             continue;
         }
         st->activation_state =
