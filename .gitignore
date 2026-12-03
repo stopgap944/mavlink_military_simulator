@@ -7,3 +7,4 @@ build/
 .cache/
 .claude/
 src.zip
+python_client/
