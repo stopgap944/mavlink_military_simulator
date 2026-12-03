@@ -1,0 +1,60 @@
+t        frame                    contents
+   1.16  --- before the gap ---
+   2.16  PAYLOAD_CATALOGUE_STATUS mepoch=8 pc=1 fc=2 seq=1 state=UNAVAILABLE digest0=allzero
+   2.16  COMMAND_ACK              cmd=512 result=0
+   2.16  PAYLOAD_STATE            fn=1 ep=8 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   2.16  PAYLOAD_STATE            fn=2 ep=8 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   2.16  COMMAND_ACK              cmd=512 result=0
+   2.16  PAYLOAD_STATE            fn=1 ep=8 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   2.16  PAYLOAD_STATE            fn=2 ep=8 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   2.16  PAYLOAD_INHIBIT          fn=1 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+   2.16  PAYLOAD_INHIBIT          fn=2 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+   2.16  HEARTBEAT                type=0 ap=8 base=0 custom=DISARMED status=4
+   2.16  PAYLOAD_STATE            fn=1 ep=8 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   2.16  PAYLOAD_STATE            fn=2 ep=8 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   3.17  PAYLOAD_STATE            fn=1 ep=8 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   3.17  PAYLOAD_STATE            fn=2 ep=8 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   3.17  PAYLOAD_STATE            fn=1 ep=8 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   3.17  PAYLOAD_STATE            fn=2 ep=8 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   4.17  PAYLOAD_STATE            fn=1 ep=8 seq=6 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   4.17  PAYLOAD_STATE            fn=2 ep=8 seq=6 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   4.17  PAYLOAD_STATE            fn=1 ep=8 seq=7 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+   4.17  PAYLOAD_STATE            fn=2 ep=8 seq=7 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+   7.18  PAYLOAD_STATE            fn=1 ep=8 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   7.18  PAYLOAD_STATE            fn=2 ep=8 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   7.18  PAYLOAD_INHIBIT          fn=1 iid=3 seq=2 mid=0 role=NONE state=CLEAR reason=HEALTH
+   7.18  PAYLOAD_INHIBIT          fn=2 iid=3 seq=2 mid=0 role=NONE state=CLEAR reason=HEALTH
+   7.18  PAYLOAD_STATE            fn=1 ep=8 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   7.18  PAYLOAD_STATE            fn=2 ep=8 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   8.18  PAYLOAD_STATE            fn=1 ep=8 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   8.18  PAYLOAD_STATE            fn=2 ep=8 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   8.18  PAYLOAD_STATE            fn=1 ep=8 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   8.18  PAYLOAD_STATE            fn=2 ep=8 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   9.19  PAYLOAD_STATE            fn=1 ep=8 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   9.19  PAYLOAD_STATE            fn=2 ep=8 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+   9.19  PAYLOAD_STATE            fn=1 ep=8 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+   9.19  PAYLOAD_STATE            fn=2 ep=8 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  22.59  read failed on the dropped link: [Errno 6] Device not configured
+  22.59  LINK SILENT after 22.59 s of traffic
+  25.41  LINK RESTORED after a 2.82 s gap; the reopen dumped 6 buffered frames
+  25.41  --- after the gap ---
+  26.42  PAYLOAD_CATALOGUE_STATUS mepoch=9 pc=1 fc=2 seq=1 state=UNAVAILABLE digest0=allzero
+  26.42  COMMAND_ACK              cmd=512 result=0
+  26.42  PAYLOAD_STATE            fn=1 ep=9 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  26.42  PAYLOAD_STATE            fn=2 ep=9 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  26.42  COMMAND_ACK              cmd=512 result=0
+  38.45  PAYLOAD_STATE            fn=1 ep=9 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  38.45  PAYLOAD_STATE            fn=2 ep=9 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  38.45  PAYLOAD_INHIBIT          fn=1 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+  38.45  PAYLOAD_INHIBIT          fn=2 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+  38.45  PAYLOAD_STATE            fn=1 ep=9 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  38.45  PAYLOAD_STATE            fn=2 ep=9 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  39.46  PAYLOAD_STATE            fn=1 ep=9 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  39.46  PAYLOAD_STATE            fn=2 ep=9 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  39.46  PAYLOAD_STATE            fn=1 ep=9 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  39.46  PAYLOAD_STATE            fn=2 ep=9 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  39.46  capture window elapsed after the link came back
+
+################ SUMMARY ################
+kinds seen: {'COMMAND_ACK': 4, 'HEARTBEAT': 35, 'PAYLOAD_CATALOGUE_STATUS': 2, 'PAYLOAD_INHIBIT': 6, 'PAYLOAD_STATE': 36}
+bad/resync bytes: 0

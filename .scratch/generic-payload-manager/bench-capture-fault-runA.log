@@ -1,0 +1,36 @@
+t        frame                    contents
+   2.16  PAYLOAD_CATALOGUE_STATUS mepoch=1 pc=1 fc=2 seq=1 state=UNAVAILABLE digest0=allzero
+   2.16  COMMAND_ACK              cmd=512 result=0
+   2.16  HEARTBEAT                type=0 ap=8 base=0 custom=DISARMED status=4
+  12.19  PAYLOAD_STATE            fn=1 ep=1 seq=1 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  12.19  PAYLOAD_STATE            fn=2 ep=1 seq=1 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  12.19  PAYLOAD_INHIBIT          fn=1 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+  12.19  PAYLOAD_INHIBIT          fn=2 iid=3 seq=1 mid=0 role=NONE state=ACTIVE reason=HEALTH
+  12.19  PAYLOAD_STATE            fn=1 ep=1 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  12.19  PAYLOAD_STATE            fn=2 ep=1 seq=2 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  13.20  PAYLOAD_STATE            fn=1 ep=1 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  13.20  PAYLOAD_STATE            fn=2 ep=1 seq=3 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  13.20  PAYLOAD_STATE            fn=1 ep=1 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  13.20  PAYLOAD_STATE            fn=2 ep=1 seq=4 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  14.20  PAYLOAD_STATE            fn=1 ep=1 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  14.20  PAYLOAD_STATE            fn=2 ep=1 seq=5 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  14.20  PAYLOAD_STATE            fn=1 ep=1 seq=6 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=15
+  14.20  PAYLOAD_STATE            fn=2 ep=1 seq=6 act=DISARMED avail=UNAVAILABLE health=DEGRADED dq=NOMINAL self=51
+  17.21  PAYLOAD_STATE            fn=1 ep=1 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  17.21  PAYLOAD_STATE            fn=2 ep=1 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  17.21  PAYLOAD_INHIBIT          fn=1 iid=3 seq=2 mid=0 role=NONE state=CLEAR reason=HEALTH
+  17.21  PAYLOAD_INHIBIT          fn=2 iid=3 seq=2 mid=0 role=NONE state=CLEAR reason=HEALTH
+  17.21  PAYLOAD_STATE            fn=1 ep=1 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  17.21  PAYLOAD_STATE            fn=2 ep=1 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  18.21  PAYLOAD_STATE            fn=1 ep=1 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  18.21  PAYLOAD_STATE            fn=2 ep=1 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  18.21  PAYLOAD_STATE            fn=1 ep=1 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  18.21  PAYLOAD_STATE            fn=2 ep=1 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  19.21  PAYLOAD_STATE            fn=1 ep=1 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  19.21  PAYLOAD_STATE            fn=2 ep=1 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+  19.21  PAYLOAD_STATE            fn=1 ep=1 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=15
+  19.21  PAYLOAD_STATE            fn=2 ep=1 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL self=51
+
+################ SUMMARY ################
+kinds seen: {'COMMAND_ACK': 1, 'HEARTBEAT': 30, 'PAYLOAD_CATALOGUE_STATUS': 1, 'PAYLOAD_INHIBIT': 4, 'PAYLOAD_STATE': 24}
+bad/resync bytes: 0

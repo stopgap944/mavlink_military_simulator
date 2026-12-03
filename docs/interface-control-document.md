@@ -215,6 +215,12 @@ part of this contract.
 | 4 | the record selector: `resource_id`, `inhibit_id` or `measurement_id`, whichever the named message carries |
 | 7 | not used for selection: this manager answers the origin of the request |
 
+**Known deviation, one place: `PAYLOAD_RESOURCE` ignores the record selector.** A pull naming a
+`resource_id` this Payload does not have still answers its pool, so parameter 4 selects nothing
+for that message today. `PAYLOAD_INHIBIT` and `PAYLOAD_MEASUREMENT` do honour it: a pull for a
+record that exists answers it, and a pull for one that has never been raised answers nothing,
+which is the absence §5 defines. Captured on hardware; see §15.
+
 `MAV_CMD_SET_MESSAGE_INTERVAL`, carried on `COMMAND_LONG` — the same reading shifted one
 place, because parameter 2 carries the interval here:
 
@@ -533,6 +539,7 @@ Each of these is a deviation, with its reason. Do not repair one without reading
 | Only the long command carrier is accepted; the integer carrier is answered `COMMAND_LONG_ONLY`. | So a Client can retry once and move on rather than being ignored. |
 | Inhibit and measurement capabilities are advertised on every Function of every type. | The operator's countdown needs the record plus its linked remaining-time measurement. This reverses an earlier decision to leave both capabilities off, and it is the reason those capabilities appear at all in this branch. |
 | `PAYLOAD_OPERATION_STATUS` is the only answer to an operation request; a `COMMAND_ACK` is never sent for one. | The protocol's own correlation rules: operation status carries the Instance, the stage, the result and the preemption fields a `COMMAND_ACK` cannot. |
+| A `PAYLOAD_RESOURCE` pull ignores the record selector of §6: a `resource_id` the Payload does not have still answers its pool. The inhibit and measurement pulls honour it. | Every row here owns one pool with one `resource_id`, so the selector cannot distinguish anything today, and honouring it would only answer nothing where the pool is the true answer. Fix it when a Payload carries more than one pool, not before. Recorded from the hardware capture rather than found in review. |
 | `ARMING`, `ACTIVE` and `DEACTIVATING` are never reported. What the device reports is `DISARMED`, `ARMED`, `ACTIVATING` (for one tick) and `COMPLETED`. | These are simulated device types: arming and firing are instantaneous, so the Activation run completes on the first tick strictly later than the request and the intermediate states have no duration to be seen in. They are reserved for hardware with real travel time — which needs the activation-duration field of §18 — not oversights. The renewal duty already treats all five live states as live, and the heartbeat mirror rule (§2) ranks the full ladder, so a type that does report them needs no rule change. Deliberate; confirm with the owner before any "fix" adds a fake duration. |
 
 ## 16. Payload type selection
@@ -619,19 +626,46 @@ signing off, scale 1.0); evidence in `.scratch/generic-payload-manager/bench-cap
   refuse; its `report_sequence` climbs across successive open/close cycles, the trace of
   a raise-then-clear each time the host drops and retakes the port.
 
-**Still pending on hardware** — what this fault-off, bomb-only, unrebootable capture could
-not show:
+**Proven on the bench link — the firearm and dropper images** (both built from the same tip,
+faults off, signing off); evidence in `.scratch/generic-payload-manager/bench-capture-firearm.md`
+and `bench-capture-dropper.md`:
 
-- the firearm run and the dropper run confirming the same surface with their own Functions
-  and counts. Only the bomb image is flashed and the Program button cannot be pressed, so
-  these need a rebuild-and-flash of each type.
-- the real reboot dropping and restoring the link, with the host re-enumerating, the gap
-  visible in the log, and **both** epochs moving forward across it. With fault injection
-  off nothing triggers `sys_reboot`, and no reboot occurred across the captures (the
-  `TIMESYNC` device clock rose monotonically and both epochs stayed 1), so this needs the
-  fault (Fail-safe) build.
-- a fault run showing the fault expressed across health, availability and its inhibit
-  record on the wire, not only in the core's state — likewise needs the fault build.
+- one wildcard `PAYLOAD_INFO` request returns one record per Mode, and the firearm's two Modes
+  report **one pool under one `resource_id`**, both copies carrying the same `report_sequence`,
+  so a Client deduplicates as §5 requires;
+- an activation of a multiple-use Mode spends its whole `burst_size` at once — five per full-auto
+  activation, the pool running 30 down to 3 — and returns the Function to `ARMED`, not
+  `COMPLETED`; the last burst spends the three units left rather than refusing or overshooting,
+  then reports `EXHAUSTED`;
+- the dropper's `activation_pattern` is `MULTIPLE` (51) on the wire, and across seven spends its
+  `PAYLOAD_STATE` never left `ARMED` while `PAYLOAD_RESOURCE` alone moved, which is the dialect's
+  own definition of that pattern confirmed against this device;
+- activation on a spent Function is refused `WRONG_STATE` with the exhausted pool reported in the
+  same window, and `DISARM` still completes after exhaustion;
+- **the Safe separation window is Payload-level, so it gates arming a different Mode too.** The
+  first firearm capture armed the second Mode inside the window the first Mode's activation had
+  raised and was refused `INHIBITED`, the holding record reporting ACTIVE under both Functions;
+  every later activation of that never-armed Mode then read `WRONG_STATE`. Waiting for the record
+  to report `CLEAR` is what a Mode switch has to do. The window never blocks an already-armed
+  Function, which is what let full-auto fire six times in a row.
+
+**Proven on the bench link — the fault image** (`CONFIG_PGM_FAULT_PROFILE=3`, a self-clearing
+fault first and a Fail-safe second); evidence in
+`.scratch/generic-payload-manager/bench-capture-fault-runD.log`:
+
+- the fault reaches the wire on all three axes at one instant and leaves them at one instant:
+  `AVAILABLE`/`NOMINAL` becomes `avail=UNAVAILABLE health=DEGRADED` with
+  `PAYLOAD_INHIBIT iid=3 state=ACTIVE reason=HEALTH` co-issued under both Functions, and returns
+  with the record `CLEAR` after the configured hold;
+- the Fail-safe reboot appears as a link drop and a return: traffic stops at 22.59 s, the host's
+  read fails `Device not configured`, the port enumerates again 2.82 s later, and the reports that
+  come back carry **both epochs moved forward**, `manager_epoch` 8 → 9 and `instance_epoch`
+  8 → 9, while `report_sequence` restarts at 1. That is exactly how a Client tells a new Instance
+  from a new report of the same one (§12);
+- the fault cycle then restarts inside the new Instance, the fault record's first report there
+  carrying `report_sequence` 1 again.
+
+**Still pending on hardware** — what these captures could not show:
 - interoperation **with signing on**: proven at the seam; a live bench-link log needs a
   build with the signing flag raised (the off position is captured above).
 - the physical power-cycle survival of the stored epoch. Proven through the seam against a
