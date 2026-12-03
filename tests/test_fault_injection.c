@@ -763,6 +763,50 @@ static void test_a_full_fault_and_rearm_cycle_fits_the_scaled_wait(void)
     CHECK(scaled_end + 1ULL - activated_at < 1000000ULL);
 }
 
+/* The fault timings belong to the row rather than to the manager. Every other
+ * case in this file copies the bomb row and overwrites those fields with bench
+ * values, which would hide a manager that read the bomb's numbers whatever row
+ * it was given. Here the firearm's row is taken as it stands, fault profile
+ * raised and nothing else touched, so the strike has to land inside the
+ * firearm's own gap bounds and clear on the firearm's own hold. */
+static void test_the_fault_timer_reads_the_numbers_on_its_own_row(void)
+{
+    cfg_local = pm_config_firearm;
+    cfg_local.fault_profile = PM_FAULT_PROFILE_SELF_CLEARING;
+    cfg_local.safe_separation_duration_usec = 0;
+    cfg_local.persisted_instance_epoch = stored_instance_epoch;
+    cfg_local.persist_instance_epoch = shim_persist_instance_epoch;
+    payload_manager_init(&pm, &cfg_local);
+
+    const uint64_t gap_min = (uint64_t)pm_config_firearm.fault_gap_min_usec;
+    const uint64_t gap_max = (uint64_t)pm_config_firearm.fault_gap_max_usec;
+    const uint64_t hold = (uint64_t)pm_config_firearm.fault_clear_hold_usec;
+
+    /* Whatever the seed drew, nothing may strike before this row's own minimum. */
+    uint64_t quiet_until = TEST_FIRST_TICK_USEC + gap_min - TEST_STEP_USEC;
+    for (uint64_t t = TEST_FIRST_TICK_USEC; t <= quiet_until;
+         t += TEST_STEP_USEC) {
+        payload_manager_tick(&pm, t, &out);
+        mavlink_payload_inhibit_t rec;
+        CHECK(!emit_fault_record(&rec));
+    }
+
+    uint64_t raised = walk_until_fault_record(
+        quiet_until + TEST_STEP_USEC, false,
+        TEST_FIRST_TICK_USEC + gap_max + TEST_STEP_USEC);
+    CHECK(raised != 0);
+
+    uint64_t cleared = walk_until_fault_record(
+        raised + TEST_STEP_USEC, true, raised + hold * 2);
+    CHECK(cleared != 0);
+    /* The row's three-second hold, not the bomb's five. */
+    CHECK(cleared - raised == hold);
+
+    /* And the record that came out is the firearm's, not a bomb's. */
+    mavlink_payload_inhibit_t rec = first_fault_record();
+    CHECK(rec.payload_id == pm_config_firearm.payload_id);
+}
+
 int main(void)
 {
     test_self_clearing_fault_expires_and_returns_to_service();
@@ -774,6 +818,7 @@ int main(void)
     test_the_same_seed_replays_the_same_emitted_messages();
     test_the_fault_record_keeps_currency_by_pull_and_by_rule();
     test_a_full_fault_and_rearm_cycle_fits_the_scaled_wait();
+    test_the_fault_timer_reads_the_numbers_on_its_own_row();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
