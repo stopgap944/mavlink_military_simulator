@@ -43,6 +43,18 @@ _Avoid_: squib, initiator, fuze
 The item an ESAD arms and fires; a single-use thing whose one usable unit is spent when it fires.
 _Avoid_: round, munition, round-of-ammunition
 
+**Unit**:
+One usable quantity of a Payload's shared resource, counted by `PAYLOAD_RESOURCE` and spent by an
+Activation. The generic core counts units in one pool; a device table may name them for its device
+— the firearm's units are rounds.
+_Avoid_: item, charge, count (bare), round (outside the firearm table and its tests)
+
+**Magazine**:
+The firearm Payload's resource pool as its device knows it: one loaded container the semi-auto and
+full-auto Modes draw on together, restocked by Replenishment. A device metaphor the generic core
+keeps to the firearm table and its comments; the core itself holds units.
+_Avoid_: clip, drum, ammo
+
 **Instance** (`instance_epoch`):
 One continuous period of a Payload reporting. The epoch rises when the payload is replaced or its
 reporting process restarts; a lower nonzero epoch is always an older instance.

@@ -70,7 +70,7 @@ const struct pm_config pm_config_bomb = {
 };
 
 /* The firearm payload table: two cargo-dispensing multiple-use Modes —
- * semi-auto (one round per Activation) and full-auto (a configured burst) —
+ * semi-auto (one unit per Activation) and full-auto (a configured burst) —
  * both advertising the same capability set as the bomb's Functions and both
  * drawing on one shared magazine. No self-activating and no protective flag;
  * its own fault row and arm delay, not the bomb's. */

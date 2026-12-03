@@ -120,8 +120,8 @@ struct pm_function_config {
     uint32_t capability_flags;  /* PAYLOAD_CAPABILITY_FLAGS bitmask */
     uint32_t valid_for_msec;
     const char *function_label;
-    /* Rounds an Activation of this Function spends from the payload's one
-     * pool: one for a single-shot Mode, a burst for a full-auto Mode. 0 is
+    /* Units an Activation of this Function spends from the payload's one
+     * pool: one for a Mode with no burst, a burst for a full-auto Mode. 0 is
      * read as 1, so a Function that never heard of the field spends one. */
     uint32_t burst_size;
 };
