@@ -56,6 +56,20 @@ static void inject_command_long_params(uint16_t command, float p1, float p2,
     payload_manager_handle_message(&pm, &msg, now_usec, out);
 }
 
+/* COMMAND_LONG with all seven parameters under the test's control, including
+ * parameter 7 (the Response target), which inject_command_long_params fixes at
+ * zero. */
+static void inject_command_long_full(uint16_t command, float p1, float p2, float p3,
+                                     float p4, float p5, float p6, float p7,
+                                     uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(TEST_REQ_SYSTEM_ID, TEST_REQ_COMPONENT_ID, &msg,
+                                  pm.cfg->system_id, pm.cfg->component_id,
+                                  command, 0, p1, p2, p3, p4, p5, p6, p7);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
 /* The interval command with the raw floats, so a case can leave a selector
  * fractional, reserved, out of range, or at NaN. */
 static void inject_set_interval_params(float message_id, float interval_usec,
@@ -411,8 +425,9 @@ static void test_unused_parameter_left_dirty_is_denied(void)
     struct pm_emit out;
     pm_setup();
 
-    /* MAV_CMD_REQUEST_MESSAGE leaves parameters 5 and 6 unused: zero, or
-     * NaN, is permitted — anything else is DENIED and sends nothing. */
+    /* MAV_CMD_REQUEST_MESSAGE leaves parameters 5 and 6 unused: zero is
+     * permitted (no NaN for a query's spares) — anything else is DENIED and
+     * sends nothing. */
     inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
                                (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
                                0.0f, 0.0f, 0.0f, 7.0f, 0.0f, 5000000ULL, &out);
@@ -432,6 +447,82 @@ static void test_unused_parameter_left_dirty_is_denied(void)
     CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
     payload_manager_tick(&pm, 1250000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+/* ---- § Querying and Streaming Reports names each parameter's permitted value
+ * per command (the selector table). Two positions the manager did not police:
+ * the Response target (parameter 7), which is "zero" for both commands, and
+ * MAV_CMD_REQUEST_MESSAGE's unused parameters 5 and 6, which are "zero" only —
+ * unlike MAV_CMD_SET_MESSAGE_INTERVAL's spare parameter 6, which the table
+ * alone reads "zero or NaN". A nonzero target or a NaN in a REQUEST spare is
+ * DENIED and sends nothing; the controls show zero and the SET spare's NaN are
+ * still accepted, so the check does not over-deny.
+ */
+static void test_request_message_nan_in_unused_parameter_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* REQUEST_MESSAGE parameter 5 is an unused parameter: zero, not NaN. */
+    inject_command_long_full(MAV_CMD_REQUEST_MESSAGE,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             0.0f, 0.0f, 0.0f, NAN_PARAM, 0.0f, 0.0f,
+                             5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* Parameter 6, the other REQUEST spare, likewise. */
+    inject_command_long_full(MAV_CMD_REQUEST_MESSAGE,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             0.0f, 0.0f, 0.0f, 0.0f, NAN_PARAM, 0.0f,
+                             5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* Control: zeros in both spares is the accepted query. */
+    inject_command_long_full(MAV_CMD_REQUEST_MESSAGE,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                             5000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+}
+
+static void test_nonzero_response_target_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* The Response target is parameter 7 and must be zero for a query. */
+    inject_command_long_full(MAV_CMD_REQUEST_MESSAGE,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 9.0f,
+                             5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* A NaN target is not zero either. */
+    inject_command_long_full(MAV_CMD_REQUEST_MESSAGE,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, NAN_PARAM,
+                             5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* And for the interval command: a nonzero target is DENIED, nothing set. */
+    inject_command_long_full(MAV_CMD_SET_MESSAGE_INTERVAL,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                             0.0f, 0.0f, 0.0f, 0.0f, 9.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+
+    /* Control: a zero target on the interval command is accepted and installs. */
+    inject_command_long_full(MAV_CMD_SET_MESSAGE_INTERVAL,
+                             (float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
 }
 
 /* ---- ACCEPTED: a wildcard that matches nothing is the legitimate empty
@@ -545,6 +636,8 @@ int main(void)
     test_fractional_interval_is_denied();
     test_non_finite_interval_is_denied();
     test_unused_parameter_left_dirty_is_denied();
+    test_request_message_nan_in_unused_parameter_is_denied();
+    test_nonzero_response_target_is_denied();
     test_wildcard_query_matching_nothing_is_accepted();
     test_wildcard_rate_matching_nothing_is_accepted_and_installs();
     test_nan_parameters_are_still_the_wildcard();

@@ -1555,6 +1555,16 @@ static bool unused_param_is_clear(float p)
     return param_is_nan(p) || p == 0.0f;
 }
 
+/* A parameter the selector table fixes at zero for both commands: the Response
+ * target (parameter 7) and MAV_CMD_REQUEST_MESSAGE's spare parameters 5 and 6,
+ * which — unlike MAV_CMD_SET_MESSAGE_INTERVAL's single spare — carry no NaN
+ * tolerance (Querying and Streaming Reports, selector parameter table). NaN is
+ * not zero, so it fails here. */
+static bool param_is_zero(float p)
+{
+    return !param_is_nan(p) && p == 0.0f;
+}
+
 /* ---- The report routes: one table keyed by message id ----
  *
  * The message id a Client names picks the report three ways at once: which
@@ -2216,14 +2226,15 @@ static void handle_set_message_interval(struct payload_manager *pm,
     }
 
     /* Command Results: a selector or the interval being non-finite,
-     * fractional, reserved or out of range, or the unused parameter 6 left
-     * at neither the permitted zero nor NaN, is DENIED and changes
-     * nothing. */
+     * fractional, reserved or out of range, or the unused parameter 6 left at
+     * neither the permitted zero nor NaN, or the Response target (parameter 7)
+     * left at anything but zero, is DENIED and changes nothing. */
     if (!interval_param_is_valid(cmd.param2) ||
         !selector_param_is_valid(cmd.param3) ||
         !selector_param_is_valid(cmd.param4) ||
         !selector_param_is_valid(cmd.param5) ||
-        !unused_param_is_clear(cmd.param6)) {
+        !unused_param_is_clear(cmd.param6) ||
+        !param_is_zero(cmd.param7)) {
         emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
                          msg->sysid, msg->compid, out);
         return;
@@ -2439,17 +2450,21 @@ static void handle_command_long(struct payload_manager *pm,
         }
         /* Command Results: a selector that is non-finite, fractional,
          * reserved or out of range, or an unused parameter left at neither
-         * the permitted zero nor NaN, is DENIED and sends nothing. The
-         * catalogue status carries its correlation key in parameters 4 and
-         * 5 instead of the record selector and the spare parameter, so
-         * those two are not checked here. */
+         * the permitted value nor (where the command allows it) NaN, is DENIED
+         * and sends nothing. For MAV_CMD_REQUEST_MESSAGE the spare parameters
+         * 5 and 6 are fixed at zero — the table grants no NaN to a query's
+         * spares — and the Response target (parameter 7) is fixed at zero too.
+         * The catalogue status carries its correlation key in parameters 4 and
+         * 5 instead of the record selector and the spare parameter, so those
+         * two are not checked here. */
         bool catalogue_status =
             requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
         if (!selector_param_is_valid(cmd.param2) ||
             !selector_param_is_valid(cmd.param3) ||
             !(catalogue_status || selector_param_is_valid(cmd.param4)) ||
-            !(catalogue_status || unused_param_is_clear(cmd.param5)) ||
-            !unused_param_is_clear(cmd.param6)) {
+            !(catalogue_status || param_is_zero(cmd.param5)) ||
+            !param_is_zero(cmd.param6) ||
+            !param_is_zero(cmd.param7)) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
                              msg->sysid, msg->compid, out);
             return;
