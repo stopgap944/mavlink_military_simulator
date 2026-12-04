@@ -1760,8 +1760,9 @@ static int pm_stream_kind_of(uint32_t message_id)
 static bool selectors_name_existing(const struct payload_manager *pm,
                                     uint32_t message_id,
                                     const struct pm_selector_tuple *sel,
-                                    uint64_t now_usec)
+                                     uint64_t now_usec)
 {
+    (void)now_usec; /* existence is an epoch question, not a currency one */
     if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
         return false;
     }
@@ -1798,8 +1799,14 @@ static bool selectors_name_existing(const struct payload_manager *pm,
         if (sel->record_selector == 0) {
             return true;
         }
-        return sel->record_selector == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING &&
-               safe_separation_holds(pm, now_usec);
+        /* The countdown record exists for the whole epoch: it is the one
+         * measurement this manager defines. Whether it is reporting right now
+         * (its window holds) is a currency question — § Incomplete Exchanges
+         * calls an existing record with no current report "not current", not
+         * "absent" — so a query naming it outside its window is the empty
+         * ACCEPTED answer, not FAILED. FAILED is reserved for a measurement id
+         * this manager has never defined. */
+        return sel->record_selector == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
     default:
         return true; /* INFO and STATE carry no record level */
     }

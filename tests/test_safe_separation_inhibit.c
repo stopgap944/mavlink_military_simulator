@@ -304,12 +304,14 @@ static void test_request_message_pulls_a_fresh_countdown(void)
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    /* Nothing has opened a window yet: the countdown record does not exist,
-     * so naming it is FAILED and nothing is sent. */
+    /* Nothing has opened a window yet: the countdown record exists for the
+     * epoch and simply has nothing to report, so naming it is the empty
+     * ACCEPTED answer (§ Command Results reserves FAILED for a record that does
+     * not exist — proved at the end of this test with an undefined id). */
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                           1000000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
     inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
@@ -622,9 +624,11 @@ static void test_window_not_open_at_the_end_instant_with_a_zero_countdown(void)
 }
 
 /* Once the window has closed the countdown is spent and stays spent: nothing
- * is left to count, so a pull naming the record is FAILED with nothing sent,
- * and arming goes through — the old suite's stay-at-zero-after-the-window
- * case together with its arm-after-the-window acceptance. */
+ * is left to count, so a pull naming the record reports nothing, and arming
+ * goes through — the old suite's stay-at-zero-after-the-window case together
+ * with its arm-after-the-window acceptance. The record still exists for the
+ * epoch, so the answer is the empty ACCEPTED (§ Command Results), not FAILED;
+ * only the reporting stops. */
 static void test_countdown_stays_spent_after_the_window_closes(void)
 {
     struct pm_emit out;
@@ -643,9 +647,10 @@ static void test_countdown_stays_spent_after_the_window_closes(void)
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                           100000000ULL, &out);
-    /* The countdown exists only while its window holds; after the close the
-     * record does not exist, so naming it is FAILED (Command Results). */
-    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
+    /* The countdown record exists for the epoch; the window only says whether
+     * it reports. After the close the record is quiet, so the pull is the empty
+     * ACCEPTED answer with nothing sent — not FAILED. */
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
     inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1, 100000002ULL, &out);

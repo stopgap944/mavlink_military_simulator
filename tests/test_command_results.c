@@ -152,6 +152,33 @@ static void test_query_naming_no_such_measurement_record_is_failed(void)
     CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 }
 
+/* ---- § Command Results reserves FAILED for a record that does not exist. The
+ * safe-separation countdown record exists for the whole Instance epoch; with no
+ * Activation in flight it is simply not reporting right now, which § Incomplete
+ * Exchanges treats as "not current", not "absent". So a query naming that
+ * measurement id explicitly, outside its window, answers ACCEPTED with no
+ * reports — the same legitimate empty answer a wildcard matching nothing
+ * gets — and NOT FAILED. Distinguished from the test above: id 9 names no
+ * record at all (FAILED); the countdown id names one that exists but is
+ * currently quiet (ACCEPTED, no reports).
+ */
+static void test_named_measurement_outside_window_is_accepted_not_failed(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* No Activation has run: the window is closed, the countdown is not
+     * reporting, but the record itself exists for the epoch. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
+                               0.0f, 0.0f,
+                               (float)PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                               0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    CHECK(!(ack_of(&out).result == MAV_RESULT_FAILED));
+}
+
 static void test_query_naming_no_such_resource_record_is_failed(void)
 {
     struct pm_emit out;
@@ -224,9 +251,11 @@ static void test_inhibit_rate_exists_with_the_record(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
 }
 
-/* An interval of -1 with valid selectors is ACCEPTED even when the rule and
- * its target are both gone — removal looks the rule up in its own table —
- * while a rate other than -1 naming that gone target is FAILED. */
+/* An interval of -1 with valid selectors is ACCEPTED even when its target has
+ * nothing left to report — removal looks the rule up in its own table — while a
+ * rate other than -1 naming a record this Instance never had is FAILED. The
+ * countdown record exists for the epoch, so a positive rate on it stays
+ * ACCEPTED after the window closes; only an undefined measurement id is FAILED. */
 static void test_minus_one_accepted_when_rule_and_target_are_gone(void)
 {
     struct pm_emit out;
@@ -243,7 +272,7 @@ static void test_minus_one_accepted_when_rule_and_target_are_gone(void)
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
     /* The window (1 s) clears on the first tick strictly later than its end:
-     * the record is gone. */
+     * the countdown stops reporting, but the record still exists. */
     payload_manager_tick(&pm, 2100001ULL, &out);
 
     inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
@@ -252,18 +281,27 @@ static void test_minus_one_accepted_when_rule_and_target_are_gone(void)
                                0.0f, 2200000ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
-    /* Rule removed and target gone: -1 still accepted, a positive rate on
-     * the same tuple now FAILED. */
+    /* Removal is always accepted whatever the target reports. */
     inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
                                -1.0f, 0.0f, 0.0f,
                                (float)PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                                0.0f, 2200001ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
+    /* The record exists for the epoch, so a positive rate on it past the window
+     * is still ACCEPTED — it will report again the next time the window opens. */
     inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
                                300000.0f, 0.0f, 0.0f,
                                (float)PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                                0.0f, 2200002ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+
+    /* A positive rate naming a measurement id this Instance never had is the
+     * genuinely absent case: FAILED (§ Command Results), proving the fix did not
+     * collapse FAILED into the empty-ACCEPTED answer. */
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
+                               300000.0f, 0.0f, 0.0f, 9.0f, 0.0f,
+                               2200003ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 }
 
@@ -495,6 +533,7 @@ int main(void)
     test_query_naming_no_such_function_is_failed();
     test_query_naming_never_raised_record_is_failed();
     test_query_naming_no_such_measurement_record_is_failed();
+    test_named_measurement_outside_window_is_accepted_not_failed();
     test_query_naming_no_such_resource_record_is_failed();
     test_positive_rate_naming_no_such_payload_is_failed();
     test_zero_rate_naming_no_such_function_is_failed();
