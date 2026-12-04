@@ -255,6 +255,17 @@ struct pm_emit {
 
 struct pm_function_state {
     uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
+    /* What moved this Function onto the state every report of it carries: the
+     * cause of the most recent lifecycle change and the requester behind it
+     * where a request caused it (PAYLOAD_CHANGE_SOURCE). Held per Function
+     * and re-set on every transition, so a report — change-driven, renewed or
+     * pulled — always names the change it is reporting and never the first
+     * one since boot. Zero is PAYLOAD_CHANGE_SOURCE_UNKNOWN with the
+     * requester pair 0: no change observed in this Instance, which is how a
+     * Function boots. */
+    uint8_t change_source;                /* PAYLOAD_CHANGE_SOURCE */
+    uint8_t change_requester_system_id;   /* 0 unless a request caused it */
+    uint8_t change_requester_component_id;
     uint32_t report_sequence; /* rises with every state report for this Function */
     /* The renewal duty, from the safety reserve: set by any state change and
      * kept by the tick independently of the stream rule table. */
@@ -443,8 +454,9 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
 
 /* Restart the device-side Instance only — the cheap mode the configuration
  * option selects for scripted runs. The instance epoch rises (and the board
- * is asked to persist it), the Functions boot disarmed with fresh report
- * sequences, no renewal duty and no Activation run in flight, the pool is
+  * is asked to persist it), the Functions boot disarmed with fresh report
+  * sequences and a change source of POLICY, no renewal duty and no Activation
+  * run in flight, the pool is
  * re-scoped to the new epoch and refilled from the configured store, and the
  * operation records are forgotten; the installed stream rules and the manager
  * epoch stay, so a Client that reads PAYLOAD_CATALOGUE_STATUS sees the same

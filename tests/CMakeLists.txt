@@ -24,7 +24,8 @@ set(PGM_TEST_SUITES
   firearm_and_dropper
   resend_recorded_status
   stream_rule_resolution
-  command_results)
+  command_results
+  state_change_source)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

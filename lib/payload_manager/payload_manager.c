@@ -173,6 +173,12 @@ const struct pm_config pm_config_dropper = {
  * configured seed, so every Instance draws its own sequence from one number. */
 static void pm_fault_state_init(struct payload_manager *pm);
 
+/* Defined beside the state emitter below: records the cause of a lifecycle
+ * change. The Instance restart below is one of its callers. */
+static void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
+                           uint8_t source, uint8_t requester_sys,
+                           uint8_t requester_comp);
+
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
 {
     memset(pm, 0, sizeof(*pm));
@@ -263,6 +269,11 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->functions[i].renewal_until_usec = 0;
         pm->functions[i].activating_since_usec = 0;
         pm->functions[i].activating_until_usec = 0;
+        /* Booting disarmed is this Instance's own start, not the last
+         * request's doing: the cause the previous Instance left behind does
+         * not cross the epoch change, and the first report of the new
+         * Instance names POLICY with the change requester pair 0. */
+        pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0);
     }
     /* The pool is scoped to the payload and its instance epoch: the new
      * Instance draws on a fresh pool at the Replenishment epoch the board
@@ -533,6 +544,24 @@ static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
         : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
 }
 
+/* Record what moved a Function onto its new lifecycle state, so every report
+ * of that state — the change-driven one, its renewals and a pull — names the
+ * same cause. § Operations: "PAYLOAD_STATE carries change_source and the
+ * requester of the most recent lifecycle change". A source with no requester
+ * behind it — the manager's own policy, the Function itself — carries the
+ * pair 0, as the change requester fields require; only a request names one.
+ * Every transition site calls this, and nothing else writes the fields, so
+ * they can never describe a change older than the state being reported. */
+static void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
+                           uint8_t source, uint8_t requester_sys,
+                           uint8_t requester_comp)
+{
+    struct pm_function_state *st = &pm->functions[fn_index];
+    st->change_source = source;
+    st->change_requester_system_id = requester_sys;
+    st->change_requester_component_id = requester_comp;
+}
+
 static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                                uint64_t now_usec, struct pm_emit *out)
 {
@@ -548,6 +577,12 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                              ? PAYLOAD_AVAILABILITY_UNAVAILABLE
                              : PAYLOAD_AVAILABILITY_AVAILABLE;
     state.activation_state = st->activation_state;
+    /* The cause travels with the state it caused, so a renewal or a pull of a
+     * state the manager has not moved since repeats that cause rather than
+     * reporting a fresh one (§ Report Renewal and Display). */
+    state.change_source = st->change_source;
+    state.change_requester_system_id = st->change_requester_system_id;
+    state.change_requester_component_id = st->change_requester_component_id;
     /* The health axis reads the payload's own fault: DEGRADED while a fault
      * that will clear itself holds, FAULT while a Fail-safe holds, NOMINAL in
      * service. Inhibition on its own — the arm delay, link loss — leaves both
@@ -622,6 +657,11 @@ static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_us
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (pm->functions[i].activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+            /* The lift is the manager's own act on the epoch the board
+             * reports, not some request's: POLICY with the change requester
+             * pair 0, so the spent Function's report does not carry the
+             * requester of whichever request last happened to arrive. */
+            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0);
             renewal_on_change(pm, i, now_usec);
         }
     }
@@ -2222,6 +2262,13 @@ static void handle_operation_request(struct payload_manager *pm,
     emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                           stage, result, out);
     if (report_state) {
+        /* This request is the cause of the state the report below first
+         * observes: REQUEST with this request's own requester ids, so one
+         * Client's arming and another Client's Activation read differently on
+         * the wire, and a request that changed nothing notes no cause at all
+         * (§ Operations, PAYLOAD_CHANGE_SOURCE_REQUEST). */
+        pm_note_change(pm, (uint8_t)fn_index, PAYLOAD_CHANGE_SOURCE_REQUEST,
+                       req.requester_system_id, req.requester_component_id);
         emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
         renewal_on_change(pm, (uint8_t)fn_index, now_usec);
     }
@@ -2351,7 +2398,13 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
         /* The run ending is a state change: its report is the change-driven
          * one and re-anchors the renewal duty, which then carries the new
          * state — on indefinitely if the ending left it live, for the
-         * three-period tail if it left the live condition (COMPLETED). */
+         * three-period tail if it left the live condition (COMPLETED).
+         * The cause is the one noted when the run was granted: a change made
+         * in carrying out an accepted request keeps that request as its
+         * source, including the state that ends the run (§ Operations,
+         * PAYLOAD_CHANGE_SOURCE), so no re-note happens here, and a run a
+         * Function started for itself ends under the FUNCTION cause it was
+         * noted with instead. */
         emit_payload_state(pm, i, now_usec, out);
         renewal_on_change(pm, i, now_usec);
         reported_mask |= (uint8_t)(1u << i);
