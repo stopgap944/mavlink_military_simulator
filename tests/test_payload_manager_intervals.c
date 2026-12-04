@@ -139,8 +139,12 @@ static void test_wildcard_rule_streams_every_matching_function(void)
     CHECK(emit_count_for_function(&out, MAVLINK_MSG_ID_PAYLOAD_STATE, 2) == 1);
 }
 
-/* A wildcard that matches nothing is accepted and produces no reports. */
-static void test_wildcard_matching_nothing_is_accepted_and_silent(void)
+/* A positive rate naming a payload this manager does not present is FAILED
+ * and changes nothing: nothing installs, so the tick stays silent. The
+ * true wildcard that matches nothing is covered by
+ * test_wildcard_rule_streams_every_matching_function and by the
+ * command-results suite. */
+static void test_positive_rate_naming_no_such_payload_is_failed_and_silent(void)
 {
     struct pm_emit out;
     pm_setup();
@@ -148,7 +152,7 @@ static void test_wildcard_matching_nothing_is_accepted_and_silent(void)
     inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
                                   99.0f, 0.0f, 0.0f, 1000000ULL, &out);
     CHECK(out.count == 1);
-    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 
     payload_manager_tick(&pm, 1250000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
@@ -358,7 +362,9 @@ static void test_record_level_interval_is_accepted(void)
 
     inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 300000.0f,
                                   11.0f, 0.0f, 2.0f, 1000000ULL, &out);
-    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    /* Resource id 2 names a record this manager does not have: FAILED, and
+     * the rule for the pool it does have (installed above) is unchanged. */
+    CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 
     payload_manager_tick(&pm, 1300000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
@@ -430,17 +436,20 @@ static void test_rule_installed_later_takes_effect_without_a_restart(void)
 }
 
 /* No capacity is budgeted here: an install that fills and overflows the
- * fixed table is still accepted, and the newest rule still schedules. */
+ * fixed table is still accepted, and the newest rule still schedules. The
+ * tuples differ by record selector so eight installs really do fill the
+ * table before the overflow, and every one of them names the payload and
+ * Function it has. */
 static void test_overflowed_rule_table_still_answers_accepted(void)
 {
     struct pm_emit out;
     pm_setup();
 
     bool all_accepted = true;
-    for (uint16_t function_selector = 1;
-         function_selector <= PM_MAX_STREAM_RULES; function_selector++) {
+    for (uint16_t rule_slot = 1;
+         rule_slot <= PM_MAX_STREAM_RULES; rule_slot++) {
         inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
-                                      99.0f, (float)function_selector, 0.0f,
+                                      11.0f, 1.0f, (float)rule_slot,
                                       1000000ULL, &out);
         if (ack_of(&out).result != MAV_RESULT_ACCEPTED) {
             all_accepted = false;
@@ -454,7 +463,9 @@ static void test_overflowed_rule_table_still_answers_accepted(void)
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
     payload_manager_tick(&pm, 1250000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 1);
+    /* Function 1 from the eight (one schedule, the shortest-interval winner
+     * among equals) and Function 2 from the newest. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
     CHECK(emit_count_for_function(&out, MAVLINK_MSG_ID_PAYLOAD_STATE, 2) == 1);
 }
 
@@ -462,7 +473,7 @@ int main(void)
 {
     test_installed_interval_streams_one_function_on_the_tick();
     test_wildcard_rule_streams_every_matching_function();
-    test_wildcard_matching_nothing_is_accepted_and_silent();
+    test_positive_rate_naming_no_such_payload_is_failed_and_silent();
     test_reinstalling_the_same_rule_replaces_it();
     test_different_tuples_are_separate_rules();
     test_removal_silences_the_stream();

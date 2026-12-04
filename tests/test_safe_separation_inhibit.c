@@ -297,18 +297,19 @@ static void test_countdown_streams_once_a_rule_exists(void)
 }
 
 /* A one-shot pull answers with a fresh countdown reading — the request half
- * of "on request or on schedule" — and a selector naming nothing is still
- * answered accepted. */
+ * of "on request or on schedule" — and a record that does not exist is
+ * answered FAILED and sends nothing (Command Results). */
 static void test_request_message_pulls_a_fresh_countdown(void)
 {
     struct pm_emit out;
     pm_setup_with_window(1000000u);
 
-    /* Nothing has opened a window yet: accepted, and quiet. */
+    /* Nothing has opened a window yet: the countdown record does not exist,
+     * so naming it is FAILED and nothing is sent. */
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                           1000000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
     inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 1000000ULL, &out);
@@ -324,9 +325,11 @@ static void test_request_message_pulls_a_fresh_countdown(void)
     CHECK(near(m.value, 0.6f));
     CHECK(m.observation_time_usec == 1500000ULL);
 
+    /* A measurement id the manager has never named is a record that does
+     * not exist: FAILED, and nothing sent. */
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 0, 9,
                           1600000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 }
 
@@ -350,9 +353,11 @@ static void test_request_message_pulls_inhibit_records(void)
     CHECK(rec.observation_time_usec == 1200000ULL);
     /* Link loss has never been observed, so its record is absent. */
 
+    /* Link loss has never been observed: the record does not exist, so
+     * naming it is FAILED — the table's answer, not the empty wildcard. */
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0,
                           PM_INHIBIT_ID_LINK_LOSS, 1210000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 }
 
@@ -617,9 +622,9 @@ static void test_window_not_open_at_the_end_instant_with_a_zero_countdown(void)
 }
 
 /* Once the window has closed the countdown is spent and stays spent: nothing
- * is left to count, so a pull answers with no value at all, and arming goes
- * through — the old suite's stay-at-zero-after-the-window case together with
- * its arm-after-the-window acceptance. */
+ * is left to count, so a pull naming the record is FAILED with nothing sent,
+ * and arming goes through — the old suite's stay-at-zero-after-the-window
+ * case together with its arm-after-the-window acceptance. */
 static void test_countdown_stays_spent_after_the_window_closes(void)
 {
     struct pm_emit out;
@@ -638,7 +643,9 @@ static void test_countdown_stays_spent_after_the_window_closes(void)
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1,
                           PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
                           100000000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
+    /* The countdown exists only while its window holds; after the close the
+     * record does not exist, so naming it is FAILED (Command Results). */
+    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
 
     inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 21, 1, 100000002ULL, &out);

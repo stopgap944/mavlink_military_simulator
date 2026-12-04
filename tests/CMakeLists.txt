@@ -23,7 +23,8 @@ set(PGM_TEST_SUITES
   fault_injection
   firearm_and_dropper
   resend_recorded_status
-  stream_rule_resolution)
+  stream_rule_resolution
+  command_results)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

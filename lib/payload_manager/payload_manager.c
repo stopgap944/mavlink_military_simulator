@@ -1368,6 +1368,64 @@ static int pm_stream_kind_of(uint32_t message_id)
     return route != NULL ? (int)route->kind : -1;
 }
 
+/* Whether the selector tuple names only things that exist right now: the
+ * payload this manager presents, a Function of the payload table, and for
+ * the record-level reports a record with that id — the one pool for a
+ * resource, a raised record for an inhibit, the live countdown for a
+ * measurement, which exists only while its window holds. A wildcard (0)
+ * selects whatever currently exists and so names nothing that could be
+ * missing. (Command Results: a query, or a rate other than -1, naming a
+ * payload, function, or record that does not exist is FAILED.)
+ * The catalogue status is one payload-level record: its Function and
+ * record levels have nothing for the selector to narrow. */
+static bool selectors_name_existing(const struct payload_manager *pm,
+                                    uint32_t message_id,
+                                    const struct pm_selector_tuple *sel,
+                                    uint64_t now_usec)
+{
+    if (!selector_matches(sel->payload_selector, pm->cfg->payload_id)) {
+        return false;
+    }
+    if (message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) {
+        return true;
+    }
+    if (sel->function_selector != 0) {
+        bool found = false;
+        for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+            if (pm->cfg->functions[i].function_id == sel->function_selector) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    switch (message_id) {
+    case MAVLINK_MSG_ID_PAYLOAD_RESOURCE:
+        return selector_matches(sel->record_selector, pm->cfg->resource_id);
+    case MAVLINK_MSG_ID_PAYLOAD_INHIBIT:
+        if (sel->record_selector == 0) {
+            return true;
+        }
+        for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+            if (pm->inhibits[i].raised &&
+                pm_inhibit_descriptors[i].inhibit_id == sel->record_selector) {
+                return true;
+            }
+        }
+        return false;
+    case MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT:
+        if (sel->record_selector == 0) {
+            return true;
+        }
+        return sel->record_selector == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING &&
+               safe_separation_holds(pm, now_usec);
+    default:
+        return true; /* INFO and STATE carry no record level */
+    }
+}
+
 static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
                                                const struct pm_selector_tuple *sel)
 {
@@ -1429,15 +1487,24 @@ static void handle_set_message_interval(struct payload_manager *pm,
         if (rule != NULL) {
             rule->in_use = false;
         }
-    } else if (rule != NULL) {
-        rule->interval_usec = (uint32_t)interval;
-        rule->last_emitted_usec = now_usec;
     } else {
-        rule = claim_stream_rule(pm);
-        rule->in_use = true;
-        rule->sel = sel;
-        rule->interval_usec = (uint32_t)interval;
-        rule->last_emitted_usec = now_usec;
+        /* A rate other than -1 naming a payload, function or record that
+         * does not exist is FAILED and changes nothing (Command Results). */
+        if (!selectors_name_existing(pm, message_id, &sel, now_usec)) {
+            emit_command_ack(pm, cmd.command, MAV_RESULT_FAILED,
+                             msg->sysid, msg->compid, out);
+            return;
+        }
+        if (rule != NULL) {
+            rule->interval_usec = (uint32_t)interval;
+            rule->last_emitted_usec = now_usec;
+        } else {
+            rule = claim_stream_rule(pm);
+            rule->in_use = true;
+            rule->sel = sel;
+            rule->interval_usec = (uint32_t)interval;
+            rule->last_emitted_usec = now_usec;
+        }
     }
 
     emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
@@ -1580,6 +1647,13 @@ static void handle_command_long(struct payload_manager *pm,
 
         if (route == NULL) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
+                             msg->sysid, msg->compid, out);
+            return;
+        }
+        /* A query naming a payload, function or record that does not exist
+         * is FAILED and sends nothing (Command Results). */
+        if (!selectors_name_existing(pm, requested, &sel, now_usec)) {
+            emit_command_ack(pm, cmd.command, MAV_RESULT_FAILED,
                              msg->sysid, msg->compid, out);
             return;
         }
