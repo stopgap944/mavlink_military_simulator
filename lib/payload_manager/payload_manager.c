@@ -3368,6 +3368,30 @@ static void handle_operation_cancel(struct payload_manager *pm,
         return;
     }
 
+    /* Step 5: EXPIRED when the cancel is not fresh, "judged by its own
+     * request_time_usec, time_basis, and valid_for_msec as step 9 judges a
+     * request" (§ Cancellation). This manager keeps no separate clock-error
+     * tolerance, so a stamp in the future is not refused (a fresh cancel
+     * stamped at receipt, as the bench always sends, is never in the future
+     * beyond zero); what is refused is the cancel whose own lifetime has
+     * demonstrably ended, or whose fields are structurally unfit to be fresh:
+     * request_time_usec 0, time_basis UNKNOWN, or valid_for_msec 0 or over
+     * 60000. The answer carries the target's current, non-final stage and
+     * changes nothing, like every answer from steps 4 to 7. */
+    bool stale_cancel =
+        cancel.request_time_usec == 0 ||
+        cancel.time_basis == PAYLOAD_TIME_BASIS_UNKNOWN ||
+        cancel.valid_for_msec == 0 || cancel.valid_for_msec > 60000 ||
+        (cancel.request_time_usec <= now_usec &&
+         now_usec - cancel.request_time_usec >=
+             (uint64_t)cancel.valid_for_msec * 1000ULL);
+    if (stale_cancel) {
+        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+                              cancel.request_time_usec, rec->stage,
+                              PAYLOAD_OPERATION_RESULT_EXPIRED, out);
+        return;
+    }
+
     int8_t fn_index = -1;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (pm->cfg->functions[i].function_id == rec->function_id) {
@@ -3378,15 +3402,20 @@ static void handle_operation_cancel(struct payload_manager *pm,
     const struct pm_function_config *fn =
         fn_index >= 0 ? &pm->cfg->functions[fn_index] : NULL;
 
-    /* Step 6: UNSUPPORTED when the generic operation is not declared
-     * cancellable. With no catalogue published (ADR-0005) the declaration is
-     * the payload row: a Function with `cancel_response_usec` 0 declares no
-     * cancellable generic operation. The answer carries the target's current,
-     * non-final stage and changes nothing, "so refusing a cancellation cannot
-     * turn a running request into a rejected one, and the operation continues".
-     * A cancel for something this manager has no run in flight for is the
-     * other refusal: step 7's CANCEL_REFUSED, the device cannot stop it now. */
-    if (fn == NULL || fn->cancel_response_usec == 0) {
+    /* Step 6: UNSUPPORTED when the target is a property request, a stop, or a
+     * generic operation that is not declared cancellable (§ Cancellation step
+     * 6). With no catalogue published (ADR-0005) the declaration is the
+     * payload row: a Function with `cancel_response_usec` 0 declares no
+     * cancellable generic operation. And "a stop is never cancellable,
+     * whatever is declared" — a DISARM/DEACTIVATE the manager has accepted but
+     * not yet finished (the FUNCTION is on DEACTIVATING, the stop's own request
+     * EXECUTING) is a stop, so a cancel naming it answers UNSUPPORTED, not the
+     * step-7 CANCEL_REFUSED the old code fell through to because the state was
+     * not ACTIVATING. The answer carries the target's current, non-final stage
+     * and changes nothing, "so refusing a cancellation cannot turn a running
+     * request into a rejected one, and the operation continues". */
+    if (fn == NULL || fn->cancel_response_usec == 0 ||
+        is_generic_stop(rec->operation, fn)) {
         emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_UNSUPPORTED, out);

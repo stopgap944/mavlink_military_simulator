@@ -98,6 +98,54 @@ static void inject_cancel(uint32_t request_id, uint16_t function_id,
                        cancel_time_usec, now_usec, out);
 }
 
+/* A cancel whose own freshness fields the case names: request_time_usec and
+ * valid_for_msec and time_basis, so the EXPIRED judgement of § Cancellation
+ * step 5 can be driven from the cancel's stamp rather than only the suite's
+ * fixed 1000 ms / instance-monotonic default. */
+static void inject_cancel_fresh(uint32_t request_id, uint16_t function_id,
+                                uint64_t request_time_usec, uint32_t valid_for_msec,
+                                uint8_t time_basis, uint64_t now_usec,
+                                struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_cancel_t c;
+    memset(&c, 0, sizeof(c));
+    c.request_time_usec = request_time_usec;
+    c.request_id = request_id;
+    c.session_id = 55;
+    c.valid_for_msec = valid_for_msec;
+    c.payload_id = pm.cfg->payload_id;
+    c.function_id = function_id;
+    c.target_system = pm.cfg->system_id;
+    c.target_component = pm.cfg->component_id;
+    c.requester_system_id = TEST_REQ_SYSTEM_ID;
+    c.requester_component_id = TEST_REQ_COMPONENT_ID;
+    c.time_basis = time_basis;
+    mavlink_msg_payload_operation_cancel_encode(TEST_REQ_SYSTEM_ID,
+                                                TEST_REQ_COMPONENT_ID, &msg, &c);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+/* A cancellable CONTINUOUS Function: the bomb's first Function re-stamped as
+ * the marker-light pattern, so a deactivate of the running Function is an
+ * outstanding stop (DEACTIVATING, the stop's request EXECUTING) the cancel can
+ * name, and the Function still declares a non-zero cancelResponseMsec so the
+ * UNSUPPORTED answer is the stop's, not the "declares nothing cancellable"
+ * answer. */
+static void pm_setup_cancel_continuous(uint32_t start_usec, uint32_t stop_usec,
+                                       uint32_t bound_usec)
+{
+    cfg_local = pm_config_bomb;
+    cfg_local.functions[0].activation_pattern =
+        PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS;
+    cfg_local.functions[0].activation_duration_usec = start_usec;
+    cfg_local.functions[0].stop_duration_usec = stop_usec;
+    cfg_local.functions[0].cancel_response_usec = bound_usec;
+    cfg_local.functions[0].cancel_decision_usec = 0;
+    cfg_local.safe_separation_duration_usec = 0;
+    payload_manager_init(&pm, &cfg_local);
+}
+
 /* ---- emit-collection readers ---- */
 
 static bool find_status(const struct pm_emit *out, uint32_t request_id,
@@ -543,6 +591,101 @@ static void test_cancel_of_a_function_that_declares_no_bound_is_unsupported(void
                       PAYLOAD_OPERATION_RESULT_SUCCESS, &out));
 }
 
+/* ---- § Cancellation step 6 lists a stop under UNSUPPORTED: "a stop is never
+ * cancellable, whatever is declared". A cancel naming an outstanding stop — a
+ * deactivate of a running CONTINUOUS Function, the Function on DEACTIVATING
+ * and the stop's own request EXECUTING — answers the target's current stage
+ * with UNSUPPORTED, not CANCEL_REFUSED. The current code reaches the step-7
+ * branch (state is not ACTIVATING) and answers CANCEL_REFUSED: that is the
+ * bug. A stop is not "cancellable but the device cannot stop it now"; it is
+ * never cancellable.
+ */
+static void test_cancel_naming_an_outstanding_stop_is_unsupported(void)
+{
+    struct pm_emit out;
+    pm_setup_cancel_continuous(1000000u, 4000000u, 500000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 701, 55, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 702, 55, 2100000ULL, &out);
+    /* The start completes on the first tick past the 1 s start latency: the
+     * Function is ACTIVE and running. */
+    payload_manager_tick(&pm, 3100001ULL, &out);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+
+    /* A deactivate of the running Function: an outstanding stop, DEACTIVATING,
+     * its own request EXECUTING (the device has not answered yet). */
+    inject_operation_request(PAYLOAD_OPERATION_DEACTIVATE, 1, 703, 55, 3200000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 703, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DEACTIVATING);
+
+    /* A cancel naming the outstanding stop answers UNSUPPORTED, not
+     * CANCEL_REFUSED, on the target's current (EXECUTING) stage, and changes
+     * nothing. */
+    inject_cancel(703, 1, 3300000ULL, 3300000ULL, &out);
+    CHECK(find_status(&out, 703, &s));
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED);
+    CHECK(!(s.result == PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+    /* The refused cancel changes nothing: pull the state, still DEACTIVATING,
+     * the stop undisturbed by an UNSUPPORTED answer to its cancel. */
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, 1, 0, 3300000ULL, &out);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DEACTIVATING);
+}
+
+/* ---- § Cancellation step 5: "EXPIRED when the cancel is not fresh, judged by
+ * its own request_time_usec, time_basis, and valid_for_msec as step 9 judges a
+ * request." A cancel that arrives with its own lifetime already spent answers
+ * the target's current stage with EXPIRED, not the CANCELLING/UNSUPPORTED it
+ * would otherwise get. Mutation-shaped: the same cancel within its window is
+ * not refused EXPIRED. */
+static void test_cancel_that_arrives_past_its_lifetime_is_expired(void)
+{
+    struct pm_emit out;
+    /* The device decides at once, so without a freshness check a cancel of the
+     * ACTIVATING run answers CANCELLING; the freshness rule must instead refuse
+     * a stale cancel with EXPIRED first. */
+    pm_setup_cancel(4000000u, 500000u, 0u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 711, 55, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 712, 55, 2100000ULL, &out);
+    payload_manager_tick(&pm, 2600000ULL, &out);
+
+    /* A cancel stamped 2 s ago with a 100 ms lifetime: its own age is already
+     * past its lifetime when it reaches the manager at 2 600 000. */
+    inject_cancel_fresh(712, 1, 600000ULL, 100u,
+                        PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC, 2600000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 712, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_EXPIRED);
+}
+
+/* The other side of the freshness judgement: the same cancel stamped now, with
+ * a 1 s lifetime, is fresh and is not refused EXPIRED — it proceeds to the
+ * CANCELLING an at-once device gives. */
+static void test_cancel_within_its_lifetime_is_not_expired(void)
+{
+    struct pm_emit out;
+    pm_setup_cancel(4000000u, 500000u, 0u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 721, 55, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 722, 55, 2100000ULL, &out);
+    payload_manager_tick(&pm, 2600000ULL, &out);
+
+    inject_cancel_fresh(722, 1, 2600000ULL, 1000u,
+                        PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC, 2600000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 722, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_CANCELLING);
+    CHECK(!(s.result == PAYLOAD_OPERATION_RESULT_EXPIRED));
+}
+
 /* ---- Every stage-and-result pair this exchange puts on the wire is one the
  * generated dialect declares valid, including the two the cancel path adds.
  * military.h PAYLOAD_OPERATION_STAGE: "RECEIVED, ACCEPTED, EXECUTING, and
@@ -644,6 +787,9 @@ int main(void)
     test_cancel_of_a_finished_request_leaves_the_run_alone();
     test_cancel_of_a_request_never_seen_gets_no_status();
     test_cancel_of_a_function_that_declares_no_bound_is_unsupported();
+    test_cancel_naming_an_outstanding_stop_is_unsupported();
+    test_cancel_that_arrives_past_its_lifetime_is_expired();
+    test_cancel_within_its_lifetime_is_not_expired();
     test_every_pair_of_the_cancel_exchange_is_dialect_valid();
 
     if (g_failures == 0) {
