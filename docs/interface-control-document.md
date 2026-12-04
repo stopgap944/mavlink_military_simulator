@@ -24,13 +24,14 @@ document stays the authority when the two disagree.
 
 ## 1. Dialect pin and header generation
 
-The dialect is the `military` dialect of `Dronecode/mavlink-military`, pinned in the `lib`
-submodule, and identified two ways so a generated header's provenance can be re-checked:
+The dialect has two halves, each a pinned checkout under `deps/`. The generation step identifies
+each half by its commit and by the content hash of the definition file it reads, so a generated
+header's provenance can be re-checked:
 
-| Pin | Value |
-| --- | --- |
-| Library commit | `6375c3447c08ee41efc4803d4533af6d64478c8c` |
-| `lib/military.xml` content hash (git blob) | `f2398fd6aa7354c1e126bf2404cd69d93019ff56` |
+| Half | Repo | Commit | Definition file (git blob) |
+| --- | --- | --- | --- |
+| Military dialect | `Dronecode/mavlink-military` | `6375c3447c08ee41efc4803d4533af6d64478c8c` | `deps/mavlink-military/military.xml` — `f2398fd6aa7354c1e126bf2404cd69d93019ff56` |
+| Standard half | `mavlink/mavlink` | `4e2d89b80930fcf03b5f55b50adffa43547e1157` | `deps/mavlink/message_definitions/v1.0/common.xml` — `241061a383bf9de7d00504b87f1ba21a334b8842` |
 
 Regenerate the headers with:
 
@@ -40,18 +41,22 @@ Regenerate the headers with:
 
 The script checks both halves of the pin against the actual checkout before generating and
 refuses to run if either differs; `ALLOW_UNPINNED_DIALECT=1` overrides it only when the pin
-is being moved deliberately. Output goes to `lib/generated/include`, which the build adds to
-its include path.
+is being moved deliberately. Output goes to `deps/generated/include/mavlink/v2.0`, which the
+build adds to its include path.
 
-**Headers are generated, not committed.** A clean clone with an initialised submodule needs
+Neither half's definitions come from the installed pymavlink: pymavlink now supplies only the
+generator, not the definitions, so a clean clone generates the same dialect whatever library
+version is installed.
+
+**Headers are generated, not committed.** A clean clone with both submodules initialised needs
 no manual step beyond that one command, and the build stops with that command named if the
-headers are missing. The military dialect reaches the standard messages — heartbeat, command,
-time synchronisation, file transfer, component metadata — through the generated base-include
-chain (`military` → `standard` → `minimal`), so nothing extra is generated to use them. See
-ADR-0003.
+headers are missing. The standard half is mainline `common.xml`, and the military dialect reaches
+its standard messages — heartbeat, command, time synchronisation, file transfer, component
+metadata — through the generated base-include chain (`military` → `common` → `standard` →
+`minimal`), so nothing extra is generated to use them. See ADR-0003.
 
 A follow-on effort that needs dialect headers of its own — the Python bench client, for
-instance — must generate them from the same pin: the installed client library does not bundle
+instance — must generate them from the same two pins: the installed client library does not bundle
 the generated dialect.
 
 ## 2. Identity and addressing
@@ -365,6 +370,13 @@ where the answer echoes the request's `ts1` into its own `tc1` and carries the d
 clock, converted to nanoseconds, in its own `ts1`. A `TIMESYNC` with `tc1` already filled
 is the Client's echo and is not answered.
 
+The standard half from mainline carries two more `TIMESYNC` fields — `target_system` and
+`target_component`, extensions appended after `ts1` — that the installed pymavlink copy this
+device built against before the swap did not have. The answer sets them to the system and
+component ids of the request it is answering, so a reply reaches its requester. A Client that
+decoded `TIMESYNC` positionally as the two-field `tc1`/`ts1` frame must decode it with the
+generated headers, or read the two extra fields only when the frame is long enough to carry them.
+
 Freshness is the Client's to compute. A stale `ACTIVE` inhibit record means hold, never
 readiness; readiness is a fresh report showing `CLEAR`.
 
@@ -523,10 +535,27 @@ on the connector.
 | `ESAD_STATE`, `ESAD_ARMING`, `ESAD_CONFIG`, and any ESAD-specific frame | The ESAD track lives below the connector (ADR-0002). |
 | A status frame of the device's own alongside the generic ones | The generic reports are the state of record; a second one would need deduplicating. |
 | The payload catalogue document, the component metadata exchange, and file transfer | Deliberately absent (ADR-0005). `PAYLOAD_CATALOGUE_STATUS` is answered with counts, state `UNAVAILABLE`, and the definition manifest digest unfilled (all zero). Session and request ids stay 0: no catalogue session exists. |
-| Events, current event sequence, event bindings | Out of scope; nothing is emitted. |
+| Events, current event sequence, event bindings | Now expressible in the generated dialect and deliberately unimplemented; nothing is emitted (see the note below the table). |
 | Operator control arbitration, the control status message, the gateway trust list | Out of scope; inbound ones are ignored and nothing is emitted. |
 | Typed profile traffic — capability profiles, profile actions, properties | Out of scope. A profile operation arriving without a catalogue is answered with the defined unsupported or mismatch result. |
 | `PAYLOAD_OPERATION_*` on a schedule | Operation status answers a request; it is never streamed and no rule can be installed for it. |
+
+**Now expressible, deliberately unimplemented.** The mainline standard half brings seven messages
+into the generated dialect that the curated standard copy could not express: the Events family
+`EVENT` (410), `CURRENT_EVENT_SEQUENCE` (411), `REQUEST_EVENT` (412) and `RESPONSE_EVENT_ERROR`
+(413), and the Component-Information messages `COMPONENT_INFORMATION` (395),
+`COMPONENT_INFORMATION_BASIC` (396) and `COMPONENT_METADATA` (397). This device implements none of
+them and emits none, so their absence is a choice and not a gap to rediscover. Implementing Events
+means sequence tracking and the request-for-missed-events exchange, and that is follow-on work. The
+payload catalogue document and the component metadata exchange that would put `COMPONENT_METADATA`
+and `COMPONENT_INFORMATION` to use stay deliberately absent (ADR-0005).
+
+**What taking the standard half from mainline did to the wire surface.** It left the set of this
+section exactly as listed — no message kind added and none removed — and changed one message's
+shape rather than the surface. Mainline `TIMESYNC` carries the `target_system` and `target_component`
+pair of §9, which the standard copy this device built against before the swap did not, so `TIMESYNC`
+is no longer the two-field frame it was. A Client that parsed `TIMESYNC` positionally has to be
+told, and must decode it through the generated headers as §9 says.
 
 ## 15. Deliberate deviations from the dialect
 
@@ -598,7 +627,7 @@ of the bench link showing the expected message set.
 
 **Proven by build**: all three payload types compile for the Teensy 4.0, and the other supported
 boards (Teensy 4.1, Nucleo-F103RB) still compile; the headers regenerate from the pinned
-definition by the one script.
+definitions by the one script.
 
 **The rule the boot defect left behind.** The first real-hardware failure was a mav-thread
 stack overflow: a `struct pm_emit` — sixteen messages, 4657 bytes measured — as a plain local
@@ -616,7 +645,9 @@ signing off, scale 1.0); evidence in `.scratch/generic-payload-manager/bench-cap
 
 - the wire surface of a bomb run is exactly the intended set of §14: every one of the ten
   sent kinds appeared with the contract's field values, and no unexpected kind appeared.
-  `TIMESYNC` is seen answering a `tc1=0` request and reports the device clock in ns;
+  `TIMESYNC` is seen answering a `tc1=0` request and reports the device clock in ns — this
+  capture predates the mainline base swap, so the reply in it carries no `target_system` or
+  `target_component` (§14);
   `PAYLOAD_MEASUREMENT` is seen streaming the safe separation countdown once a rule is
   installed and is silent on a one-shot pull with no window, as §5 and §6 require.
 - the deliberately-not-sent list of §14 is verified absent over the whole capture
