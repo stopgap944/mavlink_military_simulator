@@ -333,7 +333,7 @@ extern const struct pm_config pm_config_bomb;
 extern const struct pm_config pm_config_firearm;
 
 /* The dropper: payload id 12, one cargo-release multiple-use Function with its
- * own item count, a continuous marker light, and an indefinitely repeatable
+ * own pool of Units, a continuous marker light, and an indefinitely repeatable
  * grab hook that draws nothing from the pool. */
 extern const struct pm_config pm_config_dropper;
 
