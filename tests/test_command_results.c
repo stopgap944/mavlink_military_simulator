@@ -267,6 +267,228 @@ static void test_minus_one_accepted_when_rule_and_target_are_gone(void)
     CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 }
 
+/* ---- DENIED: a selector or interval that is non-finite, fractional,
+ * reserved or out of range, or an unused parameter left at neither the
+ * permitted zero nor the permitted NaN (Command Results; selector parameter
+ * values from Querying and Streaming Reports). Nothing changes. ---- */
+
+/* The standard infinity, literal like NAN_PARAM so the suite keeps avoiding
+ * math.h. */
+#define INF_PARAM (1.0f / 0.0f)
+
+static void test_fractional_selector_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* Selector parameters are exact whole numbers: a query with a
+     * fractional Function selector is DENIED and sends nothing. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_STATE,
+                               0.0f, 1.5f, 0.0f, 0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* The interval command, same condition: DENIED and nothing changes. */
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                               0.0f, 2.5f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_reserved_selector_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* 65535 is reserved by the dialect. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_STATE,
+                               65535.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                               5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                               0.0f, 65535.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_out_of_range_selector_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_STATE,
+                               70000.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                               5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                               0.0f, -3.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_fractional_interval_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE,
+                               250000.5f, 11.0f, 1.0f, 0.0f, 0.0f,
+                               1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_non_finite_interval_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* +Inf is a non-finite interval. NaN has no reading here either: the
+     * wildcard tolerance belongs to the selector parameters, not to the
+     * interval. */
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, INF_PARAM,
+                               11.0f, 1.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, NAN_PARAM,
+                               11.0f, 1.0f, 0.0f, 0.0f, 1000001ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+static void test_unused_parameter_left_dirty_is_denied(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* MAV_CMD_REQUEST_MESSAGE leaves parameters 5 and 6 unused: zero, or
+     * NaN, is permitted — anything else is DENIED and sends nothing. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                               0.0f, 0.0f, 0.0f, 7.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_INFO,
+                               0.0f, 0.0f, 0.0f, 0.0f, 7.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+
+    /* MAV_CMD_SET_MESSAGE_INTERVAL leaves parameter 6 unused, zero or NaN:
+     * DENIED here, and nothing changes. */
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                               0.0f, 0.0f, 0.0f, 7.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_DENIED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+/* ---- ACCEPTED: a wildcard that matches nothing is the legitimate empty
+ * answer — accepted, no reports, never turned into FAILED ---- */
+
+static void test_wildcard_query_matching_nothing_is_accepted(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* No inhibit raised, no window open: the wildcard queries are ACCEPTED
+     * with no reports, where naming those records would be FAILED. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
+                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
+                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5000001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+}
+
+static void test_wildcard_rate_matching_nothing_is_accepted_and_installs(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* Nothing to stream yet: ACCEPTED, and the rule is installed anyway —
+     * a positive interval schedules records that appear later. */
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT,
+                               300000.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                               4000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+
+    payload_manager_tick(&pm, 4300000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 0);
+
+    /* The window opens: the wildcard rule streams the countdown now. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 10, 1, 5000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 11, 1, 5100000ULL, &out);
+    payload_manager_tick(&pm, 6000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) == 2);
+}
+
+/* ---- A parameter left at NaN is still read as the wildcard (dialect
+ * tolerance, settled at this seam by commit bc60e42) ---- */
+
+static void test_nan_parameters_are_still_the_wildcard(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_PAYLOAD_STATE,
+                               NAN_PARAM, NAN_PARAM, NAN_PARAM,
+                               0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+
+    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                               0.0f, 0.0f, NAN_PARAM, NAN_PARAM,
+                               1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
+}
+
+/* ---- UNSUPPORTED and the carrier-only result keep their current meaning ---- */
+
+static void test_unsupported_and_carrier_only_keep_their_meaning(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* A message this manager cannot produce: UNSUPPORTED, nothing else. */
+    inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
+                               (float)MAVLINK_MSG_ID_ATTITUDE,
+                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5000000ULL, &out);
+    CHECK(out.count == 1);
+    CHECK(ack_of(&out).result == MAV_RESULT_UNSUPPORTED);
+
+    /* A command the manager knows, on the integer carrier: the defined
+     * long-only answer, and nothing installs. */
+    inject_command_int(MAV_CMD_SET_MESSAGE_INTERVAL,
+                       (float)MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
+                       1000000ULL, &out);
+    CHECK(out.count == 1);
+    CHECK(ack_of(&out).result == MAV_RESULT_COMMAND_LONG_ONLY);
+    payload_manager_tick(&pm, 1250000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
 int main(void)
 {
     test_query_naming_no_such_payload_is_failed();
@@ -278,6 +500,16 @@ int main(void)
     test_zero_rate_naming_no_such_function_is_failed();
     test_inhibit_rate_exists_with_the_record();
     test_minus_one_accepted_when_rule_and_target_are_gone();
+    test_fractional_selector_is_denied();
+    test_reserved_selector_is_denied();
+    test_out_of_range_selector_is_denied();
+    test_fractional_interval_is_denied();
+    test_non_finite_interval_is_denied();
+    test_unused_parameter_left_dirty_is_denied();
+    test_wildcard_query_matching_nothing_is_accepted();
+    test_wildcard_rate_matching_nothing_is_accepted_and_installs();
+    test_nan_parameters_are_still_the_wildcard();
+    test_unsupported_and_carrier_only_keep_their_meaning();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

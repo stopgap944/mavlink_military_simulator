@@ -1178,6 +1178,45 @@ static int32_t interval_param(float p)
     return param_is_nan(p) ? 0 : (int32_t)p;
 }
 
+/* Selector parameters are exact whole numbers from 0 to 65534; 65535 is
+ * reserved (Querying and Streaming Reports). NaN reads as 0, the wildcard —
+ * the dialect's tolerance for an unused parameter, settled at this seam by
+ * commit bc60e42 — so it stays valid and never DENIED here. */
+static bool selector_param_is_valid(float p)
+{
+    if (param_is_nan(p)) {
+        return true;
+    }
+    if (!(p >= 0.0f) || p > 65534.0f) {
+        return false; /* negative, out of range, reserved, or non-finite */
+    }
+    return p == (float)(int32_t)p; /* fractional */
+}
+
+/* The interval of MAV_CMD_SET_MESSAGE_INTERVAL: -1 removes, 0 restores the
+ * payload type's default, a positive whole number schedules. NaN has no
+ * reading here — the wildcard belongs to the selectors — so a non-finite
+ * interval is DENIED, as is a fractional one or a number below -1
+ * (Command Results). */
+static bool interval_param_is_valid(float p)
+{
+    if (param_is_nan(p)) {
+        return false;
+    }
+    if (!(p >= -1.0f) || p >= 2147483648.0f) {
+        return false; /* below -1, out of int32 range, or non-finite */
+    }
+    return p == (float)(int32_t)p; /* fractional */
+}
+
+/* An unused parameter is permitted at zero, or at NaN where the command
+ * allows it; anything else is DENIED and changes nothing
+ * (Command Results). */
+static bool unused_param_is_clear(float p)
+{
+    return param_is_nan(p) || p == 0.0f;
+}
+
 /* ---- The report routes: one table keyed by message id ----
  *
  * The message id a Client names picks the report three ways at once: which
@@ -1472,6 +1511,20 @@ static void handle_set_message_interval(struct payload_manager *pm,
         return;
     }
 
+    /* Command Results: a selector or the interval being non-finite,
+     * fractional, reserved or out of range, or the unused parameter 6 left
+     * at neither the permitted zero nor NaN, is DENIED and changes
+     * nothing. */
+    if (!interval_param_is_valid(cmd.param2) ||
+        !selector_param_is_valid(cmd.param3) ||
+        !selector_param_is_valid(cmd.param4) ||
+        !selector_param_is_valid(cmd.param5) ||
+        !unused_param_is_clear(cmd.param6)) {
+        emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
+                         msg->sysid, msg->compid, out);
+        return;
+    }
+
     int32_t interval = interval_param(cmd.param2);
     struct pm_selector_tuple sel = {
         .message_id = message_id,
@@ -1647,6 +1700,23 @@ static void handle_command_long(struct payload_manager *pm,
 
         if (route == NULL) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
+                             msg->sysid, msg->compid, out);
+            return;
+        }
+        /* Command Results: a selector that is non-finite, fractional,
+         * reserved or out of range, or an unused parameter left at neither
+         * the permitted zero nor NaN, is DENIED and sends nothing. The
+         * catalogue status carries its correlation key in parameters 4 and
+         * 5 instead of the record selector and the spare parameter, so
+         * those two are not checked here. */
+        bool catalogue_status =
+            requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
+        if (!selector_param_is_valid(cmd.param2) ||
+            !selector_param_is_valid(cmd.param3) ||
+            !(catalogue_status || selector_param_is_valid(cmd.param4)) ||
+            !(catalogue_status || unused_param_is_clear(cmd.param5)) ||
+            !unused_param_is_clear(cmd.param6)) {
+            emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
                              msg->sysid, msg->compid, out);
             return;
         }
