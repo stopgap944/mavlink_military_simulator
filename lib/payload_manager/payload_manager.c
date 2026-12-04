@@ -241,6 +241,26 @@ static void emit_operation_status(const struct payload_manager *pm,
                                   uint8_t stage, uint16_t result,
                                   struct pm_emit *out);
 
+/* Whether a Function can be armed at all. § Lifecycle Preconditions keys the
+ * ACTIVATE precondition off exactly this ("on a function that can report
+ * ARMED" | ARMED, "on a function that cannot report ARMED" | INACTIVE), and
+ * PAYLOAD_ACTIVATION_STATE keys the resting state off it too ("Use DISARMED for
+ * an armable function in its safe state", INACTIVE for "a non-armable function
+ * that is waiting to operate"). Every Function on the shipped rows advertises
+ * ARM, so this reads true for all of them today. */
+static bool function_can_be_armed(const struct pm_function_config *fn)
+{
+    return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_ARM) != 0;
+}
+
+/* The state a Function with no arming to hold rests in — the safe state of a
+ * row that never has an ARMED to lose. */
+static uint8_t resting_activation_state(const struct pm_function_config *fn)
+{
+    return function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_DISARMED
+                                     : PAYLOAD_ACTIVATION_STATE_INACTIVE;
+}
+
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
 {
     memset(pm, 0, sizeof(*pm));
@@ -256,8 +276,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     status->signing = &pm->signing;
     status->signing_streams = &pm->signing_streams;
     for (uint8_t i = 0; i < cfg->function_count; i++) {
-        /* Codeword enums: 0 means UNKNOWN, so the boot state must be written. */
-        pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+        /* Codeword enums: 0 means UNKNOWN, so the boot state must be written:
+         * DISARMED for a Function that has an arming to hold, INACTIVE for one
+         * that never has. */
+        pm->functions[i].activation_state = resting_activation_state(&cfg->functions[i]);
     }
     /* The Instance epoch rises from the highest value the board's storage
      * ever held and is handed straight back to the board to persist, before
@@ -342,7 +364,8 @@ void payload_manager_restart_instance(struct payload_manager *pm,
     pm->next_released_key = 0;
     memset(pm->released_keys, 0, sizeof(pm->released_keys));
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        pm->functions[i].activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
+        pm->functions[i].activation_state =
+            resting_activation_state(&pm->cfg->functions[i]);
         pm->functions[i].report_sequence = 0;
         /* The renewal duty and the Activation run are per-Instance state
          * too: the new Instance boots quiet the way a fresh boot does, with
@@ -356,6 +379,12 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->functions[i].renewal_until_usec = 0;
         pm->functions[i].activating_since_usec = 0;
         pm->functions[i].activating_until_usec = 0;
+        /* A stop the old Instance had put to the device goes with the run it
+         * was waiting on too: the new Instance owes no completion for a run
+         * that no longer exists, and boots at its resting state. */
+        pm->functions[i].stop_pending = false;
+        pm->functions[i].stop_due_usec = 0;
+        pm->functions[i].stop_final_state = 0;
         /* A cancellation the old Instance had put to the device goes with the
          * run it was waiting on: the new Instance owes no CANCELLING or
          * CANCELLED for a run that no longer exists. */
@@ -2405,6 +2434,23 @@ static uint32_t capability_for_operation(uint8_t operation)
     }
 }
 
+/* Whether ACTIVATE's lifecycle precondition is met (§ Lifecycle
+ * Preconditions, checked at step 13): "Generic ACTIVATE ... on a function that
+ * can report ARMED" is accepted while ARMED — "so no request arms and activates
+ * it in one step" — and "on a function that cannot report ARMED" while
+ * INACTIVE. A continuous Function that is already ACTIVE is not answered here:
+ * that request is not a precondition failure but the "already in the state the
+ * operation leads to" answer, handled with the request below. */
+static bool activate_precondition_met(const struct pm_function_config *fn,
+                                      uint8_t activation_state)
+{
+    if (activation_state == PAYLOAD_ACTIVATION_STATE_ARMED) {
+        return true;
+    }
+    return activation_state == PAYLOAD_ACTIVATION_STATE_INACTIVE &&
+           !function_can_be_armed(fn);
+}
+
 /* Index of a recorded request matching the duplicate key, or -1. */
 static int8_t find_operation_record(const struct payload_manager *pm,
                                     uint8_t req_sys, uint8_t req_comp,
@@ -2722,7 +2768,19 @@ static void handle_operation_request(struct payload_manager *pm,
         result = PAYLOAD_OPERATION_RESULT_INHIBITED;
         report_inhibit = true;
     } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
-               (st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED ||
+               fn->activation_pattern == PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS &&
+               st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE) {
+        /* Already running: § Lifecycle Preconditions — "A generic `ACTIVATE` of
+         * a continuous function while `ACTIVE` completes with `SUCCESS` and
+         * changes nothing", because the answers in that column "apply before
+         * the precondition is checked, so a repeat of a state already reached
+         * completes with SUCCESS rather than WRONG_STATE". No second run
+         * begins: nothing is opened, no state report rides with the answer, and
+         * the ACTIVE interval the first start began carries on untouched. */
+        stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+        result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
+               (!activate_precondition_met(fn, st->activation_state) ||
                 pool_dry)) {
         /* Not armed is not activatable, which covers the completed, spent
          * Function too, and an armed Function with nothing left to spend is
@@ -2782,6 +2840,42 @@ static void handle_operation_request(struct payload_manager *pm,
         /* The separation opens the Safe separation window: arming is not
          * yet permitted until it closes, and the record says so. */
         window_opened = open_safe_separation(pm, now_usec);
+    } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
+                req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+               st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE) {
+        /* The stop of a running CONTINUOUS Function. § Stops answers a
+         * deactivate on arrival only from `DISARMED`, `ARMED`, `INACTIVE` or
+         * `COMPLETED` — never from `ACTIVE` — and "an accepted stop that has not
+         * already completed is always attempted on the device", so the request
+         * is answered EXECUTING and completes on the device's answer that the
+         * operation stopped, which pm_advance_activations observes on the first
+         * tick strictly later than the row's stop interval. § Operations'
+         * CONTINUOUS row and § Stops give where it lands: "`ARMED` if the
+         * function stays armed, or otherwise `INACTIVE`" — and a disarm stops
+         * it and takes the arming with it, so it lands DISARMED. */
+        uint64_t stop_usec =
+            pm_scaled_duration_usec(pm->cfg, fn->stop_duration_usec);
+        st->stop_final_state =
+            req.operation == PAYLOAD_OPERATION_DISARM
+                ? PAYLOAD_ACTIVATION_STATE_DISARMED
+                : (function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_ARMED
+                                             : PAYLOAD_ACTIVATION_STATE_INACTIVE);
+        if (stop_usec != 0) {
+            st->stop_pending = true;
+            st->stop_due_usec = now_usec + stop_usec;
+            st->activation_state = PAYLOAD_ACTIVATION_STATE_DEACTIVATING;
+            stage = PAYLOAD_OPERATION_STAGE_EXECUTING;
+            result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
+        } else {
+            /* A row that says the device stops as the request is processed
+             * completes at receipt: the state the stop asks for is reached
+             * with the answer, which is the reading § Stops gives a stop whose
+             * state is already reached. */
+            st->activation_state = st->stop_final_state;
+            stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+            result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+        }
+        report_state = true;
     } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
                 req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
@@ -3133,6 +3227,43 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
     uint8_t reported_mask = 0;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
+        /* A stop of a running CONTINUOUS Function is the other thing this loop
+         * waits on: the Function is on DEACTIVATING rather than ACTIVATING
+         * while the device puts it out, so the visit happens before the
+         * ACTIVATING test below. The device's answer is the first tick
+         * strictly later than the row's stop interval — the same discipline the
+         * start interval, the Safe separation window and the cancellation all
+         * use, so the injected clock alone decides which tick reports which
+         * half — and it completes the stop's own request and reports where the
+         * stop left the Function. */
+        if (st->stop_pending) {
+            if (now_usec <= st->stop_due_usec) {
+                continue; /* still stopping: the device has not answered */
+            }
+            st->stop_pending = false;
+            st->activation_state = st->stop_final_state;
+            int8_t stopping =
+                find_running_activation(pm, pm->cfg->functions[i].function_id);
+            if (stopping >= 0) {
+                struct pm_operation_record *rec =
+                    &pm->operation_records[stopping];
+                rec->stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+                rec->result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+                rec->result_time_usec = now_usec;
+                emit_operation_status(pm, rec, rec->target_system_id,
+                                      rec->target_component_id, now_usec, 0,
+                                      PAYLOAD_OPERATION_STAGE_COMPLETED,
+                                      PAYLOAD_OPERATION_RESULT_SUCCESS, out);
+            }
+            /* The cause is the one the stop request was noted with when it was
+             * accepted: a change made in carrying out an accepted request keeps
+             * that request as its source, including the report that ends it, so
+             * no re-note happens here. */
+            emit_payload_state(pm, i, now_usec, out);
+            renewal_on_change(pm, i, now_usec);
+            reported_mask |= (uint8_t)(1u << i);
+            continue;
+        }
         if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
             continue;
         }

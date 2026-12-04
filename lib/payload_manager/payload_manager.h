@@ -357,6 +357,22 @@ struct pm_function_state {
      * activating_since_usec, so the close is on the first tick strictly later
      * than the grant — the next-tick behaviour the zero-duration row wants. */
     uint64_t activating_until_usec;
+    /* ---- A stop in flight against a running CONTINUOUS Function ----
+     *
+     * § Stops: a stop of a running Function "is always attempted on the
+     * device" and completes from the device's answer, never on arrival, because
+     * the states that answer a deactivate on arrival are DISARMED, ARMED,
+     * INACTIVE and COMPLETED. So the request is answered EXECUTING, the
+     * Function reports DEACTIVATING, and the stop completes on the observation
+     * that the operation has stopped — which is the first tick strictly later
+     * than the row's stop_duration_usec, the same clock discipline as the start
+     * interval and the Safe separation window. stop_final_state is the state
+     * the stop leaves the Function in: ARMED when it stays armed, INACTIVE when
+     * it cannot be armed, DISARMED for a disarm (§ Operations' CONTINUOUS row,
+     * § Stops). */
+    bool stop_pending;
+    uint64_t stop_due_usec;
+    uint8_t stop_final_state;
     /* ---- A cancellation in flight against this Function's run ----
      *
      * § Cancellation: a cancel for a cancellable outstanding operation is
