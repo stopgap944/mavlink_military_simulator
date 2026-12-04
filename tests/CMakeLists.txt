@@ -16,6 +16,7 @@ set(PGM_TEST_SUITES
   per_function_arming
   activation_resource_pool
   activation_duration
+  cancellation_bound
   payload_manager_signing
   payload_manager_renewal
   safe_separation_inhibit

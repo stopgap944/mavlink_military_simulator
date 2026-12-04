@@ -55,6 +55,15 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "command-detonate",
+            /* The device's own cancellation declaration: an answer to a cancel
+             * is owed within 500 ms of receiving it, and the detonator answers
+             * a stop request as the cancel is processed. § Cancellation puts
+             * the number on the declaration ("the `cancelResponseMsec` that the
+             * action, or the `genericOperations` entry, declares") and fixes no
+             * value; 500 ms is the page's own worked example (*Cancel Not
+             * Decided in Time*), which is also what the tests drive. */
+            .cancel_response_usec = 500000,
+            .cancel_decision_usec = 0,
         },
         {
             .function_id = 2,
@@ -275,9 +284,10 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->cfg->persist_instance_epoch(pm->instance_epoch);
     }
 
-    /* A request the old Instance had accepted — held here as ACCEPTED or
-     * EXECUTING, not yet answered — ends with FAILED and STALE_INSTANCE when
-     * the Instance goes away beneath it (§ Instance Changes: "ends with
+    /* A request the old Instance had accepted — held here as ACCEPTED,
+     * EXECUTING or CANCELLING, not yet answered — ends with FAILED and
+     * STALE_INSTANCE when the Instance goes away beneath it (§ Instance
+     * Changes: "ends with
      * `FAILED` and `STALE_INSTANCE` when the payload was replaced or removed,
      * and is never carried out on the replacement"), on its own status key
      * and naming the replacement epoch, which instance_epoch already carries
@@ -290,7 +300,8 @@ void payload_manager_restart_instance(struct payload_manager *pm,
             continue;
         }
         if (r->stage != PAYLOAD_OPERATION_STAGE_ACCEPTED &&
-            r->stage != PAYLOAD_OPERATION_STAGE_EXECUTING) {
+            r->stage != PAYLOAD_OPERATION_STAGE_EXECUTING &&
+            r->stage != PAYLOAD_OPERATION_STAGE_CANCELLING) {
             continue;
         }
         emit_operation_status(pm, r, r->target_system_id, r->target_component_id,
@@ -317,6 +328,12 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->functions[i].renewal_until_usec = 0;
         pm->functions[i].activating_since_usec = 0;
         pm->functions[i].activating_until_usec = 0;
+        /* A cancellation the old Instance had put to the device goes with the
+         * run it was waiting on: the new Instance owes no CANCELLING or
+         * CANCELLED for a run that no longer exists. */
+        pm->functions[i].cancel_pending = false;
+        pm->functions[i].cancel_bound_answered = false;
+        pm->functions[i].cancel_cancelling_reported = false;
         /* Booting disarmed is this Instance's own start, not the last
          * request's doing: the cause the previous Instance left behind does
          * not cross the epoch change, and the first report of the new
@@ -2377,9 +2394,14 @@ static int8_t find_operation_record(const struct payload_manager *pm,
 }
 
 /* Index of the record of this Function's Activation run in flight — the one
- * recorded ACCEPTED at the grant or EXECUTING inside the interval and not
- * yet answered — or -1. One run at a time per Function: ACTIVATE is refused
- * while the Function is already ACTIVATING. */
+ * recorded ACCEPTED at the grant, EXECUTING inside the interval, or
+ * CANCELLING while a cancellation the device has agreed to is being applied,
+ * and not yet answered — or -1. One run at a time per Function: ACTIVATE is
+ * refused while the Function is already ACTIVATING. CANCELLING is not final
+ * (§ Cancellation: "A cancellation was accepted and is being applied. The
+ * operation has not yet reached a final stage"), so the run it describes is
+ * still the run in flight and the cancel duty, a later stop and an Instance
+ * restart all have to find it. */
 static int8_t find_running_activation(const struct payload_manager *pm,
                                       uint16_t function_id)
 {
@@ -2388,7 +2410,8 @@ static int8_t find_running_activation(const struct payload_manager *pm,
         if (r->used && r->payload_id == pm->cfg->payload_id &&
             r->function_id == function_id &&
             (r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING ||
-             r->stage == PAYLOAD_OPERATION_STAGE_ACCEPTED)) {
+             r->stage == PAYLOAD_OPERATION_STAGE_ACCEPTED ||
+             r->stage == PAYLOAD_OPERATION_STAGE_CANCELLING)) {
             return (int8_t)i;
         }
     }
@@ -2714,6 +2737,12 @@ static void handle_operation_request(struct payload_manager *pm,
         }
         st->activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVATING;
         st->activating_since_usec = now_usec;
+        /* A new run starts with no cancellation of its own: the fields the
+         * last run left behind must not answer a cancel of this one or close
+         * it before its time. */
+        st->cancel_pending = false;
+        st->cancel_bound_answered = false;
+        st->cancel_cancelling_reported = false;
         uint64_t run_usec = pm_scaled_duration_usec(pm->cfg,
                                                     fn->activation_duration_usec);
         st->activating_until_usec = now_usec + run_usec;
@@ -2737,6 +2766,13 @@ static void handle_operation_request(struct payload_manager *pm,
         int8_t run = find_running_activation(pm, req.function_id);
         if (run >= 0) {
             struct pm_operation_record *running = &pm->operation_records[run];
+            /* The stop ends the run whatever a cancel was waiting on, and it
+             * ends it PREEMPTED rather than CANCELLED: § Stops, "A stop ends
+             * every outstanding operation it conflicts with, whether or not
+             * that operation is declared cancellable and whoever sent the
+             * stop. The operation ends with stage CANCELLED and result
+             * PREEMPTED, reported to its own requester." */
+            st->cancel_pending = false;
             running->stage = PAYLOAD_OPERATION_STAGE_CANCELLED;
             running->result = PAYLOAD_OPERATION_RESULT_PREEMPTED;
             running->result_time_usec = now_usec;
@@ -2816,6 +2852,104 @@ static void handle_operation_request(struct payload_manager *pm,
     pm->operation_records[record_slot] = rec;
 }
 
+/* Whether a recorded stage is final: the operation has an outcome and nothing
+ * the device does afterwards can change it. § Cancellation step 3 rests the
+ * whole cancel decision on this distinction: "A cancel whose target has
+ * reached a final stage is answered exactly as a repeat of the target request
+ * would be, with its recorded stage, result, and output." */
+static bool stage_is_final(uint8_t stage)
+{
+    switch (stage) {
+    case PAYLOAD_OPERATION_STAGE_COMPLETED:
+    case PAYLOAD_OPERATION_STAGE_FAILED:
+    case PAYLOAD_OPERATION_STAGE_REJECTED:
+    case PAYLOAD_OPERATION_STAGE_CANCELLED:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* The cancellation exchange's turn on one observation of the Function's run.
+ * Returns true when the cancellation has taken effect and the run ended here,
+ * so the caller moves the Function off ACTIVATING and reports the change.
+ *
+ * § Cancellation, in the manager's own words:
+ *   "Otherwise the _Payload Manager_ answers CANCELLING, and later CANCELLED
+ *    once the cancellation has taken effect."
+ *   "For a cancellable operation, the _Payload Manager_ answers within the
+ *    `cancelResponseMsec` that the action, or the `genericOperations` entry,
+ *    declares, measured from its receipt of the cancel. When the device has
+ *    not decided by then ... it answers the current stage with
+ *    `CANCEL_REFUSED` at that bound. A later decision still takes effect and
+ *    is reported with `CANCELLING` or `CANCELLED`."
+ *
+ * So the answer is due at the earlier of the device's decision and the bound,
+ * and the refusal rides the target's current, non-final stage: the dialect
+ * admits DENIED, EXPIRED, UNSUPPORTED and CANCEL_REFUSED only "in a status
+ * answering a PAYLOAD_OPERATION_CANCEL", on the stages that otherwise carry
+ * UNKNOWN, and CANCELLED carries only CANCELLED or PREEMPTED.
+ *
+ * The device's answer arrives as two observations of the run, exactly as the
+ * *Cancel Not Decided in Time* diagram draws them (the controller's "stopping"
+ * and its "stopped"): CANCELLING at or after the decision instant, the close
+ * on the first observation strictly later than it — the same discipline the
+ * Activation interval and the Safe separation window use, so the injected
+ * clock alone decides which tick reports which half. */
+static bool pm_cancel_duty(struct payload_manager *pm, uint8_t fn_index,
+                           uint64_t now_usec, struct pm_emit *out)
+{
+    struct pm_function_state *st = &pm->functions[fn_index];
+    if (!st->cancel_pending) {
+        return false;
+    }
+    int8_t run = find_running_activation(pm, pm->cfg->functions[fn_index].function_id);
+    if (run < 0) {
+        /* The run is gone — some other ending got there first. Nothing is
+         * left to cancel, and a cancel already on its way is answered by the
+         * record of whatever the run became. */
+        st->cancel_pending = false;
+        return false;
+    }
+    struct pm_operation_record *rec = &pm->operation_records[run];
+
+    if (now_usec >= st->cancel_decision_due_usec) {
+        if (!st->cancel_cancelling_reported) {
+            st->cancel_cancelling_reported = true;
+            rec->stage = PAYLOAD_OPERATION_STAGE_CANCELLING;
+            rec->result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
+            rec->result_time_usec = now_usec;
+            emit_operation_status(pm, rec, st->cancel_target_system_id,
+                                  st->cancel_target_component_id, now_usec,
+                                  st->cancel_time_usec,
+                                  PAYLOAD_OPERATION_STAGE_CANCELLING,
+                                  PAYLOAD_OPERATION_RESULT_UNKNOWN, out);
+        }
+        if (now_usec > st->cancel_decision_due_usec) {
+            st->cancel_pending = false;
+            rec->stage = PAYLOAD_OPERATION_STAGE_CANCELLED;
+            rec->result = PAYLOAD_OPERATION_RESULT_CANCELLED;
+            rec->result_time_usec = now_usec;
+            emit_operation_status(pm, rec, st->cancel_target_system_id,
+                                  st->cancel_target_component_id, now_usec,
+                                  st->cancel_time_usec,
+                                  PAYLOAD_OPERATION_STAGE_CANCELLED,
+                                  PAYLOAD_OPERATION_RESULT_CANCELLED, out);
+            return true;
+        }
+        return false;
+    }
+
+    if (now_usec >= st->cancel_bound_due_usec && !st->cancel_bound_answered) {
+        st->cancel_bound_answered = true;
+        emit_operation_status(pm, rec, st->cancel_target_system_id,
+                              st->cancel_target_component_id, now_usec,
+                              st->cancel_time_usec, rec->stage,
+                              PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED, out);
+    }
+    return false;
+}
+
 static void handle_operation_cancel(struct payload_manager *pm,
                                     const mavlink_message_t *msg, uint64_t now_usec,
                                     struct pm_emit *out)
@@ -2835,18 +2969,98 @@ static void handle_operation_cancel(struct payload_manager *pm,
                                        cancel.requester_component_id,
                                        cancel.session_id, cancel.request_id);
     if (idx < 0) {
+        /* § Cancellation step 2: "A cancel for which the _Payload Manager_
+         * holds no record of the target request, or no longer holds its
+         * outcome, or whose `payload_id` or `function_id` differs from the
+         * target's, also gets no status, since no status could be matched to
+         * it." A cancel for a request that never existed is therefore answered
+         * by the record rules and falls silent — it is not a success, and it
+         * is not a FAILED either: § Cancellation limits the answers to
+         * "CANCELLING, a final stage, or one of these refusals", and FAILED is
+         * none of them. The COMMAND_ACK FAILED ticket 13 pins belongs to the
+         * command path, where a command that names something absent has an
+         * acknowledgement to carry it; a cancel has only a status keyed on the
+         * target request, and here there is no target to key it on.
+         *
+         * This is where the record the request gets before any status leaves
+         * its mark: a request that passed steps 1 to 3 is recorded whether or
+         * not a status went out for it, so a cancel for a request whose answer
+         * was lost on the link still finds its record and is answered. Only a
+         * key that was never a request at all is silent. */
         return;
     }
-    const struct pm_operation_record *rec = &pm->operation_records[idx];
+    struct pm_operation_record *rec = &pm->operation_records[idx];
     if (rec->payload_id != cancel.payload_id || rec->function_id != cancel.function_id) {
         return;
     }
 
-    /* Answer under the target's status key with the cancel's own time, carrying
-     * the recorded outcome. Arming completes synchronously, so nothing is
-     * undone; a running activation ends preempted to a stop, not to a cancel. */
-    emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
-                          cancel.request_time_usec, rec->stage, rec->result, out);
+    /* Step 3: the target has an outcome already, so the cancel is answered
+     * exactly as a repeat of the target would be — the recorded stage, result
+     * and output — and it cancels nothing. The answer rides the target's own
+     * key with the cancel's stamp echoed, and the target's request is not
+     * re-run or re-checked. */
+    if (stage_is_final(rec->stage)) {
+        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+                              cancel.request_time_usec, rec->stage, rec->result, out);
+        return;
+    }
+
+    int8_t fn_index = -1;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (pm->cfg->functions[i].function_id == rec->function_id) {
+            fn_index = i;
+            break;
+        }
+    }
+    const struct pm_function_config *fn =
+        fn_index >= 0 ? &pm->cfg->functions[fn_index] : NULL;
+
+    /* Step 6: UNSUPPORTED when the generic operation is not declared
+     * cancellable. With no catalogue published (ADR-0005) the declaration is
+     * the payload row: a Function with `cancel_response_usec` 0 declares no
+     * cancellable generic operation. The answer carries the target's current,
+     * non-final stage and changes nothing, "so refusing a cancellation cannot
+     * turn a running request into a rejected one, and the operation continues".
+     * A cancel for something this manager has no run in flight for is the
+     * other refusal: step 7's CANCEL_REFUSED, the device cannot stop it now. */
+    if (fn == NULL || fn->cancel_response_usec == 0) {
+        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+                              cancel.request_time_usec, rec->stage,
+                              PAYLOAD_OPERATION_RESULT_UNSUPPORTED, out);
+        return;
+    }
+    struct pm_function_state *st = &pm->functions[fn_index];
+    if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+                              cancel.request_time_usec, rec->stage,
+                              PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED, out);
+        return;
+    }
+
+    /* The target is a cancellable operation in flight: the manager asks the
+     * device to stop it and owes an answer by its own receipt plus the
+     * declared bound. A second cancel refreshes the stamp, the address and the
+     * two deadlines — each cancel is timed "measured from its receipt of the
+     * cancel" — but leaves the CANCELLING report alone, so a repeat never
+     * reports the same stage twice, and answers at most once per cancel at the
+     * bound. */
+    st->cancel_pending = true;
+    st->cancel_time_usec = cancel.request_time_usec;
+    st->cancel_target_system_id = msg->sysid;
+    st->cancel_target_component_id = msg->compid;
+    st->cancel_requester_system_id = cancel.requester_system_id;
+    st->cancel_requester_component_id = cancel.requester_component_id;
+    st->cancel_bound_due_usec =
+        now_usec + pm_scaled_duration_usec(pm->cfg, fn->cancel_response_usec);
+    st->cancel_decision_due_usec =
+        now_usec + pm_scaled_duration_usec(pm->cfg, fn->cancel_decision_usec);
+    if (!st->cancel_cancelling_reported) {
+        st->cancel_bound_answered = false;
+    }
+
+    /* A device that answers at once is decided before this call returns, and
+     * the answer goes out with the cancel, not on a later tick. */
+    pm_cancel_duty(pm, (uint8_t)fn_index, now_usec, out);
 }
 
 /* End the Activation runs whose time is up, and any run a fault has landed
@@ -2863,6 +3077,31 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+            continue;
+        }
+        /* A cancel the manager accepted is answered before the run's own
+         * timing is considered: the device has been told to stop, so the
+         * decision it returns owns the ending. When it has taken effect the
+         * run ends CANCELLED here and never reaches COMPLETED, whatever the
+         * interval still had left; the Unit it spent at the grant stays spent,
+         * because a cancellation is not a Replenishment. The Function leaves
+         * ACTIVATING on the ladder the way every other ending of a run does —
+         * COMPLETED on a spent pool, ARMED with units left — and the change
+         * the report below names is the cancel: a REQUEST with the cancel's
+         * own requester pair, § Operations' PAYLOAD_CHANGE_SOURCE_REQUEST
+         * ("The change requester fields identify its original requester"). */
+        if (pm_cancel_duty(pm, i, now_usec, out)) {
+            st->activation_state =
+                (function_advertises_resource(&pm->cfg->functions[i]) &&
+                 pm->pool.remaining_count == 0)
+                    ? PAYLOAD_ACTIVATION_STATE_COMPLETED
+                    : PAYLOAD_ACTIVATION_STATE_ARMED;
+            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_REQUEST,
+                           st->cancel_requester_system_id,
+                           st->cancel_requester_component_id);
+            emit_payload_state(pm, i, now_usec, out);
+            renewal_on_change(pm, i, now_usec);
+            reported_mask |= (uint8_t)(1u << i);
             continue;
         }
         /* A fault landing inside the interval ends the run as a failure
@@ -2885,6 +3124,10 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
          * is no longer a running activation, so no failure is fabricated
          * for a request that already completed. */
         if (pm_fault_active(&pm->fault_state)) {
+            /* The run ends by the fault, so whatever cancel was waiting on the
+             * device has nothing left to stop: the record is final and a later
+             * copy of the cancel answers from it. */
+            st->cancel_pending = false;
             st->activation_state =
                 (function_advertises_resource(&pm->cfg->functions[i]) &&
                  pm->pool.remaining_count == 0)
@@ -2945,6 +3188,14 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
             }
             continue;
         }
+        /* The run's own interval ended with the device still undecided on a
+         * cancel: the operation ran to its actual outcome, which is what
+         * § Cancellation says it does when no decision arrived first ("the
+         * operation continues, unless a later decision after a refusal at the
+         * bound cancels it"), so it COMPLETES and the waiting cancel is
+         * dropped — a later copy of it is answered from this record by step 3.
+         * The Unit it spent stays spent: a completion is not a Replenishment. */
+        st->cancel_pending = false;
         st->activation_state =
             (function_advertises_resource(&pm->cfg->functions[i]) &&
              pm->pool.remaining_count == 0)

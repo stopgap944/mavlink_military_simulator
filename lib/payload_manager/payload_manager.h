@@ -163,6 +163,27 @@ struct pm_function_config {
      * and COMPLETED with SUCCESS on the first tick strictly later than the
      * end of the interval. */
     uint32_t activation_duration_usec;
+    /* The `cancelResponseMsec` this Function declares for its generic
+     * operations: how long after receiving a PAYLOAD_OPERATION_CANCEL the
+     * manager owes the requester an answer. § Cancellation puts the number on
+     * the declaration rather than in the protocol — "the Payload Manager
+     * answers within the `cancelResponseMsec` that the action, or the
+     * `genericOperations` entry, declares" — and this manager publishes no
+     * catalogue (ADR-0005), so the declaration is this row. 0 declares no
+     * cancellable generic operation, which step 6 of § Cancellation answers
+     * UNSUPPORTED with the target's current stage. Scaled by
+     * bench_time_scale like every other device-truth wait on the row. */
+    uint32_t cancel_response_usec;
+    /* How long the simulated device takes to answer a stop request for a
+     * cancellable operation, measured from the cancel's receipt: the winch
+     * controller of the *Cancel Not Decided in Time* diagram, which "needs two
+     * seconds to decide whether its brake can hold the load". Without a device
+     * wait of its own the bound is never crossed and the refusal at the bound
+     * is unreachable, exactly as an Activation with no duration left no room
+     * for a run to be stopped in. 0 means the device answers as the cancel is
+     * processed, so the manager answers CANCELLING at receipt. Scaled by
+     * bench_time_scale. */
+    uint32_t cancel_decision_usec;
 };
 
 /* The board's offer of non-volatile storage: the core computes the next
@@ -322,6 +343,41 @@ struct pm_function_state {
      * activating_since_usec, so the close is on the first tick strictly later
      * than the grant — the next-tick behaviour the zero-duration row wants. */
     uint64_t activating_until_usec;
+    /* ---- A cancellation in flight against this Function's run ----
+     *
+     * § Cancellation: a cancel for a cancellable outstanding operation is
+     * answered within the Function's declared `cancel_response_usec`, with the
+     * target's current stage and CANCEL_REFUSED when the device has not
+     * decided by then, and with CANCELLING when the device's answer lands and
+     * CANCELLED once the stop has taken effect. The state of that exchange
+     * belongs to the run, not to the operation record: the record keeps the
+     * stage the run has reached, and these fields say a cancel is waiting on
+     * the device and when each answer is due. Cleared when the run ends, by
+     * the cancellation or by anything else. */
+    bool cancel_pending;
+    /* The cancel's own request_time_usec, echoed in every status that answers
+     * it, and the packet source of the cancel, which is where those statuses
+     * go (a cancel may come from a station other than the requester). */
+    uint64_t cancel_time_usec;
+    uint8_t cancel_target_system_id;
+    uint8_t cancel_target_component_id;
+    /* The cancel's requester identity, which is the requester the state
+     * report that ends the cancelled run names behind the change (§ Operations,
+     * PAYLOAD_CHANGE_SOURCE_REQUEST: "The change requester fields identify its
+     * original requester"). It differs from the packet source above only
+     * behind a trusted gateway. */
+    uint8_t cancel_requester_system_id;
+    uint8_t cancel_requester_component_id;
+    /* Receipt plus the declared bound: due on the first tick at or later than
+     * this, since an answer at exactly the bound is still "within" it. */
+    uint64_t cancel_bound_due_usec;
+    /* Receipt plus the device's own decision wait: the CANCELLING answer is
+     * due at or later than this, and the cancellation has taken effect on the
+     * first tick strictly later — the device's "stopping" and its "stopped"
+     * are two observations of the run, as the diagram shows them. */
+    uint64_t cancel_decision_due_usec;
+    bool cancel_bound_answered;
+    bool cancel_cancelling_reported;
 };
 
 /* The payload's one resource pool: units shared by every Function that
@@ -522,7 +578,11 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * Activation run whose time is up, reporting the Function completed when the
  * pool holds nothing and answering the recorded operation, and ends a run the
  * fault landed inside as FAILED with FAULT (§ Operations) rather than
- * completing it; closes the Safe
+ * completing it; answers a cancellation in flight against a run — the target's
+ * current stage with CANCEL_REFUSED once the Function's declared
+ * `cancel_response_usec` has passed with the device still undecided,
+ * CANCELLING when the device's answer lands, and the run closed CANCELLED with
+ * CANCELLED on the observation after that (§ Cancellation); closes the Safe
  * separation timer on the first tick strictly later than its window end,
  * emitting the record's CLEAR report as a change; runs the state reports due
  * from the renewal duty; and emits every report due under an installed stream
