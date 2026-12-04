@@ -249,6 +249,60 @@ static void test_cancel_of_a_running_activation_is_answered_cancelling(void)
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED);
 }
 
+/* ---- An Instance-only restart that lands on a request still in CANCELLING.
+ *
+ * § Instance Changes: an accepted-but-unfinished request "ends with `FAILED`
+ * and `STALE_INSTANCE` when the payload was replaced or removed, and is never
+ * carried out on the replacement". A request the old Instance had put to
+ * CANCELLING (the device had not yet landed the cancellation) is one of those
+ * in-flight stages, so the restart answers it FAILED + STALE_INSTANCE on its own
+ * status key and names the replacement epoch, and the new Instance owes no
+ * CANCELLED for a run that no longer exists. This drives the CANCELLING arm of
+ * the restart loop, which no other test reaches.
+ */
+static void test_restart_over_a_cancelling_request_fails_it_stale(void)
+{
+    struct pm_emit out;
+    /* A four second run, decided at once by the device, but with no tick after
+     * the cancel: the request sits at CANCELLING, the run still in flight. */
+    pm_setup_cancel(4000000u, 500000u, 0u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 221, 55, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 222, 55, 2100000ULL, &out);
+    payload_manager_tick(&pm, 2600000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 222, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+
+    /* Cancel: the request now reads CANCELLING, the run not yet closed. */
+    inject_cancel(222, 1, 3000000ULL, 3000000ULL, &out);
+    CHECK(find_status(&out, 222, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_CANCELLING);
+
+    /* The Instance restarts before the next observation would have closed the
+     * run. out is reset at entry to the restart. */
+    uint64_t epoch_before_restart = pm.instance_epoch;
+    payload_manager_restart_instance(&pm, 3100000ULL, &out);
+    CHECK(pm.instance_epoch == epoch_before_restart + 1);
+
+    /* The in-flight (CANCELLING) request is answered FAILED + STALE_INSTANCE on
+     * its own key, naming the replacement epoch. */
+    CHECK(status_with(222, PAYLOAD_OPERATION_STAGE_FAILED,
+                      PAYLOAD_OPERATION_RESULT_STALE_INSTANCE, &out));
+    CHECK(find_status(&out, 222, &s));
+    CHECK(s.current_instance_epoch == epoch_before_restart + 1);
+    CHECK(s.requested_instance_epoch == epoch_before_restart);
+
+    /* The new Instance owes no CANCELLED for the run that no longer exists:
+     * a later tick reports no CANCELLED and no status under the old key. */
+    memset(&out, 0, sizeof(out));
+    payload_manager_tick(&pm, 3500000ULL, &out);
+    CHECK(!status_with(222, PAYLOAD_OPERATION_STAGE_CANCELLED,
+                       PAYLOAD_OPERATION_RESULT_CANCELLED, &out));
+    CHECK(!any_status_for(222, &out));
+}
+
+
 /* ---- Acceptance: "after a cancelled run, no COMPLETED ever appears under
  * that key". The interval the Activation was granted is still open when the
  * cancel lands, and later than the cancel; the run must not also complete
@@ -778,6 +832,7 @@ static void test_every_pair_of_the_cancel_exchange_is_dialect_valid(void)
 int main(void)
 {
     test_cancel_of_a_running_activation_is_answered_cancelling();
+    test_restart_over_a_cancelling_request_fails_it_stale();
     test_a_cancelled_run_never_also_completes();
     test_cancel_not_decided_at_the_bound_is_refused_then_lands();
     test_the_refusal_reads_the_bound_declared_on_its_own_row();
