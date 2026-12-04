@@ -284,12 +284,15 @@ struct pm_config {
      * positive interval is accepted the worst-case load of the whole
      * schedule is computed against it, and over budget the answer is
      * MAV_RESULT_TEMPORARILY_REJECTED with every existing rule unchanged.
-     * The reserve is what command acks, protocol frames, change-driven
-     * reports, safety-relevant traffic and the Renewal duty ride instead —
-     * renewals "come from the reserve ... not from a stream rule", so
-     * suspending or removing a rule never stops them, and one-shot replies
-     * are answered "only from the budget that the schedule leaves spare,
-     * never the reserve". bench_link_max_wildcard_inventory is the worst
+     * The reserve is the rest of the link's real capacity that the schedule
+     * does not claim — command acks, protocol frames, change-driven reports,
+     * safety-relevant traffic and the Renewal duty ride it, so renewals
+     * "come from the reserve ... not from a stream rule", suspending or
+     * removing a rule never stops them, and one-shot replies are answered
+     * "only from the budget that the schedule leaves spare, never the
+     * reserve". It is what the periodic budget leaves over, not a separate
+     * number this row carries: the core never spends the reserve, so it has
+     * nothing to read. bench_link_max_wildcard_inventory is the worst
      * case a wildcard is charged at — the inventory a wildcard may select,
      * not the count that happens to exist right now.
      * bench_link_reply_window_usec is the window a one-shot reply must fit
@@ -298,7 +301,6 @@ struct pm_config {
      * wildcards at what exists; a configured row carries real numbers so
      * the refusal and the suspension path are reachable. */
     uint32_t bench_link_periodic_budget_fps;
-    uint32_t bench_link_reserve_fps;
     uint16_t bench_link_max_wildcard_inventory;
     uint32_t bench_link_reply_window_usec;
     /* The one signing switch, off by default: the device speaks unsigned.

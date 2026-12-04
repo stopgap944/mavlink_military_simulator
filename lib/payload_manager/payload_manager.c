@@ -31,11 +31,11 @@ const struct pm_config pm_config_bomb = {
     .fault_gap_min_usec = 5000000,
     .fault_gap_max_usec = 20000000,
     .fault_clear_hold_usec = 5000000,
-    /* The Bench link's three capacity numbers for this row (see the field
-     * comment in payload_manager.h): a 200 frame/s periodic budget, a 50
-     * frame/s reserve, and a wildcard inventory of 4 records per type. */
+    /* The Bench link's capacity numbers for this row (see the field
+     * comment in payload_manager.h): a 200 frame/s periodic budget and a
+     * wildcard inventory of 4 records per type; the reserve is what the
+     * budget leaves over, so it is not a configured number. */
     .bench_link_periodic_budget_fps = 200,
-    .bench_link_reserve_fps = 50,
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
     .function_count = 2,
@@ -115,7 +115,6 @@ const struct pm_config pm_config_firearm = {
     .fault_gap_max_usec = 15000000,
     .fault_clear_hold_usec = 3000000,
     .bench_link_periodic_budget_fps = 200,
-    .bench_link_reserve_fps = 50,
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
     .function_count = 2,
@@ -178,7 +177,6 @@ const struct pm_config pm_config_dropper = {
     .fault_gap_max_usec = 25000000,
     .fault_clear_hold_usec = 4000000,
     .bench_link_periodic_budget_fps = 200,
-    .bench_link_reserve_fps = 50,
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
     .function_count = 3,

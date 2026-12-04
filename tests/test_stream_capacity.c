@@ -19,7 +19,6 @@ static void pm_setup_capacity(uint32_t budget_fps, uint16_t inventory)
 {
     cfg = pm_config_bomb;
     cfg.bench_link_periodic_budget_fps = budget_fps;
-    cfg.bench_link_reserve_fps = 50;
     cfg.bench_link_max_wildcard_inventory = inventory;
     cfg.bench_link_reply_window_usec = 2000000;
     payload_manager_init(&pm, &cfg);
