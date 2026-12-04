@@ -543,6 +543,95 @@ static void test_cancel_of_a_function_that_declares_no_bound_is_unsupported(void
                       PAYLOAD_OPERATION_RESULT_SUCCESS, &out));
 }
 
+/* ---- Every stage-and-result pair this exchange puts on the wire is one the
+ * generated dialect declares valid, including the two the cancel path adds.
+ * military.h PAYLOAD_OPERATION_STAGE: "RECEIVED, ACCEPTED, EXECUTING, and
+ * CANCELLING carry UNKNOWN, except that a status answering a
+ * PAYLOAD_OPERATION_CANCEL may carry one of the cancel refusal results DENIED,
+ * EXPIRED, UNSUPPORTED, or PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED ...
+ * CANCELLED carries CANCELLED or PREEMPTED, and no other stage carries either
+ * result ... A receiver discards a status with any other pair and treats the
+ * outcome as unknown."
+ *
+ * The status frames answering a cancel are the ones carrying a nonzero
+ * cancel_time_usec, which is what makes the exception checkable from the wire
+ * alone. */
+static bool status_pair_is_valid(const mavlink_message_t *m)
+{
+    mavlink_payload_operation_status_t s;
+    mavlink_msg_payload_operation_status_decode(m, &s);
+    bool answering_cancel = s.cancel_time_usec != 0;
+    switch (s.stage) {
+    case PAYLOAD_OPERATION_STAGE_RECEIVED:
+    case PAYLOAD_OPERATION_STAGE_ACCEPTED:
+    case PAYLOAD_OPERATION_STAGE_EXECUTING:
+    case PAYLOAD_OPERATION_STAGE_CANCELLING:
+        if (s.result == PAYLOAD_OPERATION_RESULT_UNKNOWN) {
+            return true;
+        }
+        return answering_cancel &&
+               (s.result == PAYLOAD_OPERATION_RESULT_DENIED ||
+                s.result == PAYLOAD_OPERATION_RESULT_EXPIRED ||
+                s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED ||
+                s.result == PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED);
+    case PAYLOAD_OPERATION_STAGE_COMPLETED:
+        return s.result == PAYLOAD_OPERATION_RESULT_SUCCESS ||
+               s.result == PAYLOAD_OPERATION_RESULT_OUTPUT_TOO_LARGE ||
+               s.result == PAYLOAD_OPERATION_RESULT_FAILED;
+    case PAYLOAD_OPERATION_STAGE_CANCELLED:
+        return s.result == PAYLOAD_OPERATION_RESULT_CANCELLED ||
+               s.result == PAYLOAD_OPERATION_RESULT_PREEMPTED;
+    default:
+        return false;
+    }
+}
+
+/* Check every operation status in one batch, and say how many were seen. */
+static uint8_t check_batch_pairs(const struct pm_emit *out)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) {
+            continue;
+        }
+        CHECK(status_pair_is_valid(&out->msgs[i]));
+        n++;
+    }
+    return n;
+}
+
+static void test_every_pair_of_the_cancel_exchange_is_dialect_valid(void)
+{
+    struct pm_emit out;
+    pm_setup_cancel(8000000u, 500000u, 2000000u);
+    uint8_t seen = 0;
+
+    /* The grant (ACCEPTED), the run (EXECUTING), the refusal at the bound
+     * (EXECUTING + CANCEL_REFUSED), the decision (CANCELLING) and the ending
+     * (CANCELLED + CANCELLED), then the record replaying the final stage to a
+     * repeat of the target request. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 601, 55, 2000000ULL, &out);
+    seen += check_batch_pairs(&out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 602, 55, 2100000ULL, &out);
+    seen += check_batch_pairs(&out);
+    payload_manager_tick(&pm, 2600000ULL, &out);
+    seen += check_batch_pairs(&out);
+    inject_cancel(602, 1, 3000000ULL, 3000000ULL, &out);
+    seen += check_batch_pairs(&out);
+    payload_manager_tick(&pm, 3500000ULL, &out);
+    seen += check_batch_pairs(&out);
+    payload_manager_tick(&pm, 5000000ULL, &out);
+    seen += check_batch_pairs(&out);
+    payload_manager_tick(&pm, 5000001ULL, &out);
+    seen += check_batch_pairs(&out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 602, 55, 5000002ULL, &out);
+    seen += check_batch_pairs(&out);
+
+    /* The exchange really did put statuses on the wire: the walk is not
+     * vacuously checking an empty set. */
+    CHECK(seen >= 6u);
+}
+
 int main(void)
 {
     test_cancel_of_a_running_activation_is_answered_cancelling();
@@ -555,6 +644,7 @@ int main(void)
     test_cancel_of_a_finished_request_leaves_the_run_alone();
     test_cancel_of_a_request_never_seen_gets_no_status();
     test_cancel_of_a_function_that_declares_no_bound_is_unsupported();
+    test_every_pair_of_the_cancel_exchange_is_dialect_valid();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
