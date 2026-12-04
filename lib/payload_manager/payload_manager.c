@@ -1093,6 +1093,27 @@ static void emit_inhibit_reports_filtered(struct payload_manager *pm,
                                           uint16_t function_selector,
                                           uint64_t now_usec, struct pm_emit *out)
 {
+    /* Decide whether anything will emit before consuming a report_sequence: a
+     * rule shadowed on every Function the selector names (each record it
+     * selects is scheduled by a shorter rule) puts no frame on the wire, and a
+     * sequence number must not be spent by a report that never happened —
+     * "report_sequence shows gaps within the scope its field defines" (§
+     * Incomplete Exchanges), and every scheduled report "is a new observation,
+     * with its own report_sequence" (§ Querying and Streaming Reports), so a
+     * gap with no frame behind it reads to a Client as a lost report. */
+    bool any = false;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        if (selector_matches(function_selector, pm->cfg->functions[i].function_id) &&
+            function_advertises_inhibit(&pm->cfg->functions[i]) &&
+            pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+                                       inhibit_id)) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) {
+        return;
+    }
     uint32_t report_sequence = ++inhibit_record(pm, inhibit_id)->report_sequence;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (!selector_matches(function_selector, pm->cfg->functions[i].function_id) ||
@@ -1141,6 +1162,23 @@ static void emit_measurement_reports(struct payload_manager *pm,
                                      uint64_t now_usec, struct pm_emit *out)
 {
     if (!safe_separation_holds(pm, now_usec)) {
+        return;
+    }
+    /* As for the inhibit record: a shadowed pass over every advertising
+     * Function emits nothing, and the measurement's shared report_sequence
+     * must not advance for a report that never happened. */
+    bool any = false;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        if (selector_matches(function_selector, fn->function_id) &&
+            (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT) != 0 &&
+            pass_rule_schedules_record(pm, fn->function_id,
+                                       PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) {
         return;
     }
     uint32_t report_sequence = ++pm->measurement_report_sequence;

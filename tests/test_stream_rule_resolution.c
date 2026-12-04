@@ -302,6 +302,132 @@ static void test_resource_record_resolves_to_one_schedule(void)
     CHECK(emit_count_resource_for_function(&out, 2) == 1);
 }
 
+/* ---- § Querying and Streaming Reports: every scheduled
+ * PAYLOAD_STATE/RESOURCE/INHIBIT/MEASUREMENT report "is a new observation,
+ * with its own report_sequence", and `report_sequence` shows gaps within its
+ * scope. So a sequence number must not be consumed by a report that never
+ * happened: a shadowed rule (one whose every record is scheduled by a shorter
+ * rule) emits nothing and must leave the record's sequence untouched, or a
+ * Client de-duplicating by sequence sees a gap with no frame behind it and
+ * re-requests a record that is in fact current.
+ *
+ * Two PAYLOAD_INHIBIT wildcards over the same safe-separation record: 250 ms
+ * (wins every record) and 600 ms (shadowed on every record). Installed at the
+ * same instant, so the 600 ms rule is due at 600 ms while the 250 ms rule is
+ * not: its pass emits nothing, and the sequence must not advance. The next
+ * 250 ms observation must then be exactly one above the last one seen — no
+ * gap. */
+static bool inhibit_seq(const struct pm_emit *out, uint32_t *seq)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out->msgs[i], &r);
+        if (r.inhibit_id == PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) {
+            *seq = r.report_sequence;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool measurement_seq(const struct pm_emit *out, uint32_t *seq)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT) {
+            continue;
+        }
+        mavlink_payload_measurement_t m;
+        mavlink_msg_payload_measurement_decode(&out->msgs[i], &m);
+        if (m.measurement_id == PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING) {
+            *seq = m.report_sequence;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Arm + activate the bomb's Function 1 to open the safe separation window,
+ * which stays open for the whole (sub-second) walk. */
+static void open_safe_separation_walk(uint64_t now_usec, struct pm_emit *out,
+                                      uint32_t *seq)
+{
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 901, 55, now_usec, out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 902, 55,
+                             now_usec + 1000ULL, out);
+    /* The OPEN report is the first observation of the record. */
+    CHECK(inhibit_seq(out, seq));
+}
+
+static void test_shadowed_inhibit_rule_does_not_burn_report_sequence(void)
+{
+    struct pm_emit out;
+    pm_setup();
+    uint32_t last = 0;
+    open_safe_separation_walk(2000000ULL, &out, &last);
+
+    /* 250 ms (payload 11) wins; 600 ms (payload wildcard) is shadowed. Both
+     * installed at 2 002 000, so their schedules anchor there. */
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 250000.0f,
+                                  11.0f, 0.0f, 0.0f, 2002000ULL, &out);
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 600000.0f,
+                                  0.0f, 0.0f, 0.0f, 2002000ULL, &out);
+
+    const uint64_t ticks[] = {
+        2252000ULL, /* 250 due: observation, seq+1 */
+        2502000ULL, /* 250 due: observation, seq+1 */
+        2602000ULL, /* only 600 due: shadowed, emits nothing */
+        2752000ULL, /* 250 due: observation must be the next seq, no gap */
+    };
+    for (size_t t = 0; t < sizeof(ticks) / sizeof(ticks[0]); t++) {
+        payload_manager_tick(&pm, ticks[t], &out);
+        uint32_t s;
+        if (inhibit_seq(&out, &s)) {
+            CHECK(s == last + 1); /* consecutive: a shadowed pass burned none */
+            last = s;
+        }
+    }
+    /* The walk really produced observations past the OPEN report. */
+    CHECK(last >= 3u);
+}
+
+/* The same rule for the countdown measurement: its report_sequence rises with
+ * every observation, so a shadowed PAYLOAD_MEASUREMENT rule's pass must not
+ * consume a sequence number for a report it never sent. */
+static void test_shadowed_measurement_rule_does_not_burn_report_sequence(void)
+{
+    struct pm_emit out;
+    pm_setup();
+    uint32_t last = 0;
+    open_safe_separation_walk(2000000ULL, &out, &last);
+
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 250000.0f,
+                                  11.0f, 0.0f, 0.0f, 2002000ULL, &out);
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 600000.0f,
+                                  0.0f, 0.0f, 0.0f, 2002000ULL, &out);
+
+    const uint64_t ticks[] = {2252000ULL, 2502000ULL, 2602000ULL, 2752000ULL};
+    bool first_seen = false;
+    for (size_t t = 0; t < sizeof(ticks) / sizeof(ticks[0]); t++) {
+        payload_manager_tick(&pm, ticks[t], &out);
+        uint32_t s;
+        if (measurement_seq(&out, &s)) {
+            if (!first_seen) {
+                last = s; /* anchor at the first scheduled observation */
+                first_seen = true;
+            } else {
+                CHECK(s == last + 1);
+                last = s;
+            }
+        }
+    }
+    /* The walk really produced scheduled observations. */
+    CHECK(first_seen);
+    CHECK(last >= 3u);
+}
+
 int main(void)
 {
     test_wildcard_plus_narrow_rule_emits_one_copy_per_record();
@@ -311,6 +437,8 @@ int main(void)
     test_overlapping_rule_reports_stay_fresh_observations();
     test_renewal_under_two_due_rules_stays_one_copy();
     test_resource_record_resolves_to_one_schedule();
+    test_shadowed_inhibit_rule_does_not_burn_report_sequence();
+    test_shadowed_measurement_rule_does_not_burn_report_sequence();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
