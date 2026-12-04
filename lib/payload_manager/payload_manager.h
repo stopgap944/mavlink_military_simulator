@@ -512,6 +512,16 @@ struct pm_operation_record {
     uint16_t binding_id;
     uint64_t requested_instance_epoch;
     uint32_t descriptor_revision;
+    /* The fields § Repeated Requests and Records compares for an exact replay,
+     * kept so a repeat can be told from the recorded request: a different
+     * lifetime or input is "any other field differs" — UNKNOWN + DUPLICATE — not
+     * a replay. request_time_usec and time_basis are excluded: a resend
+     * re-stamps when it left, so those naturally differ on an identical repeat.
+     * input_len is compared as a field and input only over its first input_len
+     * bytes (all 64 when input_len exceeds 64), exactly as the clause says. */
+    uint32_t valid_for_msec;
+    uint8_t input_len;
+    uint8_t input[64];
     uint8_t stage;                 /* PAYLOAD_OPERATION_STAGE, the recorded outcome */
     uint16_t result;               /* PAYLOAD_OPERATION_RESULT, the recorded outcome */
     /* The monotonic time the manager produced the last status it reported for

@@ -103,6 +103,41 @@ static void inject_request_with_descriptor(uint8_t operation, uint16_t function_
     payload_manager_handle_message(&pm, &msg, now_usec, out);
 }
 
+/* A repeat with the correlation fields the resend table compares held under
+ * the test's control: instance_epoch, valid_for_msec and input beyond what the
+ * shared helper pins (it fixes valid_for_msec at 1000, input_len at 0). */
+static void inject_request_full(uint8_t operation, uint16_t function_id,
+                                uint32_t request_id, uint32_t session_id,
+                                uint64_t instance_epoch, uint32_t valid_for_msec,
+                                uint8_t input_len, const uint8_t *input,
+                                uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_request_t req;
+    memset(&req, 0, sizeof(req));
+    req.request_time_usec = now_usec;
+    req.instance_epoch = instance_epoch;
+    req.request_id = request_id;
+    req.session_id = session_id;
+    req.valid_for_msec = valid_for_msec;
+    req.descriptor_revision = 3;
+    req.payload_id = pm.cfg->payload_id;
+    req.function_id = function_id;
+    req.requester_system_id = TEST_REQ_SYSTEM_ID;
+    req.requester_component_id = TEST_REQ_COMPONENT_ID;
+    req.target_system = pm.cfg->system_id;
+    req.target_component = pm.cfg->component_id;
+    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    req.operation = operation;
+    req.input_len = input_len;
+    if (input != NULL && input_len > 0) {
+        memcpy(req.input, input, input_len);
+    }
+    mavlink_msg_payload_operation_request_encode(TEST_REQ_SYSTEM_ID,
+                                                 TEST_REQ_COMPONENT_ID, &msg, &req);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
 /* ---- Criterion 1: a granted and finished request, resent under the same key,
  * is answered with the recorded final stage and result, not the duplicate pair.
  */
@@ -317,6 +352,111 @@ static void test_capacity_holds_outcomes_for_a_resending_link(void)
     CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
+/* ---- § Repeated Requests and Records replays only when EVERY field equals the
+ * recorded request (comparing input_len as a field and input over its first
+ * input_len bytes), descriptor fields excepted; any other field that differs
+ * answers UNKNOWN with DUPLICATE. The manager's match previously compared only
+ * the selector fields (operation, payload, function, action, property, binding),
+ * so a resend that differed in instance_epoch, valid_for_msec or input replayed
+ * the recorded outcome as if it were the identical request. These four cases
+ * drive each omitted field past the match and assert DUPLICATE; each keeps an
+ * identical-resend control that still replays, so the fix narrows the match
+ * without breaking a true repeat.
+ */
+static void test_repeat_with_different_instance_epoch_is_unknown_duplicate(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 141, 55, 2000000ULL, &out);
+
+    /* Control: an identical resend under the current epoch still replays. */
+    memset(&out, 0, sizeof(out));
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ARM, 1,
+                                141, 55, pm.instance_epoch, 2000050ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 141, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+
+    /* A repeat naming a different instance epoch is not the recorded request. */
+    memset(&out, 0, sizeof(out));
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ARM, 1,
+                                141, 55, pm.instance_epoch + 1, 2000060ULL, &out);
+    CHECK(find_status(&out, 141, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
+}
+
+static void test_repeat_with_different_valid_for_msec_is_unknown_duplicate(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 142, 55, pm.instance_epoch,
+                        1000, 0, NULL, 2000000ULL, &out);
+
+    memset(&out, 0, sizeof(out));
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 142, 55, pm.instance_epoch,
+                        1000, 0, NULL, 2000050ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 142, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+
+    memset(&out, 0, sizeof(out));
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 142, 55, pm.instance_epoch,
+                        2000, 0, NULL, 2000060ULL, &out);
+    CHECK(find_status(&out, 142, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
+}
+
+static void test_repeat_with_different_input_is_unknown_duplicate(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* A generic action carries no declared input, so the input is inert to the
+     * operation (this manager runs the ARM and completes it) but the record
+     * still keeps it: a resend with the same input replays the recorded outcome,
+     * not a duplicate. */
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 143, 55, pm.instance_epoch,
+                        1000, 2, (const uint8_t *) "{}", 2000000ULL, &out);
+
+    memset(&out, 0, sizeof(out));
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 143, 55, pm.instance_epoch,
+                        1000, 2, (const uint8_t *) "{}", 2000050ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 143, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    memset(&out, 0, sizeof(out));
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 143, 55, pm.instance_epoch,
+                        1000, 2, (const uint8_t *) "{x", 2000060ULL, &out);
+    CHECK(find_status(&out, 143, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
+}
+
+static void test_repeat_with_different_input_len_is_unknown_duplicate(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 144, 55, pm.instance_epoch,
+                        1000, 2, (const uint8_t *) "{}", 2000000ULL, &out);
+
+    /* input_len is a field: a repeat declaring three bytes is not the recorded
+     * two-byte request, even though the first two bytes are unchanged. */
+    memset(&out, 0, sizeof(out));
+    inject_request_full(PAYLOAD_OPERATION_ARM, 1, 144, 55, pm.instance_epoch,
+                        1000, 3, (const uint8_t *) "{}", 2000050ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 144, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE);
+}
+
 int main(void)
 {
     test_finished_resend_returns_recorded_outcome();
@@ -324,6 +464,10 @@ int main(void)
     test_running_resend_answers_current_stage();
     test_repeat_of_released_outcome_is_unknown_duplicate();
     test_repeat_differing_in_a_field_is_unknown_duplicate();
+    test_repeat_with_different_instance_epoch_is_unknown_duplicate();
+    test_repeat_with_different_valid_for_msec_is_unknown_duplicate();
+    test_repeat_with_different_input_is_unknown_duplicate();
+    test_repeat_with_different_input_len_is_unknown_duplicate();
     test_repeat_with_descriptor_difference_is_profile_mismatch();
     test_repeat_does_not_respend_or_reopen_window();
     test_capacity_holds_outcomes_for_a_resending_link();

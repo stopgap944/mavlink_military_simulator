@@ -2798,17 +2798,26 @@ static void release_record_key(struct payload_manager *pm,
 
 /* Every field but the key and the descriptor fields the repeat must match for
  * the recorded outcome to be replayed: a descriptor_revision or
- * profile_version difference answers PROFILE_MISMATCH instead, and any
- * difference here answers UNKNOWN + DUPLICATE (Repeated Requests and Records). */
+ * profile_version difference answers PROFILE_MISMATCH instead (checked before
+ * this), and any difference here answers UNKNOWN + DUPLICATE (Repeated Requests
+ * and Records). request_time_usec and time_basis are not compared — a resend
+ * re-stamps when it left, so they differ on every genuine repeat — and input is
+ * compared only over its first input_len bytes (all 64 when input_len exceeds
+ * 64), exactly as the clause reads. */
 static bool request_matches_record(const mavlink_payload_operation_request_t *req,
                                    const struct pm_operation_record *rec)
 {
+    uint8_t input_bytes = req->input_len > 64u ? 64u : req->input_len;
     return req->operation == rec->operation &&
            req->payload_id == rec->payload_id &&
            req->function_id == rec->function_id &&
            req->action_id == rec->action_id &&
            req->property_id == rec->property_id &&
-           req->binding_id == rec->binding_id;
+           req->binding_id == rec->binding_id &&
+           req->instance_epoch == rec->requested_instance_epoch &&
+           req->valid_for_msec == rec->valid_for_msec &&
+           req->input_len == rec->input_len &&
+           memcmp(req->input, rec->input, input_bytes) == 0;
 }
 
 /* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
@@ -2907,6 +2916,9 @@ static void handle_operation_request(struct payload_manager *pm,
     rec.binding_id = req.binding_id;
     rec.requested_instance_epoch = req.instance_epoch;
     rec.descriptor_revision = req.descriptor_revision;
+    rec.valid_for_msec = req.valid_for_msec;
+    rec.input_len = req.input_len;
+    memcpy(rec.input, req.input, req.input_len > 64u ? 64u : req.input_len);
 
     /* Step 4: a request under the key of a request already recorded is answered
      * from the record and neither re-run nor re-checked (Repeated Requests and
