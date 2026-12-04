@@ -150,8 +150,9 @@ const struct pm_config pm_config_firearm = {
 };
 
 /* The dropper payload table: one cargo-release multiple-use Function with its
- * own item count, and the payload's marker light, which is this manager's
- * CONTINUOUS Function. Its own fault row and arm delay. */
+ * own item count, the payload's marker light, which is this manager's
+ * CONTINUOUS Function, and the payload's grab hook, which is this manager's
+ * INDEFINITE Function. Its own fault row and arm delay. */
 const struct pm_config pm_config_dropper = {
     .system_id = 2,
     .component_id = 190,
@@ -172,7 +173,7 @@ const struct pm_config pm_config_dropper = {
     .bench_link_reserve_fps = 50,
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
-    .function_count = 2,
+    .function_count = 3,
     .functions = {
         {
             .function_id = 1,
@@ -217,6 +218,35 @@ const struct pm_config pm_config_dropper = {
             .function_label = "marker-light",
             .activation_duration_usec = 2000000,
             .stop_duration_usec = 1500000,
+        },
+        {
+            /* The grab hook: the row's INDEFINITE Function, a reusable grasp
+             * that spends no Unit. § Operations' INDEFINITE row answers its
+             * resource column "Not used", so it advertises no resource
+             * capability and draws nothing from the item pool the release
+             * Function spends; PAYLOAD_ACTIVATION_STATE says of COMPLETED
+             * that "an INDEFINITE function therefore never reports
+             * COMPLETED". The dialect's own CARGO_GRIPPER entry names this
+             * pattern: "Use the INDEFINITE activation pattern because grasp
+             * and release actions can normally be repeated without a
+             * protocol-defined limit." It arms in its own right (ADR-0004),
+             * so grabbing neither arms nor disarms `release`.
+             *
+             * The interval below is the device's own timing: the hook takes
+             * 0.75 s to close and latch. Unlike the CONTINUOUS row, this
+             * pattern reads activation_duration_usec as the length of the
+             * action, not a start latency: the action ends, the run ends
+             * with it, and the next request starts a whole new action. */
+            .function_id = 3,
+            .function_type = PAYLOAD_FUNCTION_TYPE_CARGO_GRIPPER,
+            .activation_pattern = PAYLOAD_ACTIVATION_PATTERN_INDEFINITE,
+            .capability_flags = PAYLOAD_CAPABILITY_FLAGS_ARM |
+                                PAYLOAD_CAPABILITY_FLAGS_DISARM |
+                                PAYLOAD_CAPABILITY_FLAGS_ACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE,
+            .valid_for_msec = 1000,
+            .function_label = "grapple",
+            .activation_duration_usec = 750000,
         },
     },
 };

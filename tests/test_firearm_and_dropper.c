@@ -281,18 +281,20 @@ static void test_firearm_exhaustion_and_replenishment(void)
 
 /* ============================ DROPPER ============================ */
 
-/* Two Functions — the multiple-use cargo release and the continuous marker
- * light the dropper row carries for ticket 09 — with their own item count and
- * a payload identity distinct from the bomb and the firearm. The release
- * Function's captured semantics are unchanged; the second Function is what
- * moves the two counts below from 1 to 2. */
+/* Three Functions — the multiple-use cargo release, the continuous marker
+ * light the dropper row carries for ticket 09, and the indefinitely
+ * repeatable grab hook ticket 10 adds — with their own item count and a
+ * payload identity distinct from the bomb and the firearm. The release
+ * Function's captured semantics are unchanged; the pattern-carrying extra
+ * Functions are what moves the two counts below, first from 1 to 2 and now
+ * from 2 to 3. */
 static void test_dropper_enumeration(void)
 {
     struct pm_emit out;
     pm_setup(&pm_config_dropper);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 0, 5000000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 3);
     mavlink_payload_info_t rel;
     mavlink_payload_info_t marker;
     CHECK(find_payload_info(&out, 1, &rel));
@@ -320,7 +322,7 @@ static void test_dropper_enumeration(void)
         mavlink_msg_payload_catalogue_status_decode(csm, &cs);
     }
     CHECK(cs.payload_count == 1);
-    CHECK(cs.function_count == 2);
+    CHECK(cs.function_count == 3);
 }
 
 /* Multiple-use: the dropper does not complete after the first release, only

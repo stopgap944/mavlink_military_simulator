@@ -31,7 +31,8 @@ set(PGM_TEST_SUITES
   command_results
   state_change_source
   epoch_probe_refused
-  stale_instance_refused)
+  stale_instance_refused
+  indefinite_never_completes)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

@@ -150,18 +150,19 @@ static bool label_is(const char *field, const char *want)
 
 /* ---- The row: the pattern is on the dropper's second Function ---- */
 
-/* The dropper now carries two Functions: the multiple-use `release` the row
- * always had, unchanged, and the continuous marker light. The marker is
- * armable in its own right (ADR-0004: a Function of its own with its own
- * arming) and does not advertise the resource capability, which is what the
- * pattern's resource column — "Not used" — asks for. */
+/* The dropper now carries three Functions: the multiple-use `release` the row
+ * always had, the continuous marker light, and — since ticket 10 — the
+ * indefinitely repeatable grapple. The marker is armable in its
+ * own right (ADR-0004: a Function of its own with its own arming) and does
+ * not advertise the resource capability, which is what the pattern's resource
+ * column — "Not used" — asks for. */
 static void test_the_dropper_row_carries_the_continuous_pattern(void)
 {
     struct pm_emit out;
     pm_setup_continuous(2000000u, 1500000u);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 0, 5000000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 3);
     mavlink_payload_info_t release;
     mavlink_payload_info_t marker;
     CHECK(find_payload_info(&out, 1, &release));
