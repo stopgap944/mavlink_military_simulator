@@ -281,21 +281,31 @@ static void test_firearm_exhaustion_and_replenishment(void)
 
 /* ============================ DROPPER ============================ */
 
-/* One Function — cargo release, multiple-use, with its own item count and a
- * payload identity distinct from the bomb and the firearm. */
+/* Two Functions — the multiple-use cargo release and the continuous marker
+ * light the dropper row carries for ticket 09 — with their own item count and
+ * a payload identity distinct from the bomb and the firearm. The release
+ * Function's captured semantics are unchanged; the second Function is what
+ * moves the two counts below from 1 to 2. */
 static void test_dropper_enumeration(void)
 {
     struct pm_emit out;
     pm_setup(&pm_config_dropper);
 
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INFO, 0, 0, 5000000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 1);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
     mavlink_payload_info_t rel;
+    mavlink_payload_info_t marker;
     CHECK(find_payload_info(&out, 1, &rel));
+    CHECK(find_payload_info(&out, 2, &marker));
     CHECK(rel.function_type == PAYLOAD_FUNCTION_TYPE_CARGO_RELEASE);
     CHECK(rel.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_MULTIPLE);
     CHECK(rel.capability_flags == BOMB_BASE_CAPABILITIES);
     CHECK(label_is(rel.function_label, "release"));
+    /* The marker light is the row's continuous Function and draws no unit,
+     * which is why it is the one Function here that does not advertise the
+     * resource capability. */
+    CHECK(marker.activation_pattern == PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS);
+    CHECK((marker.capability_flags & PAYLOAD_CAPABILITY_FLAGS_RESOURCE) == 0);
     CHECK(rel.payload_id == 12);
     CHECK(payload_label_is(rel.payload_label, "dropper"));
     CHECK(rel.payload_id != pm_config_bomb.payload_id);
@@ -310,7 +320,7 @@ static void test_dropper_enumeration(void)
         mavlink_msg_payload_catalogue_status_decode(csm, &cs);
     }
     CHECK(cs.payload_count == 1);
-    CHECK(cs.function_count == 1);
+    CHECK(cs.function_count == 2);
 }
 
 /* Multiple-use: the dropper does not complete after the first release, only

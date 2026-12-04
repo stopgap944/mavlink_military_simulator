@@ -161,8 +161,22 @@ struct pm_function_config {
      * A non-zero duration lets the run report ACCEPTED at the grant,
      * EXECUTING on the first tick after the grant and inside the interval,
      * and COMPLETED with SUCCESS on the first tick strictly later than the
-     * end of the interval. */
+     * end of the interval.
+     *
+     * A CONTINUOUS Function reads the same field as the interval the device
+     * takes to get operation STARTED, not as the length of the run: the start
+     * request completes at the end of it and the Function runs on until a stop
+     * ends it (§ Operations' CONTINUOUS row). Its mirror is
+     * stop_duration_usec below. */
     uint32_t activation_duration_usec;
+    /* How long the device takes to get a CONTINUOUS Function's operation
+     * STOPPED after a stop request, measured from the request's receipt: the
+     * mirror of the interval above, and read only by the CONTINUOUS pattern,
+     * because § Stops answers a deactivate of a running function from the
+     * device's answer rather than on arrival. 0 means the device stops it as
+     * the request is processed, so the stop completes at receipt. Scaled by
+     * bench_time_scale like every other device-truth wait on the row. */
+    uint32_t stop_duration_usec;
     /* The `cancelResponseMsec` this Function declares for its generic
      * operations: how long after receiving a PAYLOAD_OPERATION_CANCEL the
      * manager owes the requester an answer. § Cancellation puts the number on

@@ -150,7 +150,8 @@ const struct pm_config pm_config_firearm = {
 };
 
 /* The dropper payload table: one cargo-release multiple-use Function with its
- * own item count. Its own fault row and arm delay. */
+ * own item count, and the payload's marker light, which is this manager's
+ * CONTINUOUS Function. Its own fault row and arm delay. */
 const struct pm_config pm_config_dropper = {
     .system_id = 2,
     .component_id = 190,
@@ -171,7 +172,7 @@ const struct pm_config pm_config_dropper = {
     .bench_link_reserve_fps = 50,
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
-    .function_count = 1,
+    .function_count = 2,
     .functions = {
         {
             .function_id = 1,
@@ -189,6 +190,33 @@ const struct pm_config pm_config_dropper = {
             .valid_for_msec = 1000,
             .function_label = "release",
             .burst_size = 1,
+        },
+        {
+            /* The marker light: the row's CONTINUOUS Function, lit until it is
+             * switched off. § Operations' CONTINUOUS row answers its resource
+             * column "Not used; stopped measurements do not show that the
+             * function stopped", so it advertises no resource capability and
+             * draws no Unit from the item pool the release Function spends —
+             * a finite pool does not describe a thing that runs. It arms in its
+             * own right (ADR-0004: a Function of its own with its own arming),
+             * so lighting it neither arms nor disarms `release`.
+             *
+             * The two intervals below are the device's own timings and are read
+             * as a start latency and a stop latency, not as the length of the
+             * run: the lamp takes 2 s to strike and 1.5 s to go out. The run
+             * itself has no length — it ends when a stop ends it. */
+            .function_id = 2,
+            .function_type = PAYLOAD_FUNCTION_TYPE_ILLUMINATION,
+            .activation_pattern = PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS,
+            .capability_flags = PAYLOAD_CAPABILITY_FLAGS_ARM |
+                                PAYLOAD_CAPABILITY_FLAGS_DISARM |
+                                PAYLOAD_CAPABILITY_FLAGS_ACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
+                                PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
+            .valid_for_msec = 1000,
+            .function_label = "marker-light",
+            .activation_duration_usec = 2000000,
+            .stop_duration_usec = 1500000,
         },
     },
 };
@@ -3063,13 +3091,42 @@ static void handle_operation_cancel(struct payload_manager *pm,
     pm_cancel_duty(pm, (uint8_t)fn_index, now_usec, out);
 }
 
+/* Where the end of the configured interval leaves a Function whose run was
+ * closed by time, rather than by a stop or by a fault.
+ *
+ * For a CONTINUOUS Function the interval on the row is the time the device
+ * takes to get operation STARTED, not the length of the run: § Operations'
+ * CONTINUOUS row completes the start request "once operation has started" and
+ * PAYLOAD_ACTIVATION_STATE says of ACTIVE that "for a continuous function this
+ * state persists until deactivation or failure". So the end of the interval
+ * completes the start with the Function ACTIVE and the run carries on until a
+ * stop ends it — nothing here closes it by itself.
+ *
+ * Every other pattern's interval is the action itself, so its end returns the
+ * Function to the state it rests in: COMPLETED when the pool it draws on is
+ * spent, ARMED with units left. A run a stop or a fault ended never comes this
+ * way: its operation never began, so those endings leave even a continuous
+ * Function at its resting state. */
+static uint8_t interval_close_activation_state(const struct payload_manager *pm,
+                                              uint8_t fn_index)
+{
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    if (fn->activation_pattern == PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS) {
+        return PAYLOAD_ACTIVATION_STATE_ACTIVE;
+    }
+    return (function_advertises_resource(fn) && pm->pool.remaining_count == 0)
+               ? PAYLOAD_ACTIVATION_STATE_COMPLETED
+               : PAYLOAD_ACTIVATION_STATE_ARMED;
+}
+
 /* End the Activation runs whose time is up, and any run a fault has landed
  * inside its interval, which ends as FAILED with FAULT rather than
  * completing. A run that spent the last unit of the shared pool leaves its
  * Function completed; one with units left returns to armed, ready for the
- * next discrete activation. Each ending answers its recorded request under
- * the key it was opened with and reports the Function's new ladder
- * position. */
+ * next discrete activation; a CONTINUOUS Function's interval ends the start,
+ * so its run closes at ACTIVE and keeps running. Each ending answers its
+ * recorded request under the key it was opened with and reports the Function's
+ * new ladder position. */
 static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
                                       struct pm_emit *out)
 {
@@ -3196,11 +3253,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
          * dropped — a later copy of it is answered from this record by step 3.
          * The Unit it spent stays spent: a completion is not a Replenishment. */
         st->cancel_pending = false;
-        st->activation_state =
-            (function_advertises_resource(&pm->cfg->functions[i]) &&
-             pm->pool.remaining_count == 0)
-                ? PAYLOAD_ACTIVATION_STATE_COMPLETED
-                : PAYLOAD_ACTIVATION_STATE_ARMED;
+        st->activation_state = interval_close_activation_state(pm, i);
         int8_t run = find_running_activation(pm, pm->cfg->functions[i].function_id);
         if (run >= 0) {
             struct pm_operation_record *running = &pm->operation_records[run];
