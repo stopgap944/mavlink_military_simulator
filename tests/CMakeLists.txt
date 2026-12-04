@@ -32,7 +32,8 @@ set(PGM_TEST_SUITES
   state_change_source
   epoch_probe_refused
   stale_instance_refused
-  indefinite_never_completes)
+  indefinite_never_completes
+  self_activating_function)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

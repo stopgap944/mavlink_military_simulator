@@ -266,8 +266,15 @@ static void test_state_wildcard_reports_every_function(void)
     CHECK(find_payload_state(&out, 1, &st));
     CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_DISABLED);
     CHECK(find_payload_state(&out, 2, &st));
-    /* Proximity may detonate on its own while armed. */
-    CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_ENABLED);
+    /* Proximity may detonate on its own, but not from here: the field reports
+     * whether the Function may act without a further request in the state it
+     * is reporting, and this report is DISARMED — PAYLOAD_SELF_ACTIVATION's
+     * own example of a state it may not act from. The SELF_ACTIVATING
+     * capability it advertises is read in PAYLOAD_INFO, not in this field.
+     * (Corrected by ticket 14: this asserted the flag echoed into the field,
+     * which is what the manager did before a self-activating Function ever
+     * acted.) */
+    CHECK(st.self_activation == PAYLOAD_SELF_ACTIVATION_DISABLED);
 
     /* A function this payload does not have gets no fabricated report. */
     inject_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_STATE,

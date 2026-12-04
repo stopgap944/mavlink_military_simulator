@@ -177,6 +177,17 @@ struct pm_function_config {
      * the request is processed, so the stop completes at receipt. Scaled by
      * bench_time_scale like every other device-truth wait on the row. */
     uint32_t stop_duration_usec;
+    /* How long, once the Function has arrived at a state it may act from, the
+     * simulated device takes to act on its own account: the condition a
+     * Self-activating Function detects, put on the row as a wait so the
+     * injected clock is what proves it. Read only for a Function that
+     * advertises PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING and is in a state
+     * PAYLOAD_STATE.self_activation reports ENABLED for; a change out of that
+     * state cancels the wait and a change back into it starts a fresh one.
+     * A Function that advertises the capability with no wait here is one the
+     * simulation holds still: it never acts unless it is asked. Scaled by
+     * bench_time_scale like every other device-truth wait on the row. */
+    uint32_t self_activation_delay_usec;
     /* The `cancelResponseMsec` this Function declares for its generic
      * operations: how long after receiving a PAYLOAD_OPERATION_CANCEL the
      * manager owes the requester an answer. § Cancellation puts the number on
@@ -307,7 +318,11 @@ struct pm_config {
 };
 
 /* The bomb: payload id 11, two vendor-defined single-use Functions —
- * command-detonate and proximity — sharing a one-unit resource pool. */
+ * command-detonate and proximity — sharing a one-unit resource pool.
+ * `proximity` is this manager's self-activating Function: it is the one Function
+ * on the shipped rows that advertises PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING,
+ * and the one whose row sets a detection wait, so it is the Function that acts
+ * without a request and is reported under PAYLOAD_CHANGE_SOURCE_FUNCTION. */
 extern const struct pm_config pm_config_bomb;
 
 /* The firearm: payload id 10, two cargo-dispensing multiple-use Modes —
@@ -341,6 +356,13 @@ struct pm_function_state {
     uint8_t change_source;                /* PAYLOAD_CHANGE_SOURCE */
     uint8_t change_requester_system_id;   /* 0 unless a request caused it */
     uint8_t change_requester_component_id;
+    /* When a Self-activating Function acts on its own account next: the change
+     * that put it onto a state it may act from starts its row's detection wait
+     * here, so the act is timed from that change and not from the tick the
+     * manager happens to notice it on. 0 means no wait is running — the
+     * Function is not in a state it may act from, or its row never acts
+     * unrequested. Cleared when the act opens its run. */
+    uint64_t self_due_usec;
     uint32_t report_sequence; /* rises with every state report for this Function */
     /* The renewal duty, from the safety reserve: set by any state change and
      * kept by the tick independently of the stream rule table. */
@@ -628,7 +650,10 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * Renewal duty (contract): a Function in arming, armed, activating, active or
  * deactivating renews its state report at no more than half the validity
  * period the report carries; a Function that has left those conditions keeps
- * renewing the new state for three validity periods, then goes quiet. The
+ * renewing the new state for three validity periods, then goes quiet — except
+ * a Function advertising self-activation, which has no quiet: it advertises a
+ * change anyone can wait for it to make on its own, so its state is kept
+ * current in every state, disarmed and completed included. The
  * renewals come from the safety reserve — they are not stream rules and are
  * unaffected by what the client installs. Where a renewal and a due
  * PAYLOAD_STATE rule report collide on one tick for one Function, the renewal
@@ -637,6 +662,19 @@ void payload_manager_restart_instance(struct payload_manager *pm,
  * tick reports and re-anchors the duty first, so its completion report is the
  * single copy and a Function that enters and leaves the live state inside one
  * tick neither loses its report nor sends two.
+ *
+ * Self-activation (contract): a Function advertising self-activation whose
+ * row's detection wait has run out acts on its own account while it is in the
+ * state it may act from — armed, or inactive for a Function that cannot be
+ * armed. The act is an Activation in everything but the request: it spends a
+ * Unit from the payload's pool and reports the pool, opens a run on the
+ * Function's own Activation duration that this same tick closes as usual, opens
+ * the Safe separation window, moves the Function's state report out under
+ * PAYLOAD_CHANGE_SOURCE_FUNCTION with the change requester pair 0, and
+ * re-anchors the renewal duty. It answers no request, so it emits no
+ * PAYLOAD_OPERATION_STATUS, and it moves no other Function (ADR-0004). A
+ * Function the fault has hold of, or one with nothing left to spend, does not
+ * act and keeps its wait for later.
  *
  * Heartbeat mirror rule (contract): HEARTBEAT.custom_mode mirrors activation
  * state as a convenience for a generic ground station, never an authority.

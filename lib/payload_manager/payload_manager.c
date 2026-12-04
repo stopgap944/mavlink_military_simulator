@@ -81,6 +81,14 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "proximity",
+            /* The one Function on the shipped rows that acts on its own
+             * account: the row already advertises SELF_ACTIVATING, and this is
+             * the wait the simulated proximity sensor takes to detect the
+             * target once the Function is armed, so the capability the row
+             * advertises is something the wire shows rather than something a
+             * Client has to take on trust. The same bench factor that
+             * compresses the arm delay compresses it. */
+            .self_activation_delay_usec = 5000000,
         },
     },
 };
@@ -256,10 +264,16 @@ const struct pm_config pm_config_dropper = {
 static void pm_fault_state_init(struct payload_manager *pm);
 
 /* Defined beside the state emitter below: records the cause of a lifecycle
- * change. The Instance restart below is one of its callers. */
+ * change and starts the self-activation wait that change puts the Function
+ * into, if any. The Instance restart below is one of its callers. */
 static void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
                            uint8_t source, uint8_t requester_sys,
-                           uint8_t requester_comp);
+                           uint8_t requester_comp, uint64_t now_usec);
+
+/* Defined with the device-truth waits below: the row's own duration scaled by
+ * the bench factor. The self-activation wait above is one of its callers. */
+static uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
+                                        uint32_t duration_usec);
 
 /* Defined with the operation exchange below: emits one PAYLOAD_OPERATION_STATUS
  * from a record. The Instance restart above is one of its callers — it ends
@@ -289,6 +303,42 @@ static uint8_t resting_activation_state(const struct pm_function_config *fn)
 {
     return function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_DISARMED
                                      : PAYLOAD_ACTIVATION_STATE_INACTIVE;
+}
+
+/* Whether this Function may act right now without a further request — the one
+ * question PAYLOAD_STATE.self_activation answers, and the one the
+ * self-activation pass below acts on, so the field a Client reads and the
+ * behaviour the manager performs cannot disagree about the answer.
+ *
+ * The capability comes first: a Function that does not advertise
+ * SELF_ACTIVATING always reports DISABLED. Then the state, which
+ * PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING's own entry pins down to exactly
+ * two — "from ARMED, or from INACTIVE if it cannot be armed" — with
+ * PAYLOAD_SELF_ACTIVATION's DISABLED entry confirming it from the other side:
+ * the function does not act in its current state without a request, "for
+ * example while it is DISARMED". Every other rung of the ladder is a state the
+ * Function is already in or a state it waits in, not one it acts from.
+ *
+ * Then the row's say-so: a Function advertising the capability with no
+ * detection wait is a device this simulation holds still, and reporting
+ * ENABLED for it would promise a Client an act the manager never performs —
+ * the very thing this behaviour exists to stop. */
+static bool self_activation_may_act(const struct payload_manager *pm,
+                                    uint8_t fn_index)
+{
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    if (fn->self_activation_delay_usec == 0 ||
+        (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) == 0) {
+        return false;
+    }
+    switch (pm->functions[fn_index].activation_state) {
+    case PAYLOAD_ACTIVATION_STATE_ARMED:
+        return function_can_be_armed(fn);
+    case PAYLOAD_ACTIVATION_STATE_INACTIVE:
+        return !function_can_be_armed(fn);
+    default:
+        return false;
+    }
 }
 
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
@@ -425,7 +475,8 @@ void payload_manager_restart_instance(struct payload_manager *pm,
          * request's doing: the cause the previous Instance left behind does
          * not cross the epoch change, and the first report of the new
          * Instance names POLICY with the change requester pair 0. */
-        pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0);
+        pm->functions[i].self_due_usec = 0;
+        pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0, now_usec);
     }
     /* The pool is scoped to the payload and its instance epoch: the new
      * Instance draws on a fresh pool at the Replenishment epoch the board
@@ -700,8 +751,26 @@ static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
  * state, so a client briefly out of step still catches it. */
 #define PM_RENEWAL_TAIL_VALIDITY_PERIODS 3
 
+/* Whether the renewal duty for this Function has an end at all.
+ * § Report Renewal and Display lists the conditions the manager keeps a
+ * function's PAYLOAD_STATE current through; the tail applies only once the
+ * function "leaves these conditions", and a Function advertising
+ * SELF_ACTIVATING never leaves one of them — "it advertises SELF_ACTIVATING,
+ * in any state". So the live rungs keep the duty running for everyone, and the
+ * advertised capability keeps it running in the states that are not live,
+ * DISARMED and COMPLETED included, because a Client can never tell when that
+ * Function means to act on its own and a stale report of it is no use at all.
+ * The tail still ends the duty for a Function without the capability. */
+static bool renewal_duty_is_open(const struct pm_function_config *fn,
+                                 uint8_t activation_state)
+{
+    return activation_state_is_live(activation_state) ||
+           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0;
+}
+
 /* Any state change re-anchors the renewal duty at the moment of the change:
- * indefinitely while the new state is live, for the tail window after it. */
+ * indefinitely while the new state is live or the Function advertises
+ * self-activation, for the tail window after it. */
 static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
                               uint64_t now_usec)
 {
@@ -710,7 +779,7 @@ static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
     uint64_t valid_for_usec = (uint64_t)fn->valid_for_msec * 1000ULL;
     st->renewal_pending = true;
     st->next_renewal_usec = now_usec + renewal_interval_usec(fn);
-    st->renewal_until_usec = activation_state_is_live(st->activation_state)
+    st->renewal_until_usec = renewal_duty_is_open(fn, st->activation_state)
         ? UINT64_MAX
         : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
 }
@@ -722,15 +791,27 @@ static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
  * behind it — the manager's own policy, the Function itself — carries the
  * pair 0, as the change requester fields require; only a request names one.
  * Every transition site calls this, and nothing else writes the fields, so
- * they can never describe a change older than the state being reported. */
+ * they can never describe a change older than the state being reported.
+ *
+ * The same moment starts the self-activation wait, because it is the same
+ * moment the Function arrives at a state it may or may not act from: the wait
+ * runs from the change, not from the tick the manager next looks, so the board's
+ * poll rate cannot shift when a Function acts on its own account. A Function
+ * that arrives at a state it cannot act from gets no wait at all. */
 static void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
                            uint8_t source, uint8_t requester_sys,
-                           uint8_t requester_comp)
+                           uint8_t requester_comp, uint64_t now_usec)
 {
     struct pm_function_state *st = &pm->functions[fn_index];
     st->change_source = source;
     st->change_requester_system_id = requester_sys;
     st->change_requester_component_id = requester_comp;
+    st->self_due_usec =
+        self_activation_may_act(pm, fn_index)
+            ? now_usec + pm_scaled_duration_usec(
+                             pm->cfg,
+                             pm->cfg->functions[fn_index].self_activation_delay_usec)
+            : 0;
 }
 
 static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
@@ -764,8 +845,18 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                               ? PAYLOAD_HEALTH_FAULT
                               : PAYLOAD_HEALTH_DEGRADED);
     state.data_quality = PAYLOAD_DATA_QUALITY_NOMINAL;
+    /* The field reports where the Function stands, not what it advertises:
+     * ENABLED only when an act can start from the state this report is for, so
+     * a Client reads "it may act on its own from here" and not "this Function
+     * has a flag". The capability
+     * stays where it belongs, in PAYLOAD_INFO. § Operations: "PAYLOAD_STATE
+     * .self_activation says whether it may activate without a further request
+     * in its current state", and PAYLOAD_SELF_ACTIVATION's DISABLED entry
+     * gives DISARMED as its own example of a state it may not. A renewal or a
+     * pull repeats the reading of the state it is reporting, for the same
+     * reason. */
     state.self_activation =
-        (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0
+        self_activation_may_act(pm, fn_index)
             ? PAYLOAD_SELF_ACTIVATION_ENABLED
             : PAYLOAD_SELF_ACTIVATION_DISABLED;
     mavlink_msg_payload_state_encode(pm->cfg->system_id, pm->cfg->component_id,
@@ -832,7 +923,7 @@ static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_us
              * reports, not some request's: POLICY with the change requester
              * pair 0, so the spent Function's report does not carry the
              * requester of whichever request last happened to arrive. */
-            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0);
+            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0, now_usec);
             renewal_on_change(pm, i, now_usec);
         }
     }
@@ -2393,6 +2484,92 @@ bool payload_manager_accept_unsigned(const struct payload_manager *pm,
 static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
                                       struct pm_emit *out);
 
+/* ---- A Self-activating Function acts without a request ----
+ *
+ * § Operations: "For a function whose PAYLOAD_CAPABILITY_FLAGS include
+ * SELF_ACTIVATING, PAYLOAD_STATE.self_activation says whether it may activate
+ * without a further request in its current state", and PAYLOAD_ACTIVATION_STATE
+ * (ARMED) that a function advertising the flag "may activate from this state
+ * without a further request while PAYLOAD_STATE.self_activation is not
+ * DISABLED". The capability therefore describes an act nobody asked for, and
+ * the *Operations* change-source clause says who owns the report of it:
+ * PAYLOAD_CHANGE_SOURCE_FUNCTION — "The function started the change by itself,
+ * for example on a condition it detects ... and not in carrying out a request",
+ * with the change requester pair 0 so no stale requester rides along.
+ *
+ * The act is an Activation in every respect except the request. It spends the
+ * payload's Unit exactly as a granted ACTIVATE does and reports the pool
+ * beside it; it opens the run on the Function's own `activation_duration_usec`,
+ * so pm_advance_activations closes it on the first tick strictly later than the
+ * end of that interval and reports the state it lands in, still under the
+ * FUNCTION cause the act was noted with; it opens the Safe separation window,
+ * because the store separated whichever of them asked for it; and it re-anchors
+ * the renewal duty, so the new state is carried to the wire whether or not the
+ * Client installed a rule.
+ *
+ * It is not an operation, so it creates no operation record and no
+ * PAYLOAD_OPERATION_STATUS goes out for it: there is no key to answer. A
+ * Function the fault has hold of does not act — the Fail-safe refuses new
+ * operations, and an unrequested act is not an exception — and neither does one
+ * whose pool has nothing left to spend, which is the same refusal a requested
+ * Activation gets; its wait stays running so a Replenishment puts it off to
+ * work.
+ *
+ * Per ADR-0004 each Function acts in its own right: nothing here moves a second
+ * Function, and the one thing the act shares across the payload is the pool. */
+static uint8_t pm_run_self_activations(struct payload_manager *pm, uint64_t now_usec,
+                                       struct pm_emit *out)
+{
+    uint8_t reported_mask = 0;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        struct pm_function_state *st = &pm->functions[i];
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        if (!self_activation_may_act(pm, i) || st->self_due_usec == 0) {
+            continue;
+        }
+        if (pm_fault_active(&pm->fault_state)) {
+            continue;
+        }
+        if (function_advertises_resource(fn) && pm->pool.remaining_count == 0) {
+            continue; /* nothing to spend: the act is refused as a request would be */
+        }
+        if (now_usec < st->self_due_usec) {
+            continue;
+        }
+        if (function_advertises_resource(fn)) {
+            uint32_t burst = fn->burst_size != 0 ? fn->burst_size : 1;
+            uint32_t spend = burst < pm->pool.remaining_count ? burst
+                                                              : pm->pool.remaining_count;
+            pm->pool.remaining_count -= spend;
+        }
+        st->self_due_usec = 0;
+        st->activation_state = PAYLOAD_ACTIVATION_STATE_ACTIVATING;
+        st->activating_since_usec = now_usec;
+        st->activating_until_usec =
+            now_usec + pm_scaled_duration_usec(pm->cfg,
+                                               fn->activation_duration_usec);
+        st->cancel_pending = false;
+        st->cancel_bound_answered = false;
+        st->cancel_cancelling_reported = false;
+        /* The Function is its own cause, and it names no requester: the Client
+         * that armed it is not the one that set it off, and a report that kept
+         * the arming's ids would blame it for a change it had nothing to do
+         * with. */
+        pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0, now_usec);
+        emit_payload_state(pm, i, now_usec, out);
+        if (function_advertises_resource(fn)) {
+            emit_payload_resource(pm, i, now_usec, out);
+        }
+        if (open_safe_separation(pm, now_usec)) {
+            emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+                                 now_usec, out);
+        }
+        renewal_on_change(pm, i, now_usec);
+        reported_mask |= (uint8_t)(1u << i);
+    }
+    return reported_mask;
+}
+
 void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
@@ -2417,6 +2594,12 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * sends nothing second for that Function. A due PAYLOAD_STATE rule takes
      * either copy as its scheduled observation — one report on the wire. */
     reported_mask |= pm_advance_activations(pm, now_usec, out);
+    /* A Function whose detection wait has run out acts here, after the runs
+     * that ended and before the closing and the reporting passes: its report is
+     * the first observation of the state it moved to and the single copy that
+     * carries it, and the window it opens is open before anything else on this
+     * tick reads the inhibit records. */
+    reported_mask |= pm_run_self_activations(pm, now_usec, out);
     /* The Safe separation timer closes as a change before the scheduled
      * pass, so a rule due this same tick observes the closed record. */
     close_safe_separation(pm, now_usec, out);
@@ -2978,7 +3161,8 @@ static void handle_operation_request(struct payload_manager *pm,
          * the wire, and a request that changed nothing notes no cause at all
          * (§ Operations, PAYLOAD_CHANGE_SOURCE_REQUEST). */
         pm_note_change(pm, (uint8_t)fn_index, PAYLOAD_CHANGE_SOURCE_REQUEST,
-                       req.requester_system_id, req.requester_component_id);
+                       req.requester_system_id, req.requester_component_id,
+                       now_usec);
         emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
         renewal_on_change(pm, (uint8_t)fn_index, now_usec);
     }
@@ -3316,7 +3500,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
                     : PAYLOAD_ACTIVATION_STATE_ARMED;
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_REQUEST,
                            st->cancel_requester_system_id,
-                           st->cancel_requester_component_id);
+                           st->cancel_requester_component_id, now_usec);
             emit_payload_state(pm, i, now_usec, out);
             renewal_on_change(pm, i, now_usec);
             reported_mask |= (uint8_t)(1u << i);
@@ -3364,7 +3548,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
                                       PAYLOAD_OPERATION_STAGE_FAILED,
                                       PAYLOAD_OPERATION_RESULT_FAULT, out);
             }
-            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0);
+            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0, now_usec);
             emit_payload_state(pm, i, now_usec, out);
             renewal_on_change(pm, i, now_usec);
             reported_mask |= (uint8_t)(1u << i);
