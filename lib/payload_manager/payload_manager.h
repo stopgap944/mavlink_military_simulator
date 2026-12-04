@@ -127,6 +127,15 @@ struct pm_stream_rule {
     struct pm_selector_tuple sel;
     uint32_t interval_usec;
     uint64_t last_emitted_usec;
+    /* Set when capacity falls: whole rules are suspended, never partial
+     * records, and a suspended rule emits nothing and schedules nothing
+     * until its whole reservation fits again (Querying and Streaming
+     * Reports). */
+    bool suspended;
+    /* Rises with every install and every replace, so when capacity falls the
+     * most recently installed rule of equal breadth is the one suspended
+     * first ("the most recently installed first among equals"). */
+    uint64_t install_seq;
 };
 
 /* One Function of a payload: numeric identity, meaning, how it activates,
@@ -216,6 +225,36 @@ struct pm_config {
      * the unsolicited default: startup, change and renewal only, so giving a
      * payload type a default stream is a data change here. */
     uint32_t default_interval_usec[PM_STREAM_KIND_COUNT];
+    /* ---- Output-path capacity: the Bench link ----
+     *
+     * "Each output path has a configured budget for periodic reports, a
+     * reserve for command, protocol, change-driven, and safety-relevant
+     * traffic, and a maximum inventory of every record type a wildcard can
+     * select" (Querying and Streaming Reports). This manager drives one
+     * output path, the Bench link, so the three numbers live on its row.
+     *
+     * bench_link_periodic_budget_fps is what the whole periodic schedule
+     * must fit inside, counted in complete frames per second: before a
+     * positive interval is accepted the worst-case load of the whole
+     * schedule is computed against it, and over budget the answer is
+     * MAV_RESULT_TEMPORARILY_REJECTED with every existing rule unchanged.
+     * The reserve is what command acks, protocol frames, change-driven
+     * reports, safety-relevant traffic and the Renewal duty ride instead —
+     * renewals "come from the reserve ... not from a stream rule", so
+     * suspending or removing a rule never stops them, and one-shot replies
+     * are answered "only from the budget that the schedule leaves spare,
+     * never the reserve". bench_link_max_wildcard_inventory is the worst
+     * case a wildcard is charged at — the inventory a wildcard may select,
+     * not the count that happens to exist right now.
+     * bench_link_reply_window_usec is the window a one-shot reply must fit
+     * its replies within (the spec's example is 2 s; 0 reads as 2 s).
+     * A budget of 0 reads as no cap, and an inventory of 0 charges
+     * wildcards at what exists; a configured row carries real numbers so
+     * the refusal and the suspension path are reachable. */
+    uint32_t bench_link_periodic_budget_fps;
+    uint32_t bench_link_reserve_fps;
+    uint16_t bench_link_max_wildcard_inventory;
+    uint32_t bench_link_reply_window_usec;
     /* The one signing switch, off by default: the device speaks unsigned.
      * Enabling it signs outbound dialect traffic and ties the rule that
      * drops unsigned inbound frames (see payload_manager_accept_unsigned),
@@ -438,6 +477,15 @@ struct payload_manager {
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
+    /* Rises with every rule install and replace: the order capacity
+     * suspension goes among equals is "the most recently installed first",
+     * and this is the timestamp that order reads. */
+    uint64_t next_rule_install_seq;
+    /* Rate limit for the STATUSTEXT a suspended or resumed rule earns: the
+     * last capacity text's time, and whether one has been sent at all
+     * (Querying and Streaming Reports). */
+    bool capacity_text_sent;
+    uint64_t last_capacity_text_usec;
     /* The rule the scheduled emission pass is visiting right now, non-NULL
      * only inside emit_scheduled_reports. Emission is per record, not per
      * rule: where several rules match one record the shortest interval wins

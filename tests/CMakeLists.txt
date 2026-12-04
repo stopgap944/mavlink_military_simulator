@@ -25,6 +25,7 @@ set(PGM_TEST_SUITES
   firearm_and_dropper
   resend_recorded_status
   stream_rule_resolution
+  stream_capacity
   command_results
   state_change_source
   epoch_probe_refused

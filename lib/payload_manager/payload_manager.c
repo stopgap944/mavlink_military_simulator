@@ -31,6 +31,13 @@ const struct pm_config pm_config_bomb = {
     .fault_gap_min_usec = 5000000,
     .fault_gap_max_usec = 20000000,
     .fault_clear_hold_usec = 5000000,
+    /* The Bench link's three capacity numbers for this row (see the field
+     * comment in payload_manager.h): a 200 frame/s periodic budget, a 50
+     * frame/s reserve, and a wildcard inventory of 4 records per type. */
+    .bench_link_periodic_budget_fps = 200,
+    .bench_link_reserve_fps = 50,
+    .bench_link_max_wildcard_inventory = 4,
+    .bench_link_reply_window_usec = 2000000,
     .function_count = 2,
     .functions = {
         {
@@ -90,6 +97,10 @@ const struct pm_config pm_config_firearm = {
     .fault_gap_min_usec = 4000000,
     .fault_gap_max_usec = 15000000,
     .fault_clear_hold_usec = 3000000,
+    .bench_link_periodic_budget_fps = 200,
+    .bench_link_reserve_fps = 50,
+    .bench_link_max_wildcard_inventory = 4,
+    .bench_link_reply_window_usec = 2000000,
     .function_count = 2,
     .functions = {
         {
@@ -147,6 +158,10 @@ const struct pm_config pm_config_dropper = {
     .fault_gap_min_usec = 6000000,
     .fault_gap_max_usec = 25000000,
     .fault_clear_hold_usec = 4000000,
+    .bench_link_periodic_budget_fps = 200,
+    .bench_link_reserve_fps = 50,
+    .bench_link_max_wildcard_inventory = 4,
+    .bench_link_reply_window_usec = 2000000,
     .function_count = 1,
     .functions = {
         {
@@ -452,6 +467,32 @@ static bool selector_matches(uint16_t selector, uint16_t id)
     return selector == 0 || selector == id;
 }
 
+/* Whether one selector tuple selects one resolved record, the matching the
+ * schedule resolves by and the capacity computation charges by alike: a
+ * resolved id of 0 names a record with no dimension at that level (the
+ * catalogue status has no Function and no record), which every selector at
+ * that level selects. */
+static bool tuple_selects_record(const struct pm_selector_tuple *sel,
+                                 uint32_t message_id, uint16_t payload_id,
+                                 uint16_t function_id, uint16_t record_id)
+{
+    return sel->message_id == message_id &&
+           selector_matches(sel->payload_selector, payload_id) &&
+           (function_id == 0 || selector_matches(sel->function_selector, function_id)) &&
+           (record_id == 0 || selector_matches(sel->record_selector, record_id));
+}
+
+/* The rule-table identity: one rule is its message id plus the complete
+ * selector tuple (Querying and Streaming Reports). */
+static bool tuple_same_rule(const struct pm_selector_tuple *a,
+                            const struct pm_selector_tuple *b)
+{
+    return a->message_id == b->message_id &&
+           a->payload_selector == b->payload_selector &&
+           a->function_selector == b->function_selector &&
+           a->record_selector == b->record_selector;
+}
+
 /* ---- Which rule schedules one record ----
  *
  * "Where several rules match one record, the shortest interval wins, and the
@@ -481,18 +522,11 @@ static const struct pm_stream_rule *record_scheduling_rule(
 
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
         const struct pm_stream_rule *rule = &pm->rules[i];
-        if (!rule->in_use || rule->sel.message_id != message_id) {
-            continue;
+        if (!rule->in_use || rule->suspended) {
+            continue; /* a suspended rule schedules nothing until it resumes */
         }
-        if (!selector_matches(rule->sel.payload_selector, pm->cfg->payload_id)) {
-            continue;
-        }
-        if (function_id != 0 &&
-            !selector_matches(rule->sel.function_selector, function_id)) {
-            continue;
-        }
-        if (record_id != 0 &&
-            !selector_matches(rule->sel.record_selector, record_id)) {
+        if (!tuple_selects_record(&rule->sel, message_id, pm->cfg->payload_id,
+                                  function_id, record_id)) {
             continue;
         }
         uint32_t interval = rule_interval_usec(pm, rule);
@@ -1556,10 +1590,11 @@ static struct pm_stream_rule *find_stream_rule(struct payload_manager *pm,
     return NULL;
 }
 
-/* The rule table is fixed-size and no capacity is budgeted here, so an
- * install always answers accepted and the first slot makes way. The capacity
- * policy — a budget and TEMPORARILY_REJECTED in place of the eviction — is
- * ticket 12's, not this one's. */
+/* Claim a free rule slot, or NULL when the fixed table is full: nothing is
+ * evicted any more — over capacity the install answers
+ * MAV_RESULT_TEMPORARILY_REJECTED and leaves every existing rule exactly as
+ * it was, so a Client never loses a rule it installed earlier (Querying and
+ * Streaming Reports). */
 static struct pm_stream_rule *claim_stream_rule(struct payload_manager *pm)
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
@@ -1567,7 +1602,365 @@ static struct pm_stream_rule *claim_stream_rule(struct payload_manager *pm)
             return &pm->rules[i];
         }
     }
-    return &pm->rules[0];
+    return NULL;
+}
+
+/* ---- Output-path capacity: the worst-case load of the schedule ----
+ *
+ * "Each output path has a configured budget for periodic reports, a reserve
+ * for command, protocol, change-driven, and safety-relevant traffic, and a
+ * maximum inventory of every record type a wildcard can select. ... Before
+ * accepting a positive interval, the Payload Manager computes the
+ * worst-case load of the whole schedule, counting complete frames (header,
+ * payload, checksum, signature, and transport framing) and assuming the
+ * maximum inventory for wildcards. If the load exceeds the budget, it
+ * answers MAV_RESULT_TEMPORARILY_REJECTED and leaves existing rules
+ * unchanged." (Querying and Streaming Reports)
+ *
+ * One scheduled record at one interval is one complete frame per period,
+ * so the load is frames per second, carried as milli-frames per second to
+ * stay in integers. The computation charges each record once at the
+ * interval it resolves to — the shortest among the rules that match it,
+ * exactly as emission resolves it (record_scheduling_rule) — so a rule
+ * fully shadowed by a shorter one over the same records adds nothing,
+ * while a rule that adds a record or shortens a record's resolved interval
+ * does. Wildcards are charged at the configured maximum inventory: the
+ * worst case a wildcard may select, not the count that happens to exist
+ * right now, so each dimension a wildcard rule is broad on is padded with
+ * ghost records no concrete selector names. A suspended rule emits nothing
+ * and is charged nothing. */
+
+/* Ghost ids stand for the inventory a wildcard may yet select; every real
+ * id this manager uses is far below this base. */
+#define PM_CAP_GHOST_ID_BASE 60000u
+/* Bound on the per-type enumeration: an inventory configured beyond this
+ * is charged as if it were this. */
+#define PM_CAP_MAX_RECORD_IDS 20u
+
+/* Whether one message type has a record level a selector can narrow: the
+ * three record-keyed reports do; INFO, STATE and the catalogue status do
+ * not. Shared by the load enumeration and the breadth measure below, so
+ * the two can never disagree about which levels a rule is actually broad
+ * on. */
+static bool message_has_record_level(uint32_t message_id)
+{
+    return message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE ||
+           message_id == MAVLINK_MSG_ID_PAYLOAD_INHIBIT ||
+           message_id == MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT;
+}
+
+/* Milli-frames per second one record schedules at; 0 for no schedule. */
+static uint64_t pm_mfps_for_interval(uint32_t interval_usec)
+{
+    return interval_usec == 0 ? 0 : 1000000000ULL / interval_usec;
+}
+
+/* The periodic budget in milli-frames per second; 0 in the row reads as no
+ * cap, so a table that models no output-path capacity never refuses. */
+static uint64_t pm_link_budget_mfps(const struct payload_manager *pm)
+{
+    if (pm->cfg->bench_link_periodic_budget_fps == 0) {
+        return UINT64_MAX / 4;
+    }
+    return (uint64_t)pm->cfg->bench_link_periodic_budget_fps * 1000ULL;
+}
+
+/* The inventory a wildcard is charged at per record type; 0 in the row
+ * charges wildcards at what exists today (no ghost padding). */
+static uint16_t pm_link_max_inventory(const struct payload_manager *pm)
+{
+    uint16_t inventory = pm->cfg->bench_link_max_wildcard_inventory;
+    if (inventory > PM_CAP_MAX_RECORD_IDS) {
+        inventory = PM_CAP_MAX_RECORD_IDS;
+    }
+    return inventory;
+}
+
+/* Whether a rule counts toward the schedule: installed, not suspended, and
+ * scheduled at a non-zero effective interval. */
+static bool rule_schedules(const struct payload_manager *pm,
+                           const struct pm_stream_rule *rule)
+{
+    return rule->in_use && !rule->suspended &&
+           rule_interval_usec(pm, rule) != 0;
+}
+
+/* The worst-case periodic load of the whole schedule in milli-frames per
+ * second. extra_sel/extra_interval_usec, when extra_sel is non-NULL, is a
+ * candidate rule standing in for the tuple it names: the rule with the same
+ * tuple is replaced, so its old interval is not charged, and a fresh tuple
+ * joins the schedule. The candidate is what the install-time check runs
+ * with; the suspension pass runs it with no candidate to read the schedule
+ * as installed. */
+static uint64_t pm_schedule_load_mfps(const struct payload_manager *pm,
+                                      const struct pm_selector_tuple *extra_sel,
+                                      uint32_t extra_interval_usec)
+{
+    uint64_t load_mfps = 0;
+    uint16_t inventory = pm_link_max_inventory(pm);
+
+    for (uint8_t r = 0; r < PM_REPORT_ROUTE_COUNT; r++) {
+        uint32_t message_id = pm_report_routes[r].message_id;
+        bool catalogue = message_id == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
+
+        /* Pass one: which rules are in the running for this type, and which
+         * dimensions they leave wild. */
+        bool any = extra_sel != NULL && extra_sel->message_id == message_id &&
+                   extra_interval_usec != 0;
+        bool fn_wild = any && extra_sel->function_selector == 0;
+        bool rec_wild = any && extra_sel->record_selector == 0;
+        for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+            const struct pm_stream_rule *rule = &pm->rules[i];
+            if (!rule_schedules(pm, rule) ||
+                rule->sel.message_id != message_id) {
+                continue;
+            }
+            if (extra_sel != NULL && tuple_same_rule(&rule->sel, extra_sel)) {
+                continue; /* the candidate replaces this rule's charge */
+            }
+            any = true;
+            if (rule->sel.function_selector == 0) {
+                fn_wild = true;
+            }
+            if (rule->sel.record_selector == 0) {
+                rec_wild = true;
+            }
+        }
+        if (!any) {
+            continue;
+        }
+
+        /* The record space of one type: the catalogue status is the single
+         * payload-level record; the Function-keyed reports are one record
+         * per Function; the record-keyed reports are one record per record
+         * id of the type, filed under each Function that advertises the
+         * capability, so their Function dimension rides too. Each dimension
+         * a wildcard is broad on is padded to the maximum inventory. */
+        uint16_t fn_ids[PM_CAP_MAX_RECORD_IDS];
+        uint16_t rec_ids[PM_CAP_MAX_RECORD_IDS];
+        uint8_t fn_count = 0;
+        uint8_t rec_count = 0;
+
+        if (catalogue) {
+            fn_ids[fn_count++] = 0;
+            rec_ids[rec_count++] = 0;
+        } else {
+            bool rec_level = message_has_record_level(message_id);
+            for (uint8_t i = 0; i < pm->cfg->function_count &&
+                                fn_count < PM_CAP_MAX_RECORD_IDS; i++) {
+                fn_ids[fn_count++] = pm->cfg->functions[i].function_id;
+            }
+            if (fn_wild) {
+                while (fn_count < inventory && fn_count < PM_CAP_MAX_RECORD_IDS) {
+                    uint16_t ghost = (uint16_t)(PM_CAP_GHOST_ID_BASE + fn_count);
+                    fn_ids[fn_count] = ghost;
+                    fn_count++;
+                }
+            }
+            if (rec_level) {
+                switch (message_id) {
+                case MAVLINK_MSG_ID_PAYLOAD_RESOURCE:
+                    rec_ids[rec_count++] = pm->cfg->resource_id;
+                    break;
+                case MAVLINK_MSG_ID_PAYLOAD_INHIBIT:
+                    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+                        rec_ids[rec_count++] =
+                            pm_inhibit_descriptors[i].inhibit_id;
+                    }
+                    break;
+                default:
+                    rec_ids[rec_count++] =
+                        PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING;
+                    break;
+                }
+                if (rec_wild) {
+                    while (rec_count < inventory &&
+                           rec_count < PM_CAP_MAX_RECORD_IDS) {
+                        uint16_t ghost =
+                            (uint16_t)(PM_CAP_GHOST_ID_BASE + rec_count);
+                        rec_ids[rec_count] = ghost;
+                        rec_count++;
+                    }
+                }
+            } else {
+                /* INFO and STATE carry no record level: one dimension with
+                 * nothing for a record selector to narrow. */
+                rec_ids[rec_count++] = 0;
+            }
+        }
+
+        /* Pass two: charge each record once at its resolved interval — the
+         * shortest among the rules that select it, candidate included, the
+         * same resolution the emission pass makes. */
+        for (uint8_t f = 0; f < fn_count; f++) {
+            for (uint8_t c = 0; c < rec_count; c++) {
+                uint32_t resolved = 0;
+                for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+                    const struct pm_stream_rule *rule = &pm->rules[i];
+                    if (!rule_schedules(pm, rule)) {
+                        continue;
+                    }
+                    if (extra_sel != NULL &&
+                        tuple_same_rule(&rule->sel, extra_sel)) {
+                        continue;
+                    }
+                    if (!tuple_selects_record(&rule->sel, message_id,
+                                              pm->cfg->payload_id,
+                                              fn_ids[f], rec_ids[c])) {
+                        continue;
+                    }
+                    uint32_t interval = rule_interval_usec(pm, rule);
+                    if (resolved == 0 || interval < resolved) {
+                        resolved = interval;
+                    }
+                }
+                if (extra_sel != NULL &&
+                    extra_sel->message_id == message_id &&
+                    extra_interval_usec != 0 &&
+                    tuple_selects_record(extra_sel, message_id,
+                                         pm->cfg->payload_id,
+                                         fn_ids[f], rec_ids[c]) &&
+                    (resolved == 0 || extra_interval_usec < resolved)) {
+                    resolved = extra_interval_usec;
+                }
+                load_mfps += pm_mfps_for_interval(resolved);
+            }
+        }
+    }
+    return load_mfps;
+}
+
+/* How broad a rule is: the count of selector levels that still select
+ * everything at a level the message actually has. Suspension goes "broader
+ * wildcards before narrower rules"; this is the measure of broad, and a
+ * wildcard on a level the report does not carry (a record selector on
+ * PAYLOAD_STATE) is not breadth. */
+static uint8_t pm_capacity_rule_breadth(uint32_t message_id,
+                                        const struct pm_selector_tuple *sel)
+{
+    uint8_t breadth = sel->payload_selector == 0 ? 1 : 0;
+    if (message_id != MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS &&
+        sel->function_selector == 0) {
+        breadth++;
+    }
+    if (message_has_record_level(message_id) && sel->record_selector == 0) {
+        breadth++;
+    }
+    return breadth;
+}
+
+/* Minimum spacing between capacity STATUSTEXTs, so a rule flapping across
+ * the budget boundary "cannot flood the link that is already short of
+ * capacity" (Querying and Streaming Reports). A module rate, not protocol
+ * data; the frames it spaces out are the ones the spec demands. */
+#define PM_CAPACITY_STATUSTEXT_MIN_USEC 1000000ULL
+
+/* The capacity STATUSTEXT — the first kind this manager emits. The report
+ * section's close demands it "when a rule is suspended or resumed",
+ * rate-limited; the severity tells the two apart on the wire. */
+static void emit_capacity_status_text(struct payload_manager *pm, bool resumed,
+                                      uint64_t now_usec, struct pm_emit *out)
+{
+    if (pm->capacity_text_sent &&
+        now_usec - pm->last_capacity_text_usec <
+            PM_CAPACITY_STATUSTEXT_MIN_USEC) {
+        return; /* rate-limited: the event happened, the link is not charged */
+    }
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    char text[MAVLINK_MSG_STATUSTEXT_FIELD_TEXT_LEN];
+    copy_label(text, sizeof(text),
+               resumed ? "payload stream rule resumed"
+                       : "payload stream rule suspended");
+    mavlink_msg_statustext_pack(pm->cfg->system_id, pm->cfg->component_id,
+                                &out->msgs[out->count++],
+                                resumed ? MAV_SEVERITY_INFO
+                                        : MAV_SEVERITY_WARNING,
+                                text, 0, 0);
+    pm->capacity_text_sent = true;
+    pm->last_capacity_text_usec = now_usec;
+}
+
+/* "If the link's capacity falls, the Payload Manager keeps its reserve and
+ * suspends whole rules until the schedule fits, broader wildcards before
+ * narrower rules and the most recently installed first among equals. A
+ * suspended rule resumes only when its whole reservation fits, and the
+ * Payload Manager sends a rate-limited STATUSTEXT when a rule is suspended
+ * or resumed." (Querying and Streaming Reports)
+ *
+ * Runs on every tick, so a fall in the configured capacity (the row behind
+ * the same pointer moves, the way the Replenishment epoch moves) suspends
+ * on the next tick and a recovery resumes on the next, with no command in
+ * sight. Suspension takes whole rules, never partial records, and a
+ * suspended rule schedules nothing: the records only it covered go quiet
+ * while rules that name their own records keep streaming. A resumed rule
+ * re-observes at once — its last observation is as stale as the pause. */
+static void pm_run_capacity(struct payload_manager *pm, uint64_t now_usec,
+                            struct pm_emit *out)
+{
+    for (;;) {
+        if (pm_schedule_load_mfps(pm, NULL, 0) <= pm_link_budget_mfps(pm)) {
+            break;
+        }
+        int victim = -1;
+        uint8_t victim_breadth = 0;
+        uint64_t victim_seq = 0;
+        for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+            const struct pm_stream_rule *rule = &pm->rules[i];
+            if (!rule_schedules(pm, rule)) {
+                continue; /* nothing charged here to take away */
+            }
+            uint8_t breadth = pm_capacity_rule_breadth(rule->sel.message_id,
+                                                       &rule->sel);
+            if (victim < 0 || breadth > victim_breadth ||
+                (breadth == victim_breadth &&
+                 rule->install_seq > victim_seq)) {
+                victim = i;
+                victim_breadth = breadth;
+                victim_seq = rule->install_seq;
+            }
+        }
+        if (victim < 0) {
+            break; /* nothing left that carries charge */
+        }
+        pm->rules[victim].suspended = true;
+        emit_capacity_status_text(pm, false, now_usec, out);
+    }
+
+    /* Resume in the reverse of the suspension order: narrowest first,
+     * oldest first among equals — and only a rule whose whole reservation
+     * fits inside the budget comes back. */
+    for (;;) {
+        int pick = -1;
+        uint8_t pick_breadth = 0;
+        uint64_t pick_seq = 0;
+        for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
+            const struct pm_stream_rule *rule = &pm->rules[i];
+            if (!rule->in_use || !rule->suspended ||
+                rule_interval_usec(pm, rule) == 0) {
+                continue;
+            }
+            uint8_t breadth = pm_capacity_rule_breadth(rule->sel.message_id,
+                                                       &rule->sel);
+            if (pick < 0 || breadth < pick_breadth ||
+                (breadth == pick_breadth && rule->install_seq < pick_seq)) {
+                pick = i;
+                pick_breadth = breadth;
+                pick_seq = rule->install_seq;
+            }
+        }
+        if (pick < 0) {
+            break;
+        }
+        pm->rules[pick].suspended = false;
+        if (pm_schedule_load_mfps(pm, NULL, 0) <= pm_link_budget_mfps(pm)) {
+            emit_capacity_status_text(pm, true, now_usec, out);
+            continue;
+        }
+        pm->rules[pick].suspended = true; /* the whole reservation still does not fit */
+        break;
+    }
 }
 
 static void handle_set_message_interval(struct payload_manager *pm,
@@ -1621,15 +2014,45 @@ static void handle_set_message_interval(struct payload_manager *pm,
                              msg->sysid, msg->compid, out);
             return;
         }
+        /* "Before accepting a positive interval, the Payload Manager
+         * computes the worst-case load of the whole schedule ... If the
+         * load exceeds the budget, it answers
+         * MAV_RESULT_TEMPORARILY_REJECTED and leaves existing rules
+         * unchanged" (Querying and Streaming Reports). The candidate is
+         * charged in place of the rule with its tuple, and the load is per
+         * record at the resolved interval, so a rule fully shadowed by a
+         * shorter one over the same records is not the thing that trips
+         * the budget. */
+        if (pm_schedule_load_mfps(pm, &sel, (uint32_t)interval) >
+            pm_link_budget_mfps(pm)) {
+            emit_command_ack(pm, cmd.command, MAV_RESULT_TEMPORARILY_REJECTED,
+                             msg->sysid, msg->compid, out);
+            return;
+        }
         if (rule != NULL) {
             rule->interval_usec = (uint32_t)interval;
             rule->last_emitted_usec = now_usec;
+            /* A reinstall is a fresh install for the suspension order, and
+             * the re-installed rule takes its place back in the schedule. */
+            rule->install_seq = ++pm->next_rule_install_seq;
+            rule->suspended = false;
         } else {
             rule = claim_stream_rule(pm);
+            if (rule == NULL) {
+                /* The table itself is a capacity: full means full, and the
+                 * answer is the same temporary refusal with nothing
+                 * evicted. */
+                emit_command_ack(pm, cmd.command,
+                                 MAV_RESULT_TEMPORARILY_REJECTED,
+                                 msg->sysid, msg->compid, out);
+                return;
+            }
             rule->in_use = true;
             rule->sel = sel;
             rule->interval_usec = (uint32_t)interval;
             rule->last_emitted_usec = now_usec;
+            rule->install_seq = ++pm->next_rule_install_seq;
+            rule->suspended = false;
         }
     }
 
@@ -1674,8 +2097,8 @@ static void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec
 {
     for (uint8_t i = 0; i < PM_MAX_STREAM_RULES; i++) {
         struct pm_stream_rule *rule = &pm->rules[i];
-        if (!rule->in_use) {
-            continue;
+        if (!rule->in_use || rule->suspended) {
+            continue; /* a suspended rule emits nothing: whole-rule suspension */
         }
         uint32_t interval = rule_interval_usec(pm, rule);
         if (interval == 0) {
@@ -1807,7 +2230,40 @@ static void handle_command_long(struct payload_manager *pm,
             sel.record_selector = 0;
         }
 
+        /* "One-shot replies to MAV_CMD_REQUEST_MESSAGE use only the budget
+         * that the schedule leaves spare, never the reserve. Before
+         * accepting a query, the Payload Manager checks that its replies,
+         * counted at the current matching inventory together with replies
+         * already queued, fit in that spare budget within a reply window
+         * the output path configures ... If they do not fit, it answers
+         * MAV_RESULT_TEMPORARILY_REJECTED and sends nothing" (Querying and
+         * Streaming Reports). The provisional emit counts the replies at
+         * the current matching inventory exactly; the roll-back keeps the
+         * promise that nothing is sent. The seam drains after every entry
+         * point, so no replies from an earlier command are queued. The
+         * catalogue status is the documented exception: a single frame of
+         * protocol traffic, carried by the reserve. */
+        uint8_t reply_first = out->count;
         route->emit(pm, &sel, now_usec, 0, msg->sysid, msg->compid, out);
+        if (!catalogue_status) {
+            uint64_t load_mfps = pm_schedule_load_mfps(pm, NULL, 0);
+            uint64_t budget_mfps = pm_link_budget_mfps(pm);
+            uint64_t spare_mfps = budget_mfps > load_mfps
+                                      ? budget_mfps - load_mfps : 0;
+            uint64_t window_usec = pm->cfg->bench_link_reply_window_usec != 0
+                                       ? pm->cfg->bench_link_reply_window_usec
+                                       : 2000000ULL;
+            uint64_t replies = (uint64_t)(out->count - reply_first);
+            uint64_t demand_mfps =
+                (replies * 1000000000ULL + window_usec - 1ULL) / window_usec;
+            if (demand_mfps > spare_mfps) {
+                out->count = reply_first; /* nothing is sent */
+                emit_command_ack(pm, cmd.command,
+                                 MAV_RESULT_TEMPORARILY_REJECTED,
+                                 msg->sysid, msg->compid, out);
+                return;
+            }
+        }
         emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
                          msg->sysid, msg->compid, out);
     } else {
@@ -1861,6 +2317,14 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * pass, so a rule due this same tick observes the closed record. */
     close_safe_separation(pm, now_usec, out);
     reported_mask |= emit_renewals(pm, now_usec, out);
+
+    /* Capacity is checked against the configured numbers on every tick, so
+     * a fall in the row's budget suspends on this tick and a recovery
+     * resumes on it, each with its rate-limited STATUSTEXT. The renewals
+     * above already ran: they ride the reserve and no suspension touches
+     * them. The scheduled pass below sees the suspended set, so a rule that
+     * just went under sends nothing this tick either. */
+    pm_run_capacity(pm, now_usec, out);
 
     emit_scheduled_reports(pm, now_usec, reported_mask, out);
 }

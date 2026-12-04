@@ -435,12 +435,15 @@ static void test_rule_installed_later_takes_effect_without_a_restart(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
 }
 
-/* No capacity is budgeted here: an install that fills and overflows the
- * fixed table is still accepted, and the newest rule still schedules. The
+/* A full rule table refuses the next new rule temporarily instead of
+ * evicting the oldest: over capacity the answer is
+ * MAV_RESULT_TEMPORARILY_REJECTED and existing rules are left unchanged
+ * (Querying and Streaming Reports, replacing the old evict-the-oldest
+ * behaviour), so a Client never loses a rule it installed earlier. The
  * tuples differ by record selector so eight installs really do fill the
- * table before the overflow, and every one of them names the payload and
- * Function it has. */
-static void test_overflowed_rule_table_still_answers_accepted(void)
+ * table before the ninth arrives, and every one of them names the payload
+ * and Function it has. */
+static void test_full_rule_table_refuses_the_next_rule_without_eviction(void)
 {
     struct pm_emit out;
     pm_setup();
@@ -457,16 +460,19 @@ static void test_overflowed_rule_table_still_answers_accepted(void)
     }
     CHECK(all_accepted);
 
-    /* One rule more than the table holds: still accepted, and it schedules. */
+    /* One rule more than the table holds: temporarily refused, nothing
+     * evicted — the silence-breaker assertion is the tick below. */
     inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 250000.0f,
                                   11.0f, 2.0f, 0.0f, 1000000ULL, &out);
-    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    CHECK(ack_of(&out).result == MAV_RESULT_TEMPORARILY_REJECTED);
 
     payload_manager_tick(&pm, 1250000ULL, &out);
-    /* Function 1 from the eight (one schedule, the shortest-interval winner
-     * among equals) and Function 2 from the newest. */
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
-    CHECK(emit_count_for_function(&out, MAVLINK_MSG_ID_PAYLOAD_STATE, 2) == 1);
+    /* Function 1's rule from the eight (one schedule, the shortest-interval
+     * winner among equals) survived the refusal untouched; Function 2's
+     * rejected rule is simply not there. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 1);
+    CHECK(emit_count_for_function(&out, MAVLINK_MSG_ID_PAYLOAD_STATE, 1) == 1);
+    CHECK(emit_count_for_function(&out, MAVLINK_MSG_ID_PAYLOAD_STATE, 2) == 0);
 }
 
 int main(void)
@@ -487,7 +493,7 @@ int main(void)
     test_nan_unused_selector_reads_as_wildcard();
     test_catalogue_status_stream_is_broadcast();
     test_rule_installed_later_takes_effect_without_a_restart();
-    test_overflowed_rule_table_still_answers_accepted();
+    test_full_rule_table_refuses_the_next_rule_without_eviction();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
