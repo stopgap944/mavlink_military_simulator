@@ -126,6 +126,22 @@ static uint8_t count_state_for(const struct pm_emit *out, uint16_t function_id)
     return n;
 }
 
+static bool find_payload_resource_for(const struct pm_emit *out,
+                                      uint16_t function_id,
+                                      mavlink_payload_resource_t *r)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+            continue;
+        }
+        mavlink_msg_payload_resource_decode(&out->msgs[i], r);
+        if (r->function_id == function_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool label_is(const char *field, const char *want)
 {
     return strncmp(field, want,
@@ -454,6 +470,407 @@ static void test_stop_during_the_start_latency_preempts_the_pending_start(void)
     CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
 }
 
+/* ---- Acceptance: no resource report, and no Unit from the shared pool ---- */
+
+/* § Operations' CONTINUOUS row gives PAYLOAD_RESOURCE as "Not used", and the
+ * pattern's point is that a finite Unit pool does not describe a thing that
+ * runs. Three consequences, all on the wire: no resource report rides the
+ * marker's arming, start, stop or a pull addressed at it; the count in the pool
+ * report for `release` does not move across a whole continuous run; and a spent
+ * pool, which refuses a discrete Activation with WRONG_STATE, does not refuse a
+ * continuous one. */
+static void test_continuous_operation_reports_no_resource_and_draws_no_unit(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(2000000u, 1500000u);
+    cfg_local.resource_capacity = 3;
+    payload_manager_init(&pm, &cfg_local);
+    mavlink_payload_resource_t r;
+
+    /* Spend one Unit with the discrete Function, so there is a count on the
+     * wire to watch hold still. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 501, CONTINUOUS_SESSION,
+                             2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 502,
+                             CONTINUOUS_SESSION, 2100000ULL, &out);
+    payload_manager_tick(&pm, 2200000ULL, &out);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 0, 2300000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 1);
+    CHECK(find_payload_resource_for(&out, 1, &r));
+    CHECK(r.remaining_count == 2);
+
+    /* The marker's arming, start, stop: not one resource report among them. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 511,
+                             CONTINUOUS_SESSION, 3000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             512, CONTINUOUS_SESSION, 3100000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+    payload_manager_tick(&pm, 5100001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+    inject_operation_request(PAYLOAD_OPERATION_DEACTIVATE, CONTINUOUS_FUNCTION,
+                             513, CONTINUOUS_SESSION, 6000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+    payload_manager_tick(&pm, 7500001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+
+    /* The pool still reads what it read before the run: nothing was drawn. */
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, 1, 0, 7600000ULL, &out);
+    CHECK(find_payload_resource_for(&out, 1, &r));
+    CHECK(r.remaining_count == 2);
+
+    /* A pull addressed at the marker is answered and silent: it does not
+     * advertise the resource capability, so it has no pool report to give. */
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_RESOURCE, CONTINUOUS_FUNCTION, 0,
+                          7700000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+    const mavlink_message_t *ack = emit_first(&out, MAVLINK_MSG_ID_COMMAND_ACK);
+    CHECK(ack != NULL);
+    if (ack != NULL) {
+        mavlink_command_ack_t a;
+        mavlink_msg_command_ack_decode(ack, &a);
+        CHECK(a.result == MAV_RESULT_ACCEPTED);
+    }
+
+    /* Now spend the pool to nothing. The discrete Function is refused
+     * wrong-state; a continuous start is granted, because a finite Unit pool
+     * says nothing about it. */
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 521,
+                             CONTINUOUS_SESSION, 8000000ULL, &out);
+    payload_manager_tick(&pm, 8100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 522,
+                             CONTINUOUS_SESSION, 8200000ULL, &out);
+    payload_manager_tick(&pm, 8300000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 523,
+                             CONTINUOUS_SESSION, 8400000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 523, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_WRONG_STATE);
+    CHECK(find_payload_resource_for(&out, 1, &r));
+    CHECK(r.remaining_count == 0);
+
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             524, CONTINUOUS_SESSION, 8500000ULL, &out);
+    CHECK(find_status(&out, 524, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_ACCEPTED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
+}
+
+/* ---- Acceptance: a second start while running begins no second run ---- */
+
+/* § Lifecycle Preconditions: "A generic `ACTIVATE` of a continuous function
+ * while `ACTIVE` completes with `SUCCESS` and changes nothing." The proof that
+ * it began nothing is that one stop ends the whole thing and nothing arrives
+ * afterwards: there was one run, not two waiting to be stopped. */
+static void test_second_activate_while_running_begins_no_second_run(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(2000000u, 1500000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 531,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             532, CONTINUOUS_SESSION, 2100000ULL, &out);
+    payload_manager_tick(&pm, 4100001ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 532, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+
+    /* The repeat while ACTIVE: SUCCESS, and no state report, because nothing
+     * changed. */
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             533, CONTINUOUS_SESSION, 5000000ULL, &out);
+    CHECK(find_status(&out, 533, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(count_state_for(&out, CONTINUOUS_FUNCTION) == 0);
+
+    /* One stop ends the run — the one run — and after it nothing further
+     * arrives under any key. */
+    inject_operation_request(PAYLOAD_OPERATION_DEACTIVATE, CONTINUOUS_FUNCTION,
+                             534, CONTINUOUS_SESSION, 6000000ULL, &out);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DEACTIVATING);
+    payload_manager_tick(&pm, 7500001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 1);
+    CHECK(find_status(&out, 534, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
+    payload_manager_tick(&pm, 9500001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 0);
+}
+
+/* While the start is still in progress the Function is busy and not yet
+ * ACTIVE, so the "already running" answer does not apply: § Lifecycle
+ * Preconditions gives that answer only "while no other operation is
+ * outstanding", and ACTIVATING does not meet the precondition, so the repeat is
+ * refused wrong-state — and the first start still completes on its own
+ * schedule, once. */
+static void test_activate_while_the_start_is_in_progress_is_refused(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(4000000u, 1500000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 541,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             542, CONTINUOUS_SESSION, 2100000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             543, CONTINUOUS_SESSION, 3000000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 543, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_WRONG_STATE);
+
+    /* The refusal did not disturb the pending start: the first tick after the
+     * grant still reports the start in progress rather than finished, and the
+     * start completes once, at the end of its own 4 s latency. */
+    payload_manager_tick(&pm, 4100001ULL, &out);
+    CHECK(completed_for(&out, 542) == false);
+    mavlink_payload_state_t st;
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, CONTINUOUS_FUNCTION, 0,
+                          4100001ULL, &out);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING);
+
+    payload_manager_tick(&pm, 6100001ULL, &out);
+    CHECK(find_status(&out, 542, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 1);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+
+    /* Nothing further arrives under the refused key, and the Function is still
+     * running. */
+    payload_manager_tick(&pm, 8100001ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 0);
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, CONTINUOUS_FUNCTION, 0,
+                          8100001ULL, &out);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+}
+
+/* ---- Acceptance: ACTIVE is kept renewed, rule or no rule ---- */
+
+/* The renewal duty is the safety reserve's own: a Function in a live state —
+ * and ACTIVE is one — renews at no more than half the validity period its
+ * reports carry, for as long as that state lasts. The marker's reports carry
+ * valid_for_msec 1000, so the cadence is 500 ms, and nothing about the
+ * three-period tail applies to a state that has never been left. */
+static void test_active_state_is_renewed_without_a_rule(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(2000000u, 1500000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 551,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             552, CONTINUOUS_SESSION, 2100000ULL, &out);
+    payload_manager_tick(&pm, 4100001ULL, &out);
+
+    /* Not due yet, one microsecond before the half-validity interval. */
+    payload_manager_tick(&pm, 4100001ULL + RENEWAL_USEC - 1ULL, &out);
+    CHECK(count_state_for(&out, CONTINUOUS_FUNCTION) == 0);
+
+    bool cadence_holds = true;
+    for (uint8_t k = 1; k <= 12; k++) {
+        payload_manager_tick(&pm, 4100001ULL + (uint64_t)k * RENEWAL_USEC, &out);
+        mavlink_payload_state_t st;
+        if (count_state_for(&out, CONTINUOUS_FUNCTION) != 1 ||
+            !find_payload_state(&out, CONTINUOUS_FUNCTION, &st) ||
+            st.activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVE) {
+            cadence_holds = false;
+        }
+    }
+    CHECK(cadence_holds);
+
+    /* Half a minute later, far past the three validity periods a changed state
+     * renews for, the running state is still being kept fresh. */
+    payload_manager_tick(&pm, 4100001ULL + 60000000ULL, &out);
+    CHECK(count_state_for(&out, CONTINUOUS_FUNCTION) == 1);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+}
+
+/* With a Stream rule installed on the same report the renewal still comes at
+ * its own cadence — it is not the rule's periodicity and does not take it — and
+ * where the two fall due on one tick the Client gets one copy, not two: the
+ * rule takes the renewal's report as its scheduled observation. */
+static void test_active_renewal_survives_a_stream_rule_on_the_same_report(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(2000000u, 1500000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 561,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             562, CONTINUOUS_SESSION, 2100000ULL, &out);
+    payload_manager_tick(&pm, 4100001ULL, &out);
+
+    /* A PAYLOAD_STATE rule for the marker alone, at four times the renewal's
+     * interval: it can neither speed the renewals up nor slow them down. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_STATE, 2000000.0f,
+                        CONTINUOUS_FUNCTION, 0, 4200000ULL, &out);
+
+    bool cadence_holds = true;
+    for (uint8_t k = 1; k <= 10; k++) {
+        uint64_t t = 4100001ULL + (uint64_t)k * RENEWAL_USEC;
+        payload_manager_tick(&pm, t, &out);
+        mavlink_payload_state_t st;
+        if (count_state_for(&out, CONTINUOUS_FUNCTION) != 1 ||
+            !find_payload_state(&out, CONTINUOUS_FUNCTION, &st) ||
+            st.activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVE) {
+            cadence_holds = false;
+        }
+    }
+    CHECK(cadence_holds);
+
+    /* The tick the rule is due on as well (last emitted 4.2 s, interval 2 s):
+     * still exactly one report for the marker. */
+    payload_manager_tick(&pm, 6600001ULL, &out);
+    CHECK(count_state_for(&out, CONTINUOUS_FUNCTION) == 1);
+}
+
+/* ---- Mutation check: the two intervals are the row's own numbers ---- */
+
+/* The same clock walk as the tests above, on a row with a 6 s start latency
+ * and a 3 s stop latency: where the 2 s / 1.5 s row reported ACTIVE and then
+ * stopped, this one is still working. A row that changes moves these
+ * expectations, which is what makes them about the row and not about a wait
+ * invented inside the manager. */
+static void test_the_intervals_read_the_numbers_on_their_own_row(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(6000000u, 3000000u);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 571,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             572, CONTINUOUS_SESSION, 2100000ULL, &out);
+
+    /* Where the 2 s row reported ACTIVE, this one is still starting. */
+    payload_manager_tick(&pm, 4100001ULL, &out);
+    CHECK(completed_for(&out, 572) == false);
+    mavlink_payload_state_t st;
+    inject_request_report(MAVLINK_MSG_ID_PAYLOAD_STATE, CONTINUOUS_FUNCTION, 0,
+                          4100001ULL, &out);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING);
+
+    /* 6 s and one microsecond after the grant: operation has begun. */
+    payload_manager_tick(&pm, 8100001ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 572, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE);
+
+    /* And the stop takes the row's 3 s, not the 1.5 s the other row carries. */
+    inject_operation_request(PAYLOAD_OPERATION_DEACTIVATE, CONTINUOUS_FUNCTION,
+                             573, CONTINUOUS_SESSION, 9000000ULL, &out);
+    payload_manager_tick(&pm, 10500001ULL, &out);
+    CHECK(completed_for(&out, 573) == false);
+    payload_manager_tick(&pm, 12000001ULL, &out);
+    CHECK(find_status(&out, 573, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(find_payload_state(&out, CONTINUOUS_FUNCTION, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_ARMED);
+}
+
+/* ---- Every stage-and-result pair this exchange emits is one the dialect
+ * declares valid: "A receiver discards a status with any other pair and treats
+ * the outcome as unknown" (military.xml PAYLOAD_OPERATION_STAGE). */
+static bool stage_result_pair_is_valid(uint8_t stage, uint16_t result)
+{
+    switch (stage) {
+    case PAYLOAD_OPERATION_STAGE_RECEIVED:
+    case PAYLOAD_OPERATION_STAGE_ACCEPTED:
+    case PAYLOAD_OPERATION_STAGE_EXECUTING:
+    case PAYLOAD_OPERATION_STAGE_CANCELLING:
+        return result == PAYLOAD_OPERATION_RESULT_UNKNOWN;
+    case PAYLOAD_OPERATION_STAGE_COMPLETED:
+        return result == PAYLOAD_OPERATION_RESULT_SUCCESS ||
+               result == PAYLOAD_OPERATION_RESULT_OUTPUT_TOO_LARGE ||
+               result == PAYLOAD_OPERATION_RESULT_FAILED;
+    case PAYLOAD_OPERATION_STAGE_FAILED:
+        return result == PAYLOAD_OPERATION_RESULT_UNKNOWN ||
+               result == PAYLOAD_OPERATION_RESULT_FAULT ||
+               result == PAYLOAD_OPERATION_RESULT_FAILED ||
+               result == PAYLOAD_OPERATION_RESULT_UNAVAILABLE ||
+               result == PAYLOAD_OPERATION_RESULT_INHIBITED ||
+               result == PAYLOAD_OPERATION_RESULT_STALE_INSTANCE;
+    case PAYLOAD_OPERATION_STAGE_REJECTED:
+        return result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED ||
+               result == PAYLOAD_OPERATION_RESULT_INVALID_TARGET ||
+               result == PAYLOAD_OPERATION_RESULT_STALE_INSTANCE ||
+               result == PAYLOAD_OPERATION_RESULT_EXPIRED ||
+               result == PAYLOAD_OPERATION_RESULT_INHIBITED ||
+               result == PAYLOAD_OPERATION_RESULT_UNAVAILABLE ||
+               result == PAYLOAD_OPERATION_RESULT_FAULT ||
+               result == PAYLOAD_OPERATION_RESULT_DENIED ||
+               result == PAYLOAD_OPERATION_RESULT_INVALID_INPUT ||
+               result == PAYLOAD_OPERATION_RESULT_UNKNOWN_ACTION ||
+               result == PAYLOAD_OPERATION_RESULT_PROFILE_MISMATCH ||
+               result == PAYLOAD_OPERATION_RESULT_WRONG_STATE ||
+               result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL ||
+               result == PAYLOAD_OPERATION_RESULT_TEMPORARILY_REJECTED;
+    case PAYLOAD_OPERATION_STAGE_CANCELLED:
+        return result == PAYLOAD_OPERATION_RESULT_CANCELLED ||
+               result == PAYLOAD_OPERATION_RESULT_PREEMPTED;
+    case PAYLOAD_OPERATION_STAGE_UNKNOWN:
+        return result == PAYLOAD_OPERATION_RESULT_UNKNOWN ||
+               result == PAYLOAD_OPERATION_RESULT_DUPLICATE;
+    default:
+        return false;
+    }
+}
+
+static bool every_pair_in_batch_is_valid(const struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) {
+            continue;
+        }
+        mavlink_payload_operation_status_t s;
+        mavlink_msg_payload_operation_status_decode(&out->msgs[i], &s);
+        if (!stage_result_pair_is_valid(s.stage, s.result)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_every_stage_and_result_pair_is_one_the_dialect_allows(void)
+{
+    struct pm_emit out;
+    pm_setup_continuous(2000000u, 1500000u);
+
+    bool pairs_valid = true;
+    inject_operation_request(PAYLOAD_OPERATION_ARM, CONTINUOUS_FUNCTION, 581,
+                             CONTINUOUS_SESSION, 2000000ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             582, CONTINUOUS_SESSION, 2100000ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    payload_manager_tick(&pm, 2600000ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    payload_manager_tick(&pm, 4100001ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, CONTINUOUS_FUNCTION,
+                             583, CONTINUOUS_SESSION, 4500000ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    inject_operation_request(PAYLOAD_OPERATION_DEACTIVATE, CONTINUOUS_FUNCTION,
+                             584, CONTINUOUS_SESSION, 6000000ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    payload_manager_tick(&pm, 7500001ULL, &out);
+    pairs_valid = pairs_valid && every_pair_in_batch_is_valid(&out);
+    CHECK(pairs_valid);
+}
+
 int main(void)
 {
     test_the_dropper_row_carries_the_continuous_pattern();
@@ -462,6 +879,13 @@ int main(void)
     test_deactivate_completes_once_operation_has_stopped();
     test_a_function_that_cannot_be_armed_rests_inactive();
     test_stop_during_the_start_latency_preempts_the_pending_start();
+    test_continuous_operation_reports_no_resource_and_draws_no_unit();
+    test_second_activate_while_running_begins_no_second_run();
+    test_activate_while_the_start_is_in_progress_is_refused();
+    test_active_state_is_renewed_without_a_rule();
+    test_active_renewal_survives_a_stream_rule_on_the_same_report();
+    test_the_intervals_read_the_numbers_on_their_own_row();
+    test_every_stage_and_result_pair_is_one_the_dialect_allows();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
