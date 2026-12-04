@@ -327,6 +327,67 @@ static void test_accepted_request_ends_stale_when_instance_goes_away(void)
     CHECK(st.instance_epoch == LIVE_EPOCH + 1);
 }
 
+/* ---- § Stops step 8: a generic stop "acts on the current instance whatever
+ * `instance_epoch` it carries", and "a stop that carries epoch 0 acts on the
+ * current instance". A stale ACTIVATE is still refused (the guard's other
+ * direction), so a fix that only widens the guard for a stop does not widen
+ * it for every operation. The arm-delayed or epoch-lost Client's recovery
+ * DISARM must act; if it lands on the same stale-epoch guard as an ACTIVATE
+ * it is refused and the Function stays armed. */
+static void test_stale_generic_disarm_still_acts(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* Arm under the live epoch so there is something to disarm. */
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ARM, 1,
+                                651, 77, LIVE_EPOCH, 2000000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 651, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+
+    /* The recovery DISARM, stamped epoch 0: § Stops says it acts. */
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_DISARM, 1,
+                                652, 77, 0, 2001000ULL, &out);
+    CHECK(find_status(&out, 652, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+
+    /* A stale DEACTIVATE is a stop too: rearm, then DEACTIVATE with an epoch
+     * the manager has not issued. */
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ARM, 1,
+                                653, 77, LIVE_EPOCH, 2002000ULL, &out);
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_DEACTIVATE, 1,
+                                654, 77, BELIEVED_EPOCH, 2003000ULL, &out);
+    CHECK(find_status(&out, 654, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(!(s.result == PAYLOAD_OPERATION_RESULT_STALE_INSTANCE));
+}
+
+/* ---- The other direction: an ACTIVATE with a stale epoch is still refused
+ * STALE_INSTANCE, because § Stops exempts only a stop. Without this half the
+ * fix would widen the guard to every operation. */
+static void test_stale_activate_still_refused_when_disarm_acts(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ARM, 1,
+                                661, 77, LIVE_EPOCH, 2000000ULL, &out);
+
+    /* A stale ACTIVATE: still refused. */
+    inject_operation_request_as(TEST_REQ_COMPONENT_ID, PAYLOAD_OPERATION_ACTIVATE, 1,
+                                662, 77, BELIEVED_EPOCH, 2001000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 662, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_STALE_INSTANCE);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
 /* After the Instance goes away with nothing accepted in flight, the restart
  * owes no status, and a fresh request naming the new epoch is served — the
  * epoch check reads the risen instance_epoch, it does not latch stale. */
@@ -362,6 +423,8 @@ int main(void)
     test_stale_activate_executes_nothing();
     test_repeat_of_stale_request_answers_recorded_refusal();
     test_accepted_request_ends_stale_when_instance_goes_away();
+    test_stale_generic_disarm_still_acts();
+    test_stale_activate_still_refused_when_disarm_acts();
     test_replacement_instance_serves_a_request_under_the_new_epoch();
 
     if (g_failures == 0) {

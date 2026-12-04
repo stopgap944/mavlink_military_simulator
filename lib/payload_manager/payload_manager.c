@@ -2664,6 +2664,22 @@ static bool activate_precondition_met(const struct pm_function_config *fn,
            !function_can_be_armed(fn);
 }
 
+/* A generic stop is a DISARM or DEACTIVATE of a Function that does not
+ * advertise PROTECTIVE (§ Stops): "A stop is a generic `DISARM` or
+ * `DEACTIVATE`, or a `PROFILE` action whose `lifecycleEffect` is `disarm` or
+ * `deactivate`, of a function that does not advertise `PROTECTIVE`." A
+ * protective Function's DISARM/DEACTIVATE removes a protection and gets none
+ * of the stop's exceptions, so it keeps the usual step-8 epoch check. This
+ * manager has no `PROFILE`, so the generic pair is the whole set. */
+static bool is_generic_stop(uint8_t operation, const struct pm_function_config *fn)
+{
+    if (operation != PAYLOAD_OPERATION_DISARM &&
+        operation != PAYLOAD_OPERATION_DEACTIVATE) {
+        return false;
+    }
+    return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
+}
+
 /* Index of a recorded request matching the duplicate key, or -1. */
 static int8_t find_operation_record(const struct payload_manager *pm,
                                     uint8_t req_sys, uint8_t req_comp,
@@ -2942,8 +2958,9 @@ static void handle_operation_request(struct payload_manager *pm,
          * probe is answered from it rather than re-checked. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
-    } else if (needed != 0 && (req.instance_epoch == 0 ||
-                               req.instance_epoch != pm->instance_epoch)) {
+    } else if (needed != 0 && !is_generic_stop(req.operation, fn) &&
+               (req.instance_epoch == 0 ||
+                req.instance_epoch != pm->instance_epoch)) {
         /* Processing Order step 8: "`STALE_INSTANCE` when `instance_epoch` is
          * 0 or does not match the current instance", answered at the first
          * check that fails — so it outranks the capability, state and inhibit
@@ -2954,11 +2971,21 @@ static void handle_operation_request(struct payload_manager *pm,
          * current one, or nothing bootstraps. The refusal executes nothing —
          * no Unit, no state change, no window — and the status still answers
          * its own request whatever epoch it names (§ Instance Changes),
-         * echoing it in requested_instance_epoch beside the current one. The
-         * dialect's step-8 exception for a generic stop (§ Stops: "Acts on
-         * the current instance whatever `instance_epoch` it carries") is not
-         * implemented here: the spec's Implementation Decisions refuse epoch
-         * 0 and non-matching epochs for new requests across the board. */
+         * echoing it in requested_instance_epoch beside the current one.
+         *
+         * A generic stop is the step-8 exception § Stops names: "Acts on the
+         * current instance whatever `instance_epoch` it carries", and "A stop
+         * that carries epoch 0 acts on the current instance". So an
+         * arm-delayed or epoch-lost Client's recovery DISARM runs rather than
+         * being refused: the whole point of the exception is that a requester
+         * who cannot learn the current instance can still make the Function
+         * safe. This manager remembers no retired epochs across an
+         * instance-only restart, so the exception's one refusal — a payload
+         * the manager knows was replaced since the epoch the stop names —
+         * never fires here, which is the documented behaviour for a manager
+         * that "treats a stop that names an epoch it has not issued since the
+         * restart as naming a replaced payload" only when it does not keep
+         * the Function on the same equipment; this bench row does. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_STALE_INSTANCE;
     } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
