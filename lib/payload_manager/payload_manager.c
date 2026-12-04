@@ -179,6 +179,16 @@ static void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
                            uint8_t source, uint8_t requester_sys,
                            uint8_t requester_comp);
 
+/* Defined with the operation exchange below: emits one PAYLOAD_OPERATION_STATUS
+ * from a record. The Instance restart above is one of its callers — it ends
+ * the runs left in flight with FAILED and STALE_INSTANCE. */
+static void emit_operation_status(const struct payload_manager *pm,
+                                  const struct pm_operation_record *rec,
+                                  uint8_t target_sys, uint8_t target_comp,
+                                  uint64_t now_usec, uint64_t cancel_time_usec,
+                                  uint8_t stage, uint16_t result,
+                                  struct pm_emit *out);
+
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
 {
     memset(pm, 0, sizeof(*pm));
@@ -248,6 +258,29 @@ void payload_manager_restart_instance(struct payload_manager *pm,
     pm->instance_epoch++;
     if (pm->cfg->persist_instance_epoch != NULL) {
         pm->cfg->persist_instance_epoch(pm->instance_epoch);
+    }
+
+    /* A request the old Instance had accepted — held here as ACCEPTED or
+     * EXECUTING, not yet answered — ends with FAILED and STALE_INSTANCE when
+     * the Instance goes away beneath it (§ Instance Changes: "ends with
+     * `FAILED` and `STALE_INSTANCE` when the payload was replaced or removed,
+     * and is never carried out on the replacement"), on its own status key
+     * and naming the replacement epoch, which instance_epoch already carries
+     * after the rise above. The record is forgotten just below and the run's
+     * timing state with it, so no later tick can complete it on the new
+     * Instance. A request already at a final stage owes no answer. */
+    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
+        struct pm_operation_record *r = &pm->operation_records[i];
+        if (!r->used) {
+            continue;
+        }
+        if (r->stage != PAYLOAD_OPERATION_STAGE_ACCEPTED &&
+            r->stage != PAYLOAD_OPERATION_STAGE_EXECUTING) {
+            continue;
+        }
+        emit_operation_status(pm, r, r->target_system_id, r->target_component_id,
+                              now_usec, 0, PAYLOAD_OPERATION_STAGE_FAILED,
+                              PAYLOAD_OPERATION_RESULT_STALE_INSTANCE, out);
     }
 
     pm->next_operation_record = 0;
@@ -2135,6 +2168,25 @@ static void handle_operation_request(struct payload_manager *pm,
          * probe is answered from it rather than re-checked. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (needed != 0 && (req.instance_epoch == 0 ||
+                               req.instance_epoch != pm->instance_epoch)) {
+        /* Processing Order step 8: "`STALE_INSTANCE` when `instance_epoch` is
+         * 0 or does not match the current instance", answered at the first
+         * check that fails — so it outranks the capability, state and inhibit
+         * refusals below it, but not step 6's refusal of an unrecognised
+         * operation (`needed == 0`, kept above), and not the probe's, which
+         * step 6 rejects as operation `NONE` before step 8 can reach it: a
+         * Client that knows no epoch probes with 0 and must still be told the
+         * current one, or nothing bootstraps. The refusal executes nothing —
+         * no Unit, no state change, no window — and the status still answers
+         * its own request whatever epoch it names (§ Instance Changes),
+         * echoing it in requested_instance_epoch beside the current one. The
+         * dialect's step-8 exception for a generic stop (§ Stops: "Acts on
+         * the current instance whatever `instance_epoch` it carries") is not
+         * implemented here: the spec's Implementation Decisions refuse epoch
+         * 0 and non-matching epochs for new requests across the board. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_STALE_INSTANCE;
     } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;

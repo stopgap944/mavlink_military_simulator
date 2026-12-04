@@ -27,7 +27,8 @@ set(PGM_TEST_SUITES
   stream_rule_resolution
   command_results
   state_change_source
-  epoch_probe_refused)
+  epoch_probe_refused
+  stale_instance_refused)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}
