@@ -296,10 +296,10 @@ static void test_unadvertised_operation_is_unsupported(void)
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
 }
 
-/* Acceptance: a probe — a request with no operation — is in the accepted
- * generic set. There is no operation to require a capability for, so it is
- * answered rather than rejected, and the answer carries the current Instance
- * in the status' epoch fields so a client can learn the epoch. */
+/* Acceptance: a probe — a request with no operation — is refused by step 6 of
+ * the Processing Order ("`UNSUPPORTED` for operation `NONE`"), and the refusal
+ * still carries the current Instance in the status' epoch fields so a client
+ * can learn the epoch. */
 static void test_probe_answers_the_current_instance(void)
 {
     struct pm_emit out;
@@ -311,8 +311,8 @@ static void test_probe_answers_the_current_instance(void)
     mavlink_payload_operation_status_t s;
     mavlink_msg_payload_operation_status_decode(
         emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS), &s);
-    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
-    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED);
     CHECK(s.operation == PAYLOAD_OPERATION_NONE);
     CHECK(s.current_instance_epoch == pm.instance_epoch);
     CHECK(s.request_id == 195);

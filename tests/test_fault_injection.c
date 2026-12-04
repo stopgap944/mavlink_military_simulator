@@ -222,9 +222,10 @@ static void test_fail_safe_holds_until_restart_and_refuses_operations(void)
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_SUCCESS);
 }
 
-/* The probe is unaffected by the fault gate: it asks for no operation, so
- * there is nothing for a Fail-safe to refuse, and it answers the current
- * Instance under the fault exactly as it does in service. */
+/* The probe is unaffected by the fault gate: step 6 of the Processing Order
+ * refuses operation `NONE` with `UNSUPPORTED` before the fault and inhibition
+ * checks of step 13 are reached, so it answers the same under a Fail-safe as it
+ * does in service, and never names the inhibited result. */
 static void test_probe_is_unaffected_by_a_fail_safe(void)
 {
     stored_instance_epoch = 0;
@@ -237,7 +238,8 @@ static void test_probe_is_unaffected_by_a_fail_safe(void)
     CHECK(landed_at != 0);
 
     /* An arm really is refused here, so the fault gate is up when the probe
-     * lands — the probe must not read unsupported, nor inhibited. */
+     * lands — the probe is refused by step 6 before that gate can speak, so it
+     * reads the same refusal as in service and not the inhibited one. */
     inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 400, 1,
                              landed_at + 5000ULL, &out);
     CHECK(first_operation_status().result == PAYLOAD_OPERATION_RESULT_INHIBITED);
@@ -245,8 +247,8 @@ static void test_probe_is_unaffected_by_a_fail_safe(void)
     inject_operation_request(PAYLOAD_OPERATION_NONE, 1, 401, 1,
                              landed_at + 10000ULL, &out);
     mavlink_payload_operation_status_t s = first_operation_status();
-    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
-    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED);
     CHECK(s.current_instance_epoch == pm.instance_epoch);
     /* The probe only reads: no record rides beside it, and the Fail-safe and
      * its restart demand are untouched. */

@@ -1840,8 +1840,8 @@ void payload_manager_select_function(struct payload_manager *pm,
 
 /* The capability a generic operation requires, 0 for an operation that is not
  * one of the generic set (PROFILE, an unrecognised value). The probe (NONE)
- * is answered before this lookup: it is in the accepted set but needs no
- * capability. Never compare an operation value against a state or another
+ * is answered before this lookup: step 6 refuses it, so no capability applies
+ * to it. Never compare an operation value against a state or another
  * enum: the codewords collide. */
 static uint32_t capability_for_operation(uint8_t operation)
 {
@@ -2122,13 +2122,19 @@ static void handle_operation_request(struct payload_manager *pm,
     bool window_opened = false;
 
     if (req.operation == PAYLOAD_OPERATION_NONE) {
-        /* The probe asks for no operation, so there is no capability that
-         * could decline it, and it changes nothing, so neither the fault gate
-         * nor the inhibit gate refuses it: a Client can always read the
-         * current Instance from the status' epoch fields, Fail-safe included.
-         * Duplicate suppression still applies, one answer per key. */
-        stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
-        result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+        /* The probe is a refusal, not a completion: § Processing Order step 6
+         * — "Any other structurally invalid request is rejected: `UNSUPPORTED`
+         * for operation `NONE` or an unrecognised operation" — and "Steps 5 to
+         * 13 ... report stage `REJECTED`". § Instance Changes is why the Client
+         * sends one anyway: the request "rejects without effect, so that the
+         * status answering it names the current epoch". So nothing runs here:
+         * no capability lookup, no state change, no Unit spent, no Inhibit
+         * record touched, no window opened, and the status still carries
+         * current_instance_epoch under the request's own key. One answer per
+         * key: the record claimed above holds the refusal, so a repeat of the
+         * probe is answered from it rather than re-checked. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
     } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
