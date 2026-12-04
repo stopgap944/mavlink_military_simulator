@@ -2333,11 +2333,13 @@ static void handle_operation_cancel(struct payload_manager *pm,
                           cancel.request_time_usec, rec->stage, rec->result, out);
 }
 
-/* End the Activation runs whose time is up. A run that spent the last unit
- * of the shared pool leaves its Function completed; one with units left
- * returns to armed, ready for the next discrete activation. Each ending
- * answers its recorded request under the key it was opened with and reports
- * the Function's new ladder position. */
+/* End the Activation runs whose time is up, and any run a fault has landed
+ * inside its interval, which ends as FAILED with FAULT rather than
+ * completing. A run that spent the last unit of the shared pool leaves its
+ * Function completed; one with units left returns to armed, ready for the
+ * next discrete activation. Each ending answers its recorded request under
+ * the key it was opened with and reports the Function's new ladder
+ * position. */
 static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
                                       struct pm_emit *out)
 {
@@ -2345,6 +2347,50 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
+            continue;
+        }
+        /* A fault landing inside the interval ends the run as a failure
+         * instead of letting it finish: § Operations — "One that a fault
+         * ends reports FAILED with FAULT." FAILED carries FAULT is a pair
+         * the dialect declares valid (military.h PAYLOAD_OPERATION_STAGE);
+         * any other pairing would be discarded by a receiver as an unknown
+         * outcome. The run never reaches COMPLETED and the Unit spent at
+         * the grant stays spent: the failure takes the same post-run ladder
+         * position the success does (COMPLETED on a spent pool, ARMED with
+         * units left), and only a Replenishment returns the Unit.
+         *
+         * The cause the following state report names is the fault itself,
+         * not the request that opened the run: this is the one ending of an
+         * accepted run that re-notes through pm_note_change —
+         * PAYLOAD_CHANGE_SOURCE_FUNCTION, which the dialect gives for a
+         * change the Function made by itself "after a fault", requester
+         * pair 0. A fault that lands between runs never reaches this
+         * branch: the Function is off ACTIVATING and the completed record
+         * is no longer a running activation, so no failure is fabricated
+         * for a request that already completed. */
+        if (pm_fault_active(&pm->fault_state)) {
+            st->activation_state =
+                (function_advertises_resource(&pm->cfg->functions[i]) &&
+                 pm->pool.remaining_count == 0)
+                    ? PAYLOAD_ACTIVATION_STATE_COMPLETED
+                    : PAYLOAD_ACTIVATION_STATE_ARMED;
+            int8_t run = find_running_activation(pm, pm->cfg->functions[i].function_id);
+            if (run >= 0) {
+                struct pm_operation_record *running = &pm->operation_records[run];
+                running->stage = PAYLOAD_OPERATION_STAGE_FAILED;
+                running->result = PAYLOAD_OPERATION_RESULT_FAULT;
+                running->result_time_usec = now_usec;
+                emit_operation_status(pm, running,
+                                      running->target_system_id,
+                                      running->target_component_id,
+                                      now_usec, 0,
+                                      PAYLOAD_OPERATION_STAGE_FAILED,
+                                      PAYLOAD_OPERATION_RESULT_FAULT, out);
+            }
+            pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0);
+            emit_payload_state(pm, i, now_usec, out);
+            renewal_on_change(pm, i, now_usec);
+            reported_mask |= (uint8_t)(1u << i);
             continue;
         }
         /* End of the configured interval, or the grant instant for a

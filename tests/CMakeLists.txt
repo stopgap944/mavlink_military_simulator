@@ -21,6 +21,7 @@ set(PGM_TEST_SUITES
   safe_separation_inhibit
   epochs_restart
   fault_injection
+  fault_ends_activation
   firearm_and_dropper
   resend_recorded_status
   stream_rule_resolution
