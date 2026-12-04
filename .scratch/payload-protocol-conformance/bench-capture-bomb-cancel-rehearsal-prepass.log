@@ -1,0 +1,68 @@
+# Bench capture - bomb row (reference row), payload protocol conformance
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem21213101
+# image: build/teensy40/zephyr/zephyr.hex (default payload type, fault profile off, signing off, bench time scale 100 percent)
+# build: make teensy40 && teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
+# branch tip: 028072e on spec/payload-protocol-conformance
+# row: payload 11 'bomb', bench_time_scale 1.00, budget 200 fps, reserve 50 fps, wildcard inventory 4, safe separation 30.0 s
+#   fn 1 command-detonate: pattern 15, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 500000 us, cancel_decision 0 us
+#   fn 2 proximity: pattern 15, activation 0 us, stop 0 us, self_activation_delay 5000000 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-04 15:35:18 EST
+# mode: cancel (cancel delay 0 ms)
+== drained 22 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 7, 'PAYLOAD_INHIBIT': 2, 'PAYLOAD_STATE': 13}
+   bad/resync bytes: 63
+
+=== 1. probe: operation=NONE, instance_epoch=0 - post-pass must REFUSE it with UNSUPPORTED and still name the epoch ===
+  [  1.276] PAYLOAD_OPERATION_STATUS   op=NONE stage=COMPLETED result=SUCCESS fn=1 req=46446832 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  1.576] PAYLOAD_STATE              fn=2 ep=1 seq=3568 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  1.776] HEARTBEAT                  custom=COMPLETED status=4
+  [  2.077] PAYLOAD_STATE              fn=2 ep=1 seq=3569 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  2.577] PAYLOAD_STATE              fn=2 ep=1 seq=3570 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  2.778] HEARTBEAT                  custom=COMPLETED status=4
+  FAIL probe answered REJECTED / UNSUPPORTED  -> stage=COMPLETED result=SUCCESS
+  PASS the refusal named the current Instance epoch to adopt  -> current_instance_epoch=1
+   adopted Instance epoch: 1
+
+=== C1. ARM command-detonate (the only Function on a shipped row that declares cancel_response_usec: 500 ms) ===
+  [  2.779] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=1 req=46446836 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  3.080] PAYLOAD_STATE              fn=2 ep=1 seq=3571 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  3.580] PAYLOAD_STATE              fn=2 ep=1 seq=3572 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  3.780] HEARTBEAT                  custom=COMPLETED status=4
+  [  4.081] PAYLOAD_STATE              fn=2 ep=1 seq=3573 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+
+=== C2. ACTIVATE and PAYLOAD_OPERATION_CANCEL in ONE host write (the zero-duration row closes the run on the first tick strictly later than the grant, so the cancel must be processed in the same device millisecond as the request to land first) ===
+  [  4.285] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=46446837 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  4.285] PAYLOAD_RESOURCE           fn=1 res=1 seq=11 rem=0 cap=1 state=EXHAUSTED
+  [  4.285] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=46446837 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=3920307391362 preempt=(0,0,0)
+  [  4.587] PAYLOAD_STATE              fn=2 ep=1 seq=3574 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  4.786] HEARTBEAT                  custom=COMPLETED status=4
+  [  5.086] PAYLOAD_STATE              fn=2 ep=1 seq=3575 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  FAIL the Activation was granted EXECUTING (this row's duration is 0)  -> op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=46446837 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+
+=== C3. let the exchange finish (2 s) ===
+  [  5.586] PAYLOAD_STATE              fn=2 ep=1 seq=3576 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  5.787] HEARTBEAT                  custom=COMPLETED status=4
+  [  6.087] PAYLOAD_STATE              fn=2 ep=1 seq=3577 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  6.587] PAYLOAD_STATE              fn=2 ep=1 seq=3578 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  6.788] HEARTBEAT                  custom=COMPLETED status=4
+  [  7.089] PAYLOAD_STATE              fn=2 ep=1 seq=3579 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+   every stage this key ever got: ['REJECTED', 'REJECTED']
+  FAIL CANCELLING appeared for that key  -> stages: ['REJECTED', 'REJECTED']
+  FAIL CANCELLED appeared for that key  -> stages: ['REJECTED', 'REJECTED']
+  PASS COMPLETED never appeared for that key  -> stages: ['REJECTED', 'REJECTED']
+  FAIL the cancel answers carried the cancel's own request_time  -> cancel_time_usec=[]
+   state reports during the cancel exchange: [(2, 'ARMED', 'UNKNOWN'), (2, 'ARMED', 'UNKNOWN'), (2, 'ARMED', 'UNKNOWN'), (2, 'ARMED', 'UNKNOWN'), (2, 'ARMED', 'UNKNOWN'), (2, 'ARMED', 'UNKNOWN')]
+
+=== wire surface over this run ===
+   kinds seen: {'HEARTBEAT': 6, 'PAYLOAD_OPERATION_STATUS': 4, 'PAYLOAD_RESOURCE': 1, 'PAYLOAD_STATE': 12}
+  PASS no new message kind appeared: STATUSTEXT only if a rule was suspended  -> extra kinds: []
+
+################ SUMMARY ################
+capture span: 7.29 s, 23 frames total, 63 bad/resync byte(s) (63 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  HEARTBEAT                      6
+  PAYLOAD_OPERATION_STATUS       4
+  PAYLOAD_RESOURCE               1
+  PAYLOAD_STATE                  12
+  STATUSTEXT: never seen in this capture
+heartbeat count: 6, intervals: [1.001, 1.003, 1.005, 1.001, 1.001]
+claims checked: 8, failures: 5 ['probe answered REJECTED / UNSUPPORTED', "the Activation was granted EXECUTING (this row's duration is 0)", 'CANCELLING appeared for that key', 'CANCELLED appeared for that key', "the cancel answers carried the cancel's own request_time"]

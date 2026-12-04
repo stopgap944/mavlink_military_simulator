@@ -1,0 +1,200 @@
+# Bench capture BEFORE this pass - pre-pass image on the board
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem21213101
+# image: pre-pass image, already flashed when this sitting started; not rebuilt here (no button press available)
+# build: would have been: teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
+# branch tip: 028072e on spec/payload-protocol-conformance
+# row: payload 11 'bomb', bench_time_scale 1.00, budget 200 fps, reserve 50 fps, wildcard inventory 4, safe separation 30.0 s
+#   fn 1 command-detonate: pattern 15, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 500000 us, cancel_decision 0 us
+#   fn 2 proximity: pattern 15, activation 0 us, stop 0 us, self_activation_delay 5000000 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-04 15:18:00 EST
+== drained 17 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 5, 'PAYLOAD_INHIBIT': 2, 'PAYLOAD_STATE': 10}
+   bad/resync bytes: 98
+
+=== B1. enumerate: PAYLOAD_INFO wildcard ===
+  [  1.265] PAYLOAD_INFO               pl=11 fn=1 caps=511 pat=15(SINGLE) ep=1 plabel='bomb' flabel='command-detonate'
+  [  1.265] PAYLOAD_INFO               pl=11 fn=2 caps=1023 pat=15(SINGLE) ep=1 plabel='bomb' flabel='proximity'
+  [  1.265] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [  1.370] HEARTBEAT                  custom=COMPLETED status=4
+  [  1.664] PAYLOAD_STATE              fn=2 ep=1 seq=636 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  2.165] PAYLOAD_STATE              fn=2 ep=1 seq=637 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  2.367] HEARTBEAT                  custom=COMPLETED status=4
+  [  2.665] PAYLOAD_STATE              fn=2 ep=1 seq=638 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS the board presents the bomb row: payload 11, two SINGLE Functions  -> fn 1 pat 15 'command-detonate', fn 2 pat 15 'proximity'
+
+=== B2. probe: operation=NONE, instance_epoch=0 ===
+  [  2.768] PAYLOAD_OPERATION_STATUS   op=NONE stage=COMPLETED result=SUCCESS fn=1 req=45408920 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  3.168] PAYLOAD_STATE              fn=2 ep=1 seq=639 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  3.368] HEARTBEAT                  custom=COMPLETED status=4
+  [  3.669] PAYLOAD_STATE              fn=2 ep=1 seq=640 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  4.170] PAYLOAD_STATE              fn=2 ep=1 seq=641 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS the probe was answered at all, under the request's own key  -> op=NONE stage=COMPLETED result=SUCCESS fn=1 req=45408920 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS PREDICTION pre-pass answers the probe COMPLETED / SUCCESS rather than refusing it  -> saw stage=COMPLETED result=SUCCESS
+  PASS the answer carried a current Instance epoch to adopt  -> current_instance_epoch=1
+   adopted Instance epoch: 1
+
+=== B3a. ARM proximity naming Instance epoch 0 ===
+  [  4.272] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=45408921 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  4.372] HEARTBEAT                  custom=COMPLETED status=4
+  [  4.672] PAYLOAD_STATE              fn=2 ep=1 seq=642 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  5.173] PAYLOAD_STATE              fn=2 ep=1 seq=643 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  5.373] HEARTBEAT                  custom=COMPLETED status=4
+  [  5.673] PAYLOAD_STATE              fn=2 ep=1 seq=644 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS PREDICTION pre-pass accepts a request naming epoch 0 rather than refusing STALE_INSTANCE  -> saw stage=COMPLETED result=SUCCESS, redep=0 curep=1
+
+=== B3b. ARM proximity naming a bogus epoch 999999 (post-pass must refuse this STALE_INSTANCE) ===
+  [  5.778] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=45408922 sess=1 redep=999999 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  6.181] PAYLOAD_STATE              fn=2 ep=1 seq=645 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  6.378] HEARTBEAT                  custom=COMPLETED status=4
+  [  6.679] PAYLOAD_STATE              fn=2 ep=1 seq=646 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  7.179] PAYLOAD_STATE              fn=2 ep=1 seq=647 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS PREDICTION pre-pass accepts a non-matching epoch too (no epoch check on the reference image)  -> saw stage=COMPLETED result=SUCCESS
+
+=== B3c. no request at all for 6 s - past the row's 5 s self_activation_delay on proximity ===
+  [  7.379] HEARTBEAT                  custom=COMPLETED status=4
+  [  7.679] PAYLOAD_STATE              fn=2 ep=1 seq=648 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  8.182] PAYLOAD_STATE              fn=2 ep=1 seq=649 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  8.380] HEARTBEAT                  custom=COMPLETED status=4
+  [  8.681] PAYLOAD_STATE              fn=2 ep=1 seq=650 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  9.182] PAYLOAD_STATE              fn=2 ep=1 seq=651 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [  9.381] HEARTBEAT                  custom=COMPLETED status=4
+  [  9.682] PAYLOAD_STATE              fn=2 ep=1 seq=652 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 10.182] PAYLOAD_STATE              fn=2 ep=1 seq=653 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 10.388] HEARTBEAT                  custom=COMPLETED status=4
+  [ 10.682] PAYLOAD_STATE              fn=2 ep=1 seq=654 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 11.184] PAYLOAD_STATE              fn=2 ep=1 seq=655 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 11.385] HEARTBEAT                  custom=COMPLETED status=4
+  [ 11.683] PAYLOAD_STATE              fn=2 ep=1 seq=656 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 12.196] PAYLOAD_STATE              fn=2 ep=1 seq=657 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 12.386] HEARTBEAT                  custom=COMPLETED status=4
+  [ 12.685] PAYLOAD_STATE              fn=2 ep=1 seq=658 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 13.185] PAYLOAD_STATE              fn=2 ep=1 seq=659 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 13.385] HEARTBEAT                  custom=COMPLETED status=4
+  [ 13.685] PAYLOAD_STATE              fn=2 ep=1 seq=660 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS PAYLOAD_STATE on the reference image reports change_source even for a change a request caused - and it reads UNKNOWN  -> change_source=UNKNOWN chg_req=(0, 0)
+  PASS PREDICTION the SELF_ACTIVATING proximity Function armed 5 s ago does not act on its own on the reference image  -> states seen for fn 2 since the arm: ['ARMED']
+
+=== B4a. query naming a Function that does not exist: REQUEST_MESSAGE PAYLOAD_STATE, function selector 99 ===
+  [ 13.790] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.187] PAYLOAD_STATE              fn=2 ep=1 seq=661 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 14.388] HEARTBEAT                  custom=COMPLETED status=4
+  [ 14.688] PAYLOAD_STATE              fn=2 ep=1 seq=662 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.189] PAYLOAD_STATE              fn=2 ep=1 seq=663 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS the query got exactly one COMMAND_ACK and no report beside it (a state report within 60 ms of the ACK would be its answer)  -> cmd=512 result=0(ACCEPTED) tgt=(1,0), 0 state frame(s) beside it, 3 renewal(s) in the window
+  PASS PREDICTION pre-pass answers a query naming what does not exist with ACCEPTED (result 0), not FAILED (result 4)  -> saw result=0
+
+=== B4b. malformed parameter: SET_MESSAGE_INTERVAL PAYLOAD_STATE with a fractional interval 100000.5 us ===
+  [ 15.294] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 15.394] HEARTBEAT                  custom=COMPLETED status=4
+  [ 15.394] PAYLOAD_STATE              fn=2 ep=1 seq=664 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.494] PAYLOAD_STATE              fn=2 ep=1 seq=665 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.595] PAYLOAD_STATE              fn=2 ep=1 seq=666 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.695] PAYLOAD_STATE              fn=2 ep=1 seq=667 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.795] PAYLOAD_STATE              fn=2 ep=1 seq=668 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.895] PAYLOAD_STATE              fn=2 ep=1 seq=669 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 15.995] PAYLOAD_STATE              fn=2 ep=1 seq=670 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.095] PAYLOAD_STATE              fn=2 ep=1 seq=671 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.195] PAYLOAD_STATE              fn=2 ep=1 seq=672 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.295] PAYLOAD_STATE              fn=2 ep=1 seq=673 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.395] HEARTBEAT                  custom=COMPLETED status=4
+  [ 16.395] PAYLOAD_STATE              fn=2 ep=1 seq=674 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.495] PAYLOAD_STATE              fn=2 ep=1 seq=675 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.596] PAYLOAD_STATE              fn=2 ep=1 seq=676 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.696] PAYLOAD_STATE              fn=2 ep=1 seq=677 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 16.796] PAYLOAD_STATE              fn=2 ep=1 seq=678 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS PREDICTION pre-pass accepts a fractional interval (truncates it), not DENIED (result 2)  -> saw result=0
+
+=== B4c. remove the rule the fractional install may have left (interval -1) ===
+  [ 16.798] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 17.199] PAYLOAD_STATE              fn=2 ep=1 seq=679 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 17.399] HEARTBEAT                  custom=COMPLETED status=4
+  [ 17.700] PAYLOAD_STATE              fn=2 ep=1 seq=680 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+
+=== B5a. TIMESYNC tc1=0 from the bench Client id (sys 1 comp 0) ===
+  [ 18.005] TIMESYNC                   tc1=4660 ts1=88943028000000 tgt=(0,0)
+  [ 18.205] PAYLOAD_STATE              fn=2 ep=1 seq=681 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 18.405] HEARTBEAT                  custom=COMPLETED status=4
+  [ 18.706] PAYLOAD_STATE              fn=2 ep=1 seq=682 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+   reply wire length 14 bytes; target_system=0 target_component=0; tc1=4660 ts1=88943028000000 tgt=(0,0)
+  PASS PREDICTION pre-pass TIMESYNC carries no target_system/target_component: the reply is 16 bytes or less of tc1+ts1 and names nobody  -> wire length 14, target=(0, 0)
+
+=== B5b. TIMESYNC tc1=0 from a different requester component (sys 1 comp 17) - the reply must name it post-pass ===
+  [ 19.207] PAYLOAD_STATE              fn=2 ep=1 seq=683 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 19.208] TIMESYNC                   tc1=17185 ts1=88944231000000 tgt=(0,0)
+  [ 19.408] HEARTBEAT                  custom=COMPLETED status=4
+  [ 19.709] PAYLOAD_STATE              fn=2 ep=1 seq=684 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 20.209] PAYLOAD_STATE              fn=2 ep=1 seq=685 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS PREDICTION pre-pass does not name the requester component either  -> wire length 14, target=(0, 0)
+
+=== B6a. ACTIVATE command-detonate with the store spent ===
+  [ 20.409] HEARTBEAT                  custom=COMPLETED status=4
+  [ 20.409] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=45408923 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 20.409] PAYLOAD_RESOURCE           fn=1 res=1 seq=6 rem=0 cap=1 state=EXHAUSTED
+  [ 20.710] PAYLOAD_STATE              fn=2 ep=1 seq=686 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 21.210] PAYLOAD_STATE              fn=2 ep=1 seq=687 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 21.410] HEARTBEAT                  custom=COMPLETED status=4
+  [ 21.711] PAYLOAD_STATE              fn=2 ep=1 seq=688 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  PASS the spent store refuses the Activation with WRONG_STATE beside the exhausted pool  -> op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=1 req=45408923 sess=1 redep=1 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+
+=== B6b. PAYLOAD_OPERATION_CANCEL for a request that already finished (the record's own key) ===
+  [ 21.915] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=45408921 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=3919287051140 preempt=(0,0,0)
+  [ 22.215] PAYLOAD_STATE              fn=2 ep=1 seq=689 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 22.422] HEARTBEAT                  custom=COMPLETED status=4
+  [ 22.717] PAYLOAD_STATE              fn=2 ep=1 seq=690 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 23.217] PAYLOAD_STATE              fn=2 ep=1 seq=691 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 23.416] HEARTBEAT                  custom=COMPLETED status=4
+  PASS a cancel of a finished request replays the recorded stage and echoes the cancel time  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=45408921 sess=1 redep=0 curep=1 tgt=(1,0) reqp=(1,0) cancel_t=3919287051140 preempt=(0,0,0)
+
+=== B6c. PAYLOAD_OPERATION_CANCEL for a request that never existed ===
+  [ 23.718] PAYLOAD_STATE              fn=2 ep=1 seq=692 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 24.219] PAYLOAD_STATE              fn=2 ep=1 seq=693 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 24.419] HEARTBEAT                  custom=COMPLETED status=4
+
+=== B6d. an operation request for a Function this row does not have (fn 3) - must be silence, and the harness must show silence ===
+  [ 24.723] PAYLOAD_STATE              fn=2 ep=1 seq=694 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 25.223] PAYLOAD_STATE              fn=2 ep=1 seq=695 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 25.423] HEARTBEAT                  custom=COMPLETED status=4
+  [ 25.724] PAYLOAD_STATE              fn=2 ep=1 seq=696 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+
+=== B7. one-shot pulls for the rest of the intended surface: catalogue status, resource, inhibit, measurement ===
+  [ 25.823] PAYLOAD_CATALOGUE_STATUS   mepoch=1 pc=1 fc=2 seq=6 state=UNAVAILABLE req=(1,0) digest0=allzero
+  [ 25.823] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 25.823] PAYLOAD_RESOURCE           fn=1 res=1 seq=7 rem=0 cap=1 state=EXHAUSTED
+  [ 25.823] PAYLOAD_RESOURCE           fn=2 res=1 seq=5 rem=0 cap=1 state=EXHAUSTED
+  [ 25.823] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 25.823] PAYLOAD_INHIBIT            fn=1 iid=1 seq=6 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 25.824] PAYLOAD_INHIBIT            fn=2 iid=1 seq=6 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 25.824] PAYLOAD_INHIBIT            fn=1 iid=2 seq=29 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [ 25.824] PAYLOAD_INHIBIT            fn=2 iid=2 seq=29 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [ 25.824] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 25.824] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 26.224] PAYLOAD_STATE              fn=2 ep=1 seq=697 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 26.424] HEARTBEAT                  custom=COMPLETED status=4
+  [ 26.725] PAYLOAD_STATE              fn=2 ep=1 seq=698 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 27.225] PAYLOAD_STATE              fn=2 ep=1 seq=699 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 27.425] HEARTBEAT                  custom=COMPLETED status=4
+  [ 27.725] PAYLOAD_STATE              fn=2 ep=1 seq=700 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+  [ 28.226] PAYLOAD_STATE              fn=2 ep=1 seq=701 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=ENABLED
+
+=== B8. what a Client sees on this image ===
+   kinds seen: {'COMMAND_ACK': 8, 'HEARTBEAT': 27, 'PAYLOAD_CATALOGUE_STATUS': 1, 'PAYLOAD_INFO': 2, 'PAYLOAD_INHIBIT': 4, 'PAYLOAD_OPERATION_STATUS': 5, 'PAYLOAD_RESOURCE': 3, 'PAYLOAD_STATE': 66, 'TIMESYNC': 2}
+   operation stages seen: ['COMPLETED', 'REJECTED']
+  PASS PREDICTION no CANCELLING stage appears anywhere on the reference image  -> stages seen: ['COMPLETED', 'REJECTED']
+  PASS PREDICTION no STATUSTEXT appears anywhere on the reference image  -> kinds: ['COMMAND_ACK', 'HEARTBEAT', 'PAYLOAD_CATALOGUE_STATUS', 'PAYLOAD_INFO', 'PAYLOAD_INHIBIT', 'PAYLOAD_OPERATION_STATUS', 'PAYLOAD_RESOURCE', 'PAYLOAD_STATE', 'TIMESYNC']
+  PASS the reference image still streams the reports a Client reads (state, resource, inhibit, info, catalogue, ack, heartbeat, operation status, timesync)  -> missing: []
+  PASS PAYLOAD_MEASUREMENT is absent because the spent store cannot open the safe separation window it measures  -> seen 0 time(s)
+
+################ SUMMARY ################
+capture span: 28.32 s, 118 frames total, 98 bad/resync byte(s) (98 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  COMMAND_ACK                    8
+  HEARTBEAT                      27
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                4
+  PAYLOAD_OPERATION_STATUS       5
+  PAYLOAD_RESOURCE               3
+  PAYLOAD_STATE                  66
+  TIMESYNC                       2
+  STATUSTEXT: never seen in this capture
+heartbeat count: 27, intervals: [0.997, 1.001, 1.004, 1.001, 1.006, 1.001, 1.001, 1.001, 1.006, 0.997, 1.001, 0.999, 1.002, 1.007, 1.001, 1.004, 1.006, 1.003, 1.001, 1.001, 1.012, 0.994, 1.003, 1.004, 1.001, 1.001]
+claims checked: 19, failures: 0 []
