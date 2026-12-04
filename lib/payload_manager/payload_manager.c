@@ -3525,6 +3525,41 @@ static void handle_operation_cancel(struct payload_manager *pm,
     pm_cancel_duty(pm, (uint8_t)fn_index, now_usec, out);
 }
 
+/* Where a run ending leaves the Function's ladder position, for the endings
+ * that are not a CONTINUOUS interval close: COMPLETED when the pool it draws on
+ * is spent, ARMED with units left. A cancellation and a fault both land here; a
+ * CONTINUOUS interval close returns ACTIVE before reaching this and is not it. */
+static uint8_t post_run_ladder_state(const struct payload_manager *pm,
+                                     uint8_t fn_index)
+{
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    return (function_advertises_resource(fn) && pm->pool.remaining_count == 0)
+               ? PAYLOAD_ACTIVATION_STATE_COMPLETED
+               : PAYLOAD_ACTIVATION_STATE_ARMED;
+}
+
+/* Close the Function's running activation record at the end of a run: stamp the
+ * final stage and result on it and answer the recorded request under its own
+ * key. Shared by the three endings that resolve their record in place — the
+ * stop, the fault and the interval close — each passing the stage and result it
+ * owes. A Function with no running activation record emits nothing. */
+static void end_run_record(struct payload_manager *pm, uint8_t fn_index,
+                           uint8_t stage, uint16_t result, uint64_t now_usec,
+                           struct pm_emit *out)
+{
+    int8_t run = find_running_activation(pm, pm->cfg->functions[fn_index].function_id);
+    if (run < 0) {
+        return;
+    }
+    struct pm_operation_record *running = &pm->operation_records[run];
+    running->stage = stage;
+    running->result = result;
+    running->result_time_usec = now_usec;
+    emit_operation_status(pm, running, running->target_system_id,
+                          running->target_component_id, now_usec, 0,
+                          stage, result, out);
+}
+
 /* Where the end of the configured interval leaves a Function whose run was
  * closed by time, rather than by a stop or by a fault.
  *
@@ -3548,9 +3583,7 @@ static uint8_t interval_close_activation_state(const struct payload_manager *pm,
     if (fn->activation_pattern == PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS) {
         return PAYLOAD_ACTIVATION_STATE_ACTIVE;
     }
-    return (function_advertises_resource(fn) && pm->pool.remaining_count == 0)
-               ? PAYLOAD_ACTIVATION_STATE_COMPLETED
-               : PAYLOAD_ACTIVATION_STATE_ARMED;
+    return post_run_ladder_state(pm, fn_index);
 }
 
 /* End the Activation runs whose time is up, and any run a fault has landed
@@ -3582,19 +3615,8 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
             }
             st->stop_pending = false;
             st->activation_state = st->stop_final_state;
-            int8_t stopping =
-                find_running_activation(pm, pm->cfg->functions[i].function_id);
-            if (stopping >= 0) {
-                struct pm_operation_record *rec =
-                    &pm->operation_records[stopping];
-                rec->stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
-                rec->result = PAYLOAD_OPERATION_RESULT_SUCCESS;
-                rec->result_time_usec = now_usec;
-                emit_operation_status(pm, rec, rec->target_system_id,
-                                      rec->target_component_id, now_usec, 0,
-                                      PAYLOAD_OPERATION_STAGE_COMPLETED,
-                                      PAYLOAD_OPERATION_RESULT_SUCCESS, out);
-            }
+            end_run_record(pm, i, PAYLOAD_OPERATION_STAGE_COMPLETED,
+                           PAYLOAD_OPERATION_RESULT_SUCCESS, now_usec, out);
             /* The cause is the one the stop request was noted with when it was
              * accepted: a change made in carrying out an accepted request keeps
              * that request as its source, including the report that ends it, so
@@ -3619,11 +3641,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
          * own requester pair, § Operations' PAYLOAD_CHANGE_SOURCE_REQUEST
          * ("The change requester fields identify its original requester"). */
         if (pm_cancel_duty(pm, i, now_usec, out)) {
-            st->activation_state =
-                (function_advertises_resource(&pm->cfg->functions[i]) &&
-                 pm->pool.remaining_count == 0)
-                    ? PAYLOAD_ACTIVATION_STATE_COMPLETED
-                    : PAYLOAD_ACTIVATION_STATE_ARMED;
+            st->activation_state = post_run_ladder_state(pm, i);
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_REQUEST,
                            st->cancel_requester_system_id,
                            st->cancel_requester_component_id, now_usec);
@@ -3656,24 +3674,9 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
              * device has nothing left to stop: the record is final and a later
              * copy of the cancel answers from it. */
             st->cancel_pending = false;
-            st->activation_state =
-                (function_advertises_resource(&pm->cfg->functions[i]) &&
-                 pm->pool.remaining_count == 0)
-                    ? PAYLOAD_ACTIVATION_STATE_COMPLETED
-                    : PAYLOAD_ACTIVATION_STATE_ARMED;
-            int8_t run = find_running_activation(pm, pm->cfg->functions[i].function_id);
-            if (run >= 0) {
-                struct pm_operation_record *running = &pm->operation_records[run];
-                running->stage = PAYLOAD_OPERATION_STAGE_FAILED;
-                running->result = PAYLOAD_OPERATION_RESULT_FAULT;
-                running->result_time_usec = now_usec;
-                emit_operation_status(pm, running,
-                                      running->target_system_id,
-                                      running->target_component_id,
-                                      now_usec, 0,
-                                      PAYLOAD_OPERATION_STAGE_FAILED,
-                                      PAYLOAD_OPERATION_RESULT_FAULT, out);
-            }
+            st->activation_state = post_run_ladder_state(pm, i);
+            end_run_record(pm, i, PAYLOAD_OPERATION_STAGE_FAILED,
+                           PAYLOAD_OPERATION_RESULT_FAULT, now_usec, out);
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0, now_usec);
             emit_payload_state(pm, i, now_usec, out);
             renewal_on_change(pm, i, now_usec);
@@ -3725,19 +3728,8 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
          * The Unit it spent stays spent: a completion is not a Replenishment. */
         st->cancel_pending = false;
         st->activation_state = interval_close_activation_state(pm, i);
-        int8_t run = find_running_activation(pm, pm->cfg->functions[i].function_id);
-        if (run >= 0) {
-            struct pm_operation_record *running = &pm->operation_records[run];
-            running->stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
-            running->result = PAYLOAD_OPERATION_RESULT_SUCCESS;
-            running->result_time_usec = now_usec;
-            emit_operation_status(pm, running,
-                                  running->target_system_id,
-                                  running->target_component_id,
-                                  now_usec, 0,
-                                  PAYLOAD_OPERATION_STAGE_COMPLETED,
-                                  PAYLOAD_OPERATION_RESULT_SUCCESS, out);
-        }
+        end_run_record(pm, i, PAYLOAD_OPERATION_STAGE_COMPLETED,
+                       PAYLOAD_OPERATION_RESULT_SUCCESS, now_usec, out);
         /* The run ending is a state change: its report is the change-driven
          * one and re-anchors the renewal duty, which then carries the new
          * state — on indefinitely if the ending left it live, for the
