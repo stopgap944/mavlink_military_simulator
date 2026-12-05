@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Payload Manager and Client - the communication patterns</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --ink: #14181f;
+    --ink-soft: #4a5462;
+    --rule: #d9dee6;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --client: #1f6feb;
+    --manager: #0f7b45;
+    --query: #1f6feb;
+    --stream: #0f7b45;
+    --op: #b4530a;
+    --cancel: #a4243b;
+    --cap: #6b4bb3;
+    --clock: #4a5462;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 72px; background: var(--bg); color: var(--ink);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 27px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { color: var(--ink-soft); max-width: 78ch; }
+  .sub code, td code, .step-lbl code {
+    font-family: var(--mono); font-size: 0.88em; background: #eceff4;
+    padding: 1px 4px; border-radius: 3px;
+  }
+  h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.09em;
+    color: var(--ink-soft); margin: 34px 0 12px;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 18px 0 4px; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 18px; }
+  .card {
+    background: var(--card); border: 1px solid var(--rule); border-radius: 10px;
+    padding: 0 0 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(20,24,31,.05);
+  }
+  .card > h3 {
+    margin: 0; padding: 11px 16px; font-size: 14.5px; font-weight: 600;
+    border-bottom: 1px solid var(--rule); background: var(--tone, #eef2f7);
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  .card > h3 .n { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+  .card > p { margin: 10px 16px 0; font-size: 13.5px; color: var(--ink-soft); }
+  .lanes { padding: 10px 16px 2px; }
+  .who-row, .step {
+    display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; gap: 8px;
+  }
+  .who-row { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-soft); }
+  .who-row .r { text-align: right; }
+  .who { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; }
+  .who.c { color: var(--client); }
+  .who.m { color: var(--manager); text-align: right; }
+  .step { margin: 9px 0; }
+  .track { position: relative; height: 34px; }
+  .line { position: absolute; left: 2px; right: 2px; top: 24px; height: 2px; background: var(--tone-line, #97a2b3); }
+  .line.to-r::after, .line.to-l::before {
+    content: ""; position: absolute; top: -4px; border: 5px solid transparent;
+  }
+  .line.to-r::after { right: -2px; border-left-color: var(--tone-line, #97a2b3); }
+  .line.to-l::before { left: -2px; border-right-color: var(--tone-line, #97a2b3); }
+  .lbl {
+    position: absolute; left: 0; right: 0; top: 0; text-align: center;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.35; color: var(--ink);
+  }
+  .lbl em { font-style: normal; color: var(--ink-soft); }
+  .step.note .track { height: auto; }
+  .notebox {
+    font-size: 12px; color: var(--ink-soft); border-left: 3px solid var(--tone-line, #c3ccd8);
+    padding: 2px 0 2px 9px; margin: 2px 0;
+  }
+  .notebox b { color: var(--ink); font-weight: 600; }
+  .panel {
+    background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-soft); }
+  tr:last-child td { border-bottom: none; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
+  .ev { font-size: 12.5px; }
+  .ev td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
+  .ok { color: var(--manager); font-weight: 600; }
+  footer { margin-top: 30px; font-size: 12.5px; color: var(--ink-soft); max-width: 84ch; }
+  @media print { body { background: #fff; padding: 0; } .card, .panel { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Payload Manager and Client - the communication patterns</h1>
+  <p class="sub">
+    One serial link, one <em>Payload Manager</em> component (<code>sys 2 comp 190</code>) and one
+    <em>Client</em> (<code>sys 1</code>). Everything the Client can ask for falls into four shapes: a
+    <strong>one-shot query</strong>, a <strong>stream rule</strong>, an <strong>operation</strong> on a
+    Function, and a <strong>cancellation</strong>. The Manager answers those four, pushes
+    <strong>reports</strong> and <strong>status texts</strong> on its own, and keeps time and liveness
+    alongside. The Manager's device tick is 100 ms, so about 10 Hz per Function is the ceiling on any
+    rate a Client installs.
+  </p>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--query)"></i>Query and streaming setup</span>
+    <span><i class="dot" style="background:var(--op)"></i>Operations</span>
+    <span><i class="dot" style="background:var(--cancel)"></i>Cancellation</span>
+    <span><i class="dot" style="background:var(--cap)"></i>Link capacity</span>
+    <span><i class="dot" style="background:var(--clock)"></i>Time, liveness, restarts</span>
+  </div>
+</header>
+
+<h2>The four request shapes</h2>
+<div class="grid">
+
+  <div class="card" style="--tone:#e8f0fd; --tone-line:var(--query)">
+    <h3><span class="n">1</span> One-shot query - ask once, get the report once</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>MAV_CMD_REQUEST_MESSAGE</code> <em>512</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step note"><span></span><div class="notebox">Selectors sit in fixed parameters: <b>1</b> message id, <b>2</b> payload, <b>3</b> function, <b>4</b> record. <b>5</b> and <b>6</b> must be <b>zero</b>, <b>7</b> zero. A spare left at NaN is a malformed parameter, not a zero.</div><span></span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><em>one frame per matching record</em> &nbsp;<code>PAYLOAD_INFO</code> <em>or</em> <code>STATE</code> <code>RESOURCE</code> <code>INHIBIT</code> <code>MEASUREMENT</code></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>COMMAND_ACK</code> <em>ACCEPTED, or the refusal</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      <code>PAYLOAD_CATALOGUE_STATUS</code> is the exception: it carries its correlation key in parameters 4
+      and 5. <code>COMPONENT_METADATA</code> comes back <code>UNSUPPORTED</code> - a refusal, not silence.
+      A selector that names nothing is <code>FAILED</code>; a malformed parameter is <code>DENIED</code>.
+      One-shot replies use only the spare capacity the schedule leaves over.
+    </p>
+  </div>
+
+  <div class="card" style="--tone:#e7f5ee; --tone-line:var(--stream)">
+    <h3><span class="n">2</span> Stream rule - ask once, get it forever, until you cancel it</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>MAV_CMD_SET_MESSAGE_INTERVAL</code> <em>511</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step note"><span></span><div class="notebox"><b>2</b> interval, <b>3</b> payload, <b>4</b> function, <b>5</b> record, <b>6</b> zero <em>or</em> NaN, <b>7</b> zero. Interval <code>-1</code> removes the rule; interval <code>0</code> restores the configured default.</div><span></span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>COMMAND_ACK</code> <em>ACCEPTED &middot; TEMPORARILY_REJECTED &middot; DENIED</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><em>scheduled, on the Manager's own clock</em> &nbsp;<code>PAYLOAD_STATE</code> <em>every interval</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      Rules belong to the output path, not to the Client that installed them: everyone on that path receives
+      them, so a stream is neither a private subscription nor access control. Overlapping rules on one
+      Function collapse to one schedule, not two copies. An install that will not fit inside the link budget
+      is refused outright and changes nothing - the schedule is never quietly trimmed.
+    </p>
+  </div>
+
+  <div class="card" style="--tone:#fdf1e3; --tone-line:var(--op)">
+    <h3><span class="n">3</span> Operation - do something to a Function, and follow it to an end</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>PAYLOAD_OPERATION_REQUEST</code> <em>ARM &middot; ACTIVATE &middot; DEACTIVATE &middot; DISARM &middot; NONE</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step note"><span></span><div class="notebox">Correlated by the key <b>(requester sys/comp, session_id, request_id, operation)</b>. <code>instance_epoch</code> says which instance the Client meant; <b>0 is stale</b> and is refused <code>STALE_INSTANCE</code>, except for a generic stop.</div><span></span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>ACCEPTED</em> <span style="color:#8d97a5">(only when the row declares a duration)</span></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>EXECUTING</em> <span style="color:#8d97a5">on a later tick</span></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>COMPLETED / FAILED / REJECTED</em> + result</span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><em>and beside it, unsolicited</em> &nbsp;<code>PAYLOAD_STATE</code> <em>showing the Function move</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      Operation status messages are never queried and never streamed: they belong to the request that caused
+      them. Every report carries <code>change_source</code> - <code>REQUEST</code>, <code>FUNCTION</code> or
+      <code>POLICY</code> - so a Client can tell its own doing from a self-activating Function's.
+    </p>
+  </div>
+
+  <div class="card" style="--tone:#fbeaed; --tone-line:var(--cancel)">
+    <h3><span class="n">4</span> Cancellation - take back a request that is still running</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>PAYLOAD_OPERATION_CANCEL</code> <em>naming the request, with its own request_time</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>CANCELLING</em> <span style="color:#8d97a5">while the device puts it out</span></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>CANCELLED</em> <span style="color:#8d97a5">never COMPLETED for that key</span></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      A Function whose <code>cancel_response_usec</code> is zero declares itself not cancellable and answers
+      <code>UNSUPPORTED</code> at the run's current stage; the run then carries on to its own outcome. Too
+      late a cancel answers <code>EXPIRED</code>. A cancel naming a request that never existed gets no status
+      at all.
+    </p>
+  </div>
+
+</div>
+
+<h2>What the Manager sends without being asked, and what answers what</h2>
+<div class="two">
+
+  <div class="card" style="--tone:#efeafa; --tone-line:var(--cap)">
+    <h3><span class="n">5</span> Link capacity - status texts, addressed to nobody</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><em>an install or a fall in capacity tips the budget over</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUSTEXT</code> <em>WARNING "payload stream rule suspended"</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step note"><span></span><div class="notebox">The suspended rule goes dark while the others keep streaming. Room appears - a rule removed - and the next tick brings it back.</div><span></span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUSTEXT</code> <em>INFO "payload stream rule resumed"</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      These are the only status texts the Manager emits, and they are rate-limited to one a second so a rule
+      flapping across the bound cannot flood the link. They carry no correlation key: capacity belongs to the
+      output path, and the notice rides the same poll that took the command which tipped it over - so it can
+      arrive in the same batch as that command's <code>COMMAND_ACK</code>.
+    </p>
+  </div>
+
+  <div class="card" style="--tone:#eef1f5; --tone-line:var(--clock)">
+    <h3><span class="n">6</span> Time, liveness and restarts</h3>
+    <div class="lanes">
+      <div class="who-row"><span>Client</span><span></span><span class="r">Payload Manager</span></div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>TIMESYNC</code> <em>ts1 = host time, tc1 = 0</em></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>TIMESYNC</code> <em>tc1 = that ts1, target = the requester it is answering</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>HEARTBEAT</code> <em>both ways, 1 Hz</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>OPERATION_REQUEST</code> <em>operation NONE, epoch 0</em> &nbsp;<span style="color:#8d97a5">- the probe</span></span><span class="line to-r"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+      <div class="step">
+        <span class="who c">Client</span>
+        <div class="track"><span class="lbl"><code>STATUS</code> <em>REJECTED / UNSUPPORTED, carrying current_instance_epoch</em></span><span class="line to-l"></span></div>
+        <span class="who m">Manager</span>
+      </div>
+    </div>
+    <p>
+      Two epochs, easily confused: <code>instance_epoch</code> belongs to the <em>payload</em> and to
+      operations, <code>manager_epoch</code> belongs to the <em>stream rules</em>. A Client adopts the epoch
+      from the probe refusal - the probe is a refusal by design, never a success - and names it thereafter. A
+      restarted <code>report_sequence</code> is the sign of a new Instance.
+    </p>
+  </div>
+
+</div>
+
+<h2>Correlation keys - what a Client must keep straight</h2>
+<div class="panel">
+  <table>
+    <tr><th>Traffic</th><th>Correlated by</th><th>What a lost frame means</th></tr>
+    <tr>
+      <td><code>COMMAND_ACK</code></td>
+      <td>command id; the ACK does not repeat the selectors</td>
+      <td>Keep at most one of each command outstanding to the same Manager, or an ACK is ambiguous.</td>
+    </tr>
+    <tr>
+      <td><code>PAYLOAD_OPERATION_STATUS</code></td>
+      <td>requester sys/comp, <code>session_id</code>, <code>request_id</code>, operation</td>
+      <td>Resend the identical request: the Manager replays the <em>recorded</em> stage, result and the time it
+          originally produced them. It is not answered <code>DUPLICATE</code>.</td>
+    </tr>
+    <tr>
+      <td>Scheduled reports</td>
+      <td><code>report_sequence</code> per Function and message</td>
+      <td>Deduplicate on the sequence; a gap is a dropped frame, a restart is a new Instance.</td>
+    </tr>
+    <tr>
+      <td><code>STATUSTEXT</code></td>
+      <td>nothing - it is unaddressed</td>
+      <td>Treat it as advisory. Never gate a state machine on receiving one.</td>
+    </tr>
+  </table>
+</div>
+
+<h2>The deliberate silences</h2>
+<div class="panel">
+  <table>
+    <tr><th>A request that&hellip;</th><th>Gets</th><th>Because</th></tr>
+    <tr><td>names a different <code>target_system</code> / <code>target_component</code></td><td>nothing at all</td><td>A router forwards the dialect as a broadcast; it was not for this Manager.</td></tr>
+    <tr><td>has <code>requester_system_id</code>, <code>requester_component_id</code> or <code>session_id</code> of 0</td><td>nothing at all</td><td>No status could be matched back to it.</td></tr>
+    <tr><td>names a payload or Function that does not exist, or names either as 0</td><td><code>REJECTED</code> with <code>INVALID_TARGET</code></td><td>Structurally invalid, but answerable - the Client must be told, not left waiting.</td></tr>
+    <tr><td>queries with a NaN in a spare parameter</td><td><code>COMMAND_ACK</code> <code>DENIED</code>, no report</td><td>The table fixes those parameters at zero. NaN is permitted only for parameter 6 of an interval command.</td></tr>
+    <tr><td>asks for <code>COMPONENT_METADATA</code></td><td><code>UNSUPPORTED</code>, not silence</td><td>No catalogue or metadata is published in this build, so a Client must not wait for one.</td></tr>
+  </table>
+</div>
+
+<h2>Which bench capture proves which pattern</h2>
+<div class="panel">
+  <table class="ev">
+    <tr><th>Pattern</th><th>Capture</th><th>Result</th></tr>
+    <tr><td>1, 2, 6 - query, stream rule, probe, epochs, resend replay, TIMESYNC naming its requester</td><td>bench-capture-dropper-runA.log, bench-capture-bomb-surface-runB2.log</td><td class="ok">34 / 34 and 19 / 19 claims</td></tr>
+    <tr><td>3 - ACCEPTED then EXECUTING then COMPLETED, the grant-to-completion interval matching the row, CONTINUOUS holding ACTIVE on renewal alone, INDEFINITE repeating</td><td>bench-capture-dropper-runA.log</td><td class="ok">34 / 34 claims</td></tr>
+    <tr><td>4 - CANCELLING then CANCELLED, never COMPLETED, the refusal where a Function declares no cancel window</td><td>bench-capture-bomb-cancel-runB.log</td><td class="ok">8 / 8 claims</td></tr>
+    <tr><td>5 - suspension and resumption, the rule dark between the two texts, each text riding its own ACK</td><td>bench-capture-suspend-runC.log, runD</td><td class="ok">13 / 13 claims both times</td></tr>
+    <tr><td>3 with a fault - FAILED and FAULT and the Fail-safe Instance restart</td><td>bench-capture-fault-runK.log</td><td class="ok">9 / 9 claims</td></tr>
+    <tr><td>The silences, and <code>INVALID_TARGET</code></td><td>every capture above</td><td class="ok">witnessed on three images</td></tr>
+  </table>
+</div>
+
+<footer>
+  Names and rules follow <code>docs/interface-control-document.md</code>, <code>docs/client-interface-guide.md</code>
+  and <code>GLOSSARY.md</code>; the normative source is
+  <code>deps/mavlink-military/docs/en/services/generic_payload.md</code>. The 100 ms device tick is a property of
+  this firmware's main loop, not of the protocol: it caps any installed report rate at about 10 Hz per Function.
+</footer>
+
+</div>
+</body>
+</html>
