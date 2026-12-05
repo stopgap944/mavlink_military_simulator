@@ -1,0 +1,115 @@
+# Bench capture - dropper row, fault-profile image (FAILED + FAULT)
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem101
+# image: build/teensy40-fault/zephyr/zephyr.hex (CONFIG_PGM_PAYLOAD_DROPPER=y, CONFIG_PGM_FAULT_PROFILE=2 Fail-safe, seed 0)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2
+# branch tip: 0228bac on spec/payload-protocol-conformance
+# row: payload 12 'dropper', bench_time_scale 1.00, budget 6 fps, reserve 0 fps, wildcard inventory 4, safe separation 2.0 s
+#   fn 1 release: pattern 51, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 2 marker-light: pattern 85, activation 2000000 us, stop 1500000 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 3 grapple: pattern 60, activation 750000 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-05 10:43:19 EST
+# image assumptions: fault profile 2 (Fail-safe) and seed 0 from Kconfig; the row alone gives the gap range
+# first strike recomputed: 16.759 s after the first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000] us); marker-light strike window 2.0 s
+== drained 29 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 6, 'PAYLOAD_INHIBIT': 2, 'PAYLOAD_STATE': 21}
+   bad/resync bytes: 89
+
+=== 1. probe: operation=NONE (adopts the epoch, reads the clock) ===
+  [  1.251] PAYLOAD_STATE              fn=1 ep=4 seq=16608 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  1.251] PAYLOAD_STATE              fn=2 ep=4 seq=16583 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  1.251] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=763141401 sess=1 redep=0 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.752] PAYLOAD_STATE              fn=1 ep=4 seq=16609 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  1.753] PAYLOAD_STATE              fn=2 ep=4 seq=16584 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  1.953] HEARTBEAT                  custom=COMPLETED status=4
+  [  2.253] PAYLOAD_STATE              fn=1 ep=4 seq=16610 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  2.253] PAYLOAD_STATE              fn=2 ep=4 seq=16585 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  2.753] PAYLOAD_STATE              fn=1 ep=4 seq=16611 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  2.753] PAYLOAD_STATE              fn=2 ep=4 seq=16586 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  PASS probe answered REJECTED / UNSUPPORTED naming the epoch  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=763141401 sess=1 redep=0 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+   device clock at the probe: 8332.365 s; strike est. at 16.759 s; -8315.606 s of runway
+  FAIL attached in time: the strike window is still ahead  -> run the driver within a few seconds of a fresh reset and rerun
+   MISS: the strike is less than one strike-window away (or past): reset the board and rerun this driver.
+
+=== 2. ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  2.956] HEARTBEAT                  custom=COMPLETED status=4
+  [  3.256] PAYLOAD_STATE              fn=1 ep=4 seq=16612 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  3.256] PAYLOAD_STATE              fn=2 ep=4 seq=16587 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  3.757] PAYLOAD_STATE              fn=1 ep=4 seq=16613 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  3.757] PAYLOAD_STATE              fn=2 ep=4 seq=16588 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  3.957] HEARTBEAT                  custom=COMPLETED status=4
+  [  4.257] PAYLOAD_STATE              fn=1 ep=4 seq=16614 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  4.257] PAYLOAD_STATE              fn=2 ep=4 seq=16589 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  FAIL function_id 0 refused REJECTED / INVALID_TARGET on this image  -> no status
+
+=== 3. ARM marker light (fn 2) ===
+  [  4.259] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=763141403 sess=1 redep=4 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.760] PAYLOAD_STATE              fn=1 ep=4 seq=16615 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  4.760] PAYLOAD_STATE              fn=2 ep=4 seq=16590 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  4.961] HEARTBEAT                  custom=COMPLETED status=4
+  [  5.261] PAYLOAD_STATE              fn=1 ep=4 seq=16616 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  5.261] PAYLOAD_STATE              fn=2 ep=4 seq=16591 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  5.762] PAYLOAD_STATE              fn=1 ep=4 seq=16617 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  5.762] PAYLOAD_STATE              fn=2 ep=4 seq=16592 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  PASS the ARM completed SUCCESS, so the shot will not be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=763141403 sess=1 redep=4 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== 4. ACTIVATE marker light, 1.0 s before the strike: the run the fault ends ===
+  [  5.764] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=763141404 sess=1 redep=4 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  5.764] PAYLOAD_RESOURCE           fn=2 res=1 seq=6 rem=0 cap=1 state=EXHAUSTED
+  [  5.964] HEARTBEAT                  custom=COMPLETED status=4
+  [  6.265] PAYLOAD_STATE              fn=1 ep=4 seq=16618 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  6.265] PAYLOAD_STATE              fn=2 ep=4 seq=16593 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  6.765] PAYLOAD_STATE              fn=1 ep=4 seq=16619 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  6.765] PAYLOAD_STATE              fn=2 ep=4 seq=16594 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  6.966] HEARTBEAT                  custom=COMPLETED status=4
+  [  7.266] PAYLOAD_STATE              fn=1 ep=4 seq=16620 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  7.266] PAYLOAD_STATE              fn=2 ep=4 seq=16595 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  7.766] PAYLOAD_STATE              fn=1 ep=4 seq=16621 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  7.766] PAYLOAD_STATE              fn=2 ep=4 seq=16596 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  7.967] HEARTBEAT                  custom=COMPLETED status=4
+  [  8.267] PAYLOAD_STATE              fn=1 ep=4 seq=16622 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  8.267] PAYLOAD_STATE              fn=2 ep=4 seq=16597 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  8.768] PAYLOAD_STATE              fn=1 ep=4 seq=16623 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  8.768] PAYLOAD_STATE              fn=2 ep=4 seq=16598 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  8.968] HEARTBEAT                  custom=COMPLETED status=4
+  [  9.268] PAYLOAD_STATE              fn=1 ep=4 seq=16624 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.268] PAYLOAD_STATE              fn=2 ep=4 seq=16599 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  9.769] PAYLOAD_STATE              fn=1 ep=4 seq=16625 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.769] PAYLOAD_STATE              fn=2 ep=4 seq=16600 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  FAIL the run took the REJECTED-free path: ACCEPTED, then EXECUTING  -> acc=False exe=False rej=op=ACTIVATE stage=REJECTED result=WRONG_STATE fn=2 req=763141404 sess=1 redep=4 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  FAIL the strike ended the run FAILED / FAULT under its own key  -> no FAILED status
+  FAIL the state report carries health=FAULT  -> no FAULT health state frame
+  FAIL the fault record reports its state as FAULT (Fail-safe)  -> no PAYLOAD_INHIBIT state FAULT
+
+=== 5. after the refusal: the reboot drops the connector ===
+  [  9.969] HEARTBEAT                  custom=COMPLETED status=4
+  [ 10.269] PAYLOAD_STATE              fn=1 ep=4 seq=16626 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 10.269] PAYLOAD_STATE              fn=2 ep=4 seq=16601 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 10.770] PAYLOAD_STATE              fn=1 ep=4 seq=16627 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 10.770] PAYLOAD_STATE              fn=2 ep=4 seq=16602 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 10.970] HEARTBEAT                  custom=COMPLETED status=4
+  [ 11.270] PAYLOAD_STATE              fn=1 ep=4 seq=16628 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 11.270] PAYLOAD_STATE              fn=2 ep=4 seq=16603 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  FAIL the link went silent or dropped after the refusal (Fail-safe reboot, not a failure of the claims above)  -> dropped=False, 6 state frame(s) in the tail
+== drained 5 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 1, 'PAYLOAD_STATE': 4}
+   bad/resync bytes: 0
+
+=== 6. probe after the reboot: a new Instance ===
+  [  1.170] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=763141405 sess=1 redep=0 curep=4 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.570] PAYLOAD_STATE              fn=1 ep=4 seq=16631 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  1.570] PAYLOAD_STATE              fn=2 ep=4 seq=16606 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  1.771] HEARTBEAT                  custom=COMPLETED status=4
+  [  2.071] PAYLOAD_STATE              fn=1 ep=4 seq=16632 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  2.071] PAYLOAD_STATE              fn=2 ep=4 seq=16607 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [  2.571] PAYLOAD_STATE              fn=1 ep=4 seq=16633 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  2.571] PAYLOAD_STATE              fn=2 ep=4 seq=16608 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  FAIL the Instance epoch moved past 4 (the Fail-safe rebooted the board)  -> epoch 4 -> 4
+
+################ SUMMARY ################
+capture span: 13.96 s, 56 frames total, 89 bad/resync byte(s) (89 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  HEARTBEAT                      10
+  PAYLOAD_OPERATION_STATUS       3
+  PAYLOAD_RESOURCE               1
+  PAYLOAD_STATE                  42
+  STATUSTEXT: never seen in this capture
+heartbeat count: 10, intervals: [1.003, 1.001, 1.004, 1.004, 1.001, 1.001, 1.001, 1.001, 1.001]
+claims checked: 10, failures: 8 ['attached in time: the strike window is still ahead', 'function_id 0 refused REJECTED / INVALID_TARGET on this image', 'the run took the REJECTED-free path: ACCEPTED, then EXECUTING', 'the strike ended the run FAILED / FAULT under its own key', 'the state report carries health=FAULT', 'the fault record reports its state as FAULT (Fail-safe)', 'the link went silent or dropped after the refusal (Fail-safe reboot, not a failure of the claims above)', 'the Instance epoch moved past 4 (the Fail-safe rebooted the board)']
