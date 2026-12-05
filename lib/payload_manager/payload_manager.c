@@ -2427,9 +2427,9 @@ static void handle_command_long(struct payload_manager *pm,
     }
 
     if (cmd.command == MAV_CMD_REQUEST_MESSAGE) {
-        /* The same NaN-safe reading the interval command uses: a client may
-         * leave any unused parameter at NaN, the receiver reads it as 0, and
-         * every float-to-integer conversion stays defined. */
+        /* Read against the selector table: the spares a query leaves unused are
+         * zero, which is stricter than the interval command's parameter 6, and
+         * keeps every float-to-integer conversion defined. */
         uint32_t requested = message_id_param(cmd.param1);
         struct pm_selector_tuple sel = {
             .message_id = requested,

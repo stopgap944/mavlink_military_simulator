@@ -27,8 +27,12 @@ most recent lifecycle change at every transition site, through change reports, r
 - [x] An arming caused by one Client and an Activation caused by another are distinguishable on the wire
       — test_arm_and_activation_from_two_clients_are_distinguishable; a fault keeps the last
       lifecycle cause instead of inventing one (test_fault_report_keeps_the_last_lifecycle_cause).
-- [ ] Capture: a state report after an arming carries the requesting Client's ids
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a state report after an arming carries the requesting Client's ids
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log step 2b: the PAYLOAD_STATE issued
+      beside the accepted ARM reads "fn=3 ep=2 seq=1 act=ARMED ... chg=REQUEST chg_req=(1,0)" — the bench Client's
+      own system/component pair, and the same pair rides every client-caused report in all three logs. The
+      contrast is on the wire too: the self-activation's reports name "chg=FUNCTION chg_req=(0,0)"
+      (bench-capture-bomb-surface-runB2.log step 6b), not a stale requester.
 
 ## Comments
 

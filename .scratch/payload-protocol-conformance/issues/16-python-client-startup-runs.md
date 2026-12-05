@@ -31,8 +31,10 @@ against a live board, transcript in the notes file
       not proven as written — the rule installed (50 Hz ACCEPTED on the pre-pass image) and reports
       streamed, but the transcript measures 10.0 Hz against the 50 Hz installed: "reports at installed
       rate: NO", because the board's 100 ms main-loop tick caps one Function at ~10 Hz whatever rate
-      is installed (notes; guide checklist 14). The rate-faithful arrival waits on a post-pass capture;
-      the client measures rather than asserts (python_client/client_sim.py, untracked).
+      is installed (notes; guide checklist 14). The post-pass bench runs have since run and came back
+      green (bench-capture-conformance.md §2), but they drive the bench scripts, not client_sim, and none
+      installs 50 Hz — so rate-faithful arrival still waits on a post-pass run of this client; the client
+      measures rather than asserts (python_client/client_sim.py, untracked).
 - [x] The 50 Hz rate the skeleton assumed is either accepted or refused with TEMPORARILY_REJECTED, and the refusal is handled rather than assumed away
       — the live run: "50 Hz: ACCEPTED" on the pre-pass image (no budget there), and the
       TEMPORARILY_REJECTED branch proven offline: a synthetic COMMAND_ACK(command=511, result=1)

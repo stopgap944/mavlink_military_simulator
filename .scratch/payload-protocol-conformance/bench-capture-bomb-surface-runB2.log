@@ -1,0 +1,200 @@
+# Bench capture - bomb row (reference row), payload protocol conformance
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem101
+# image: build/teensy40/zephyr/zephyr.hex (default payload type, fault profile off, signing off, bench time scale 100 percent)
+# build: make teensy40 && teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
+# branch tip: db12b82 on spec/payload-protocol-conformance (dirty)
+# row: payload 11 'bomb', bench_time_scale 1.00, budget 200 fps, reserve 0 fps, wildcard inventory 4, safe separation 30.0 s
+#   fn 1 command-detonate: pattern 15, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 500000 us, cancel_decision 0 us
+#   fn 2 proximity: pattern 15, activation 0 us, stop 0 us, self_activation_delay 5000000 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-05 08:25:32 EST
+# mode: surface
+== drained 46 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 44, 'PAYLOAD_INHIBIT': 2}
+   bad/resync bytes: 13
+
+=== 1. probe: operation=NONE, instance_epoch=0 - post-pass must REFUSE it with UNSUPPORTED and still name the epoch ===
+  [  1.243] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=107060522 sess=1 redep=0 curep=4 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  1.943] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED  -> stage=REJECTED result=UNSUPPORTED
+  PASS the refusal named the current Instance epoch to adopt  -> current_instance_epoch=4
+   adopted Instance epoch: 4
+
+=== 2a. ARM command-detonate naming Instance epoch 0 ===
+  [  2.747] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=1 req=107060523 sess=1 redep=0 curep=4 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  2.947] HEARTBEAT                  custom=DISARMED status=4
+  [  3.948] HEARTBEAT                  custom=DISARMED status=4
+  PASS epoch-0 request refused STALE_INSTANCE naming the current epoch  -> stage=REJECTED result=STALE_INSTANCE redep=0 curep=4
+  PASS the staleness refusal executed nothing (no state report)  -> 0 state frame(s)
+
+=== 2b. the same ARM naming the adopted epoch 4 ===
+  [  4.249] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=1 req=107060524 sess=1 redep=4 curep=4 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  4.249] PAYLOAD_STATE              fn=1 ep=4 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  4.750] PAYLOAD_STATE              fn=1 ep=4 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  4.950] HEARTBEAT                  custom=ARMED status=4
+  [  5.251] PAYLOAD_STATE              fn=1 ep=4 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  5.751] PAYLOAD_STATE              fn=1 ep=4 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the same request is accepted once the Client names the adopted epoch  -> op=ARM stage=COMPLETED result=SUCCESS fn=1 req=107060524 sess=1 redep=4 curep=4 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+
+=== 3a. query naming a record that does not exist: REQUEST_MESSAGE PAYLOAD_STATE, function selector 99 - must be FAILED (4) ===
+  [  5.753] COMMAND_ACK                cmd=512 result=4(FAILED) tgt=(1,0)
+  [  5.953] HEARTBEAT                  custom=ARMED status=4
+  [  6.253] PAYLOAD_STATE              fn=1 ep=4 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  6.754] PAYLOAD_STATE              fn=1 ep=4 seq=6 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  6.954] HEARTBEAT                  custom=ARMED status=4
+  [  7.254] PAYLOAD_STATE              fn=1 ep=4 seq=7 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS COMMAND_ACK result=FAILED (4) and nothing sent beside it  -> cmd=512 result=4(FAILED) tgt=(1,0)
+
+=== 3b. query naming an inhibit record that does not exist: REQUEST_MESSAGE PAYLOAD_INHIBIT, record selector 7 ===
+  [  7.256] COMMAND_ACK                cmd=512 result=4(FAILED) tgt=(1,0)
+  [  7.756] PAYLOAD_STATE              fn=1 ep=4 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  7.957] HEARTBEAT                  custom=ARMED status=4
+  [  8.257] PAYLOAD_STATE              fn=1 ep=4 seq=9 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS a record selector that names nothing is FAILED (4) too  -> cmd=512 result=4(FAILED) tgt=(1,0)
+
+=== 3c. malformed parameter: SET_MESSAGE_INTERVAL PAYLOAD_STATE with a fractional interval 100000.5 us - must be DENIED (2) ===
+  [  8.759] PAYLOAD_STATE              fn=1 ep=4 seq=10 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  8.760] COMMAND_ACK                cmd=511 result=2(DENIED) tgt=(1,0)
+  [  8.960] HEARTBEAT                  custom=ARMED status=4
+  [  9.261] PAYLOAD_STATE              fn=1 ep=4 seq=11 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.761] PAYLOAD_STATE              fn=1 ep=4 seq=12 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.962] HEARTBEAT                  custom=ARMED status=4
+  [ 10.262] PAYLOAD_STATE              fn=1 ep=4 seq=13 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS COMMAND_ACK result=DENIED (2)  -> cmd=511 result=2(DENIED) tgt=(1,0)
+
+=== 3d. a DENIED install changed nothing: no new 10 Hz stream (1.5 s) ===
+  [ 10.762] PAYLOAD_STATE              fn=1 ep=4 seq=14 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 10.962] HEARTBEAT                  custom=ARMED status=4
+  [ 11.263] PAYLOAD_STATE              fn=1 ep=4 seq=15 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 11.763] PAYLOAD_STATE              fn=1 ep=4 seq=16 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS nothing was scheduled by the denied command  -> 0 state frame(s) in 1.5 s (a 10 Hz rule would be ~15)
+
+=== 4a. TIMESYNC tc1=0 from the bench Client id (sys 1 comp 0): the reply must name its requester ===
+  [ 11.765] TIMESYNC                   tc1=4660 ts1=75936000000 tgt=(1,0)
+  [ 11.965] HEARTBEAT                  custom=ARMED status=4
+  [ 12.265] PAYLOAD_STATE              fn=1 ep=4 seq=17 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 12.766] PAYLOAD_STATE              fn=1 ep=4 seq=18 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 12.966] HEARTBEAT                  custom=ARMED status=4
+   reply wire length 17 bytes; target_system=1 target_component=0; tc1=4660 ts1=75936000000 tgt=(1,0)
+  PASS the reply echoes the request ts1 into tc1 and names the requester system  -> tc1=4660 target=(1, 0)
+
+=== 4b. TIMESYNC tc1=0 from sys 1 comp 17: the reply must name that component too ===
+  [ 12.967] TIMESYNC                   tc1=17185 ts1=77139000000 tgt=(1,17)
+  [ 13.268] PAYLOAD_STATE              fn=1 ep=4 seq=19 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.768] PAYLOAD_STATE              fn=1 ep=4 seq=20 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.969] HEARTBEAT                  custom=ARMED status=4
+  PASS the requester component round-trips  -> target=(1, 17), wire length 18
+
+=== 5. one-shot pulls that make up the wire surface a Client reads: info, catalogue status, state, resource, inhibit, measurement ===
+  [ 14.171] PAYLOAD_INFO               pl=11 fn=1 caps=511 pat=15(SINGLE) ep=4 plabel='bomb' flabel='command-detonate'
+  [ 14.171] PAYLOAD_INFO               pl=11 fn=2 caps=1023 pat=15(SINGLE) ep=4 plabel='bomb' flabel='proximity'
+  [ 14.171] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.171] PAYLOAD_CATALOGUE_STATUS   mepoch=4 pc=1 fc=2 seq=1 state=UNAVAILABLE req=(1,0) digest0=allzero
+  [ 14.171] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.171] PAYLOAD_STATE              fn=1 ep=4 seq=21 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.171] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.172] PAYLOAD_RESOURCE           fn=1 res=1 seq=1 rem=1 cap=1 state=AVAILABLE
+  [ 14.172] PAYLOAD_RESOURCE           fn=2 res=1 seq=1 rem=1 cap=1 state=AVAILABLE
+  [ 14.172] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.172] PAYLOAD_INHIBIT            fn=1 iid=2 seq=3 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [ 14.172] PAYLOAD_INHIBIT            fn=2 iid=2 seq=3 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [ 14.172] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.172] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.272] PAYLOAD_STATE              fn=1 ep=4 seq=22 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.772] PAYLOAD_STATE              fn=1 ep=4 seq=23 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.972] HEARTBEAT                  custom=ARMED status=4
+  [ 15.276] PAYLOAD_STATE              fn=1 ep=4 seq=24 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.773] PAYLOAD_STATE              fn=1 ep=4 seq=25 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.973] HEARTBEAT                  custom=ARMED status=4
+  [ 16.274] PAYLOAD_STATE              fn=1 ep=4 seq=26 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the one-shot pulls answered (catalogue status, info, state, resource, inhibit all on the wire)  -> {'PAYLOAD_INFO': 2, 'PAYLOAD_CATALOGUE_STATUS': 1, 'PAYLOAD_STATE': 6, 'PAYLOAD_RESOURCE': 2, 'PAYLOAD_INHIBIT': 2}
+
+=== 6a. ARM proximity (the row's SELF_ACTIVATING Function) ===
+  [ 16.676] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=107060525 sess=1 redep=4 curep=4 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 16.676] PAYLOAD_STATE              fn=2 ep=4 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 16.777] PAYLOAD_STATE              fn=1 ep=4 seq=27 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 16.977] HEARTBEAT                  custom=ARMED status=4
+  [ 17.177] PAYLOAD_STATE              fn=2 ep=4 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 17.277] PAYLOAD_STATE              fn=1 ep=4 seq=28 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.678] PAYLOAD_STATE              fn=2 ep=4 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 17.778] PAYLOAD_STATE              fn=1 ep=4 seq=29 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.978] HEARTBEAT                  custom=ARMED status=4
+  [ 18.178] PAYLOAD_STATE              fn=2 ep=4 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+
+=== 6b. no operation request at all for 7.0 s - past the row's 5 s self_activation_delay ===
+  [ 18.279] PAYLOAD_STATE              fn=1 ep=4 seq=30 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 18.679] PAYLOAD_STATE              fn=2 ep=4 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 18.779] PAYLOAD_STATE              fn=1 ep=4 seq=31 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 18.979] HEARTBEAT                  custom=ARMED status=4
+  [ 19.179] PAYLOAD_STATE              fn=2 ep=4 seq=6 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 19.279] PAYLOAD_STATE              fn=1 ep=4 seq=32 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.680] PAYLOAD_STATE              fn=2 ep=4 seq=7 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 19.780] PAYLOAD_STATE              fn=1 ep=4 seq=33 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.980] HEARTBEAT                  custom=ARMED status=4
+  [ 20.180] PAYLOAD_STATE              fn=2 ep=4 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 20.280] PAYLOAD_STATE              fn=1 ep=4 seq=34 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 20.681] PAYLOAD_STATE              fn=2 ep=4 seq=9 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 20.781] PAYLOAD_STATE              fn=1 ep=4 seq=35 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 20.981] HEARTBEAT                  custom=ARMED status=4
+  [ 21.181] PAYLOAD_STATE              fn=2 ep=4 seq=10 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=ENABLED
+  [ 21.281] PAYLOAD_STATE              fn=1 ep=4 seq=36 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.681] PAYLOAD_STATE              fn=2 ep=4 seq=11 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 21.681] PAYLOAD_RESOURCE           fn=2 res=1 seq=2 rem=0 cap=1 state=EXHAUSTED
+  [ 21.682] PAYLOAD_INHIBIT            fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.682] PAYLOAD_INHIBIT            fn=2 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.782] PAYLOAD_STATE              fn=2 ep=4 seq=12 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 21.782] PAYLOAD_STATE              fn=1 ep=4 seq=37 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.982] HEARTBEAT                  custom=COMPLETED status=4
+  [ 22.282] PAYLOAD_STATE              fn=1 ep=4 seq=38 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 22.282] PAYLOAD_STATE              fn=2 ep=4 seq=13 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 22.783] PAYLOAD_STATE              fn=1 ep=4 seq=39 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 22.783] PAYLOAD_STATE              fn=2 ep=4 seq=14 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 22.983] HEARTBEAT                  custom=COMPLETED status=4
+  [ 23.283] PAYLOAD_STATE              fn=1 ep=4 seq=40 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 23.283] PAYLOAD_STATE              fn=2 ep=4 seq=15 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 23.784] PAYLOAD_STATE              fn=1 ep=4 seq=41 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 23.784] PAYLOAD_STATE              fn=2 ep=4 seq=16 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 23.984] HEARTBEAT                  custom=COMPLETED status=4
+  [ 24.284] PAYLOAD_STATE              fn=1 ep=4 seq=42 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 24.284] PAYLOAD_STATE              fn=2 ep=4 seq=17 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 24.785] PAYLOAD_STATE              fn=1 ep=4 seq=43 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 24.785] PAYLOAD_STATE              fn=2 ep=4 seq=18 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 24.985] HEARTBEAT                  custom=COMPLETED status=4
+   states seen for fn 2 with no request: ['ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ARMED', 'ACTIVATING', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED']
+  PASS the armed Function changed with NO operation request  -> no unrequested state change on fn 2
+  PASS the unrequested change names the Function as its cause, not the client (change_source=FUNCTION, change requester 0/0)  -> change_source=FUNCTION chg_req=(0, 0)
+  PASS the detection wait is the number on the row (5 s)  -> 5.005 s from the arm report to the unrequested change
+  PASS the act spent the store and reported the pool beside it  -> 1 resource frame(s)
+
+=== 6c. the window the act opened is real: pull the countdown measurement ===
+  [ 25.185] PAYLOAD_MEASUREMENT        fn=1 mid=1 seq=1 kind=DURATION_REMAINING_S val=26.496
+  [ 25.185] PAYLOAD_MEASUREMENT        fn=2 mid=1 seq=1 kind=DURATION_REMAINING_S val=26.496
+  [ 25.185] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 25.285] PAYLOAD_STATE              fn=1 ep=4 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 25.285] PAYLOAD_STATE              fn=2 ep=4 seq=19 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 25.786] PAYLOAD_STATE              fn=1 ep=4 seq=45 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 25.786] PAYLOAD_STATE              fn=2 ep=4 seq=20 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 25.986] HEARTBEAT                  custom=COMPLETED status=4
+  [ 26.286] PAYLOAD_STATE              fn=1 ep=4 seq=46 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.286] PAYLOAD_STATE              fn=2 ep=4 seq=21 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  PASS PAYLOAD_MEASUREMENT is now on the wire  -> 2 measurement frame(s)
+
+=== wire surface over this run ===
+   kinds seen: {'COMMAND_ACK': 10, 'HEARTBEAT': 25, 'PAYLOAD_CATALOGUE_STATUS': 1, 'PAYLOAD_INFO': 2, 'PAYLOAD_INHIBIT': 4, 'PAYLOAD_MEASUREMENT': 2, 'PAYLOAD_OPERATION_STATUS': 4, 'PAYLOAD_RESOURCE': 3, 'PAYLOAD_STATE': 67, 'TIMESYNC': 2}
+  PASS the message set is the set the prior capture recorded for this row (no kind added, none of the intended kinds missing)  -> missing: [], extra: []
+  PASS no new message kind appeared: STATUSTEXT only if a rule was suspended  -> extra kinds: []
+
+################ SUMMARY ################
+capture span: 26.69 s, 120 frames total, 13 bad/resync byte(s) (13 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  COMMAND_ACK                    10
+  HEARTBEAT                      25
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                4
+  PAYLOAD_MEASUREMENT            2
+  PAYLOAD_OPERATION_STATUS       4
+  PAYLOAD_RESOURCE               3
+  PAYLOAD_STATE                  67
+  TIMESYNC                       2
+  STATUSTEXT: never seen in this capture
+heartbeat count: 25, intervals: [1.004, 1.001, 1.002, 1.003, 1.001, 1.003, 1.004, 1.002, 1.0, 1.002, 1.001, 1.003, 1.003, 1.001, 1.004, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001]
+claims checked: 19, failures: 0 []

@@ -1,0 +1,483 @@
+# Bench capture - dropper row, payload protocol conformance
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem101
+# image: build/teensy40-dropper/zephyr/zephyr.hex (CONFIG_PGM_PAYLOAD_DROPPER=y, fault profile off, signing off)
+# build: west build -b teensy40 -d build/teensy40-dropper --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y
+# branch tip: db12b82 on spec/payload-protocol-conformance
+# row: payload 12 'dropper', bench_time_scale 1.00, budget 200 fps, reserve 0 fps, wildcard inventory 4, safe separation 2.0 s
+#   fn 1 release: pattern 51, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 2 marker-light: pattern 85, activation 2000000 us, stop 1500000 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 3 grapple: pattern 60, activation 750000 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-04 20:59:09 EST
+# marker light: start 2.0 s, stop 1.5 s; grapple run 0.75 s; separation 2.0 s; budget 200 fps at inventory 4
+== drained 49 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 48, 'PAYLOAD_INHIBIT': 1}
+   bad/resync bytes: 4
+
+=== 1. probe: operation=NONE, instance_epoch=0 (client knows no epoch) ===
+  [  1.276] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=65877435 sess=1 redep=0 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  2.177] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=65877435 sess=1 redep=0 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS refusal still carried the current Instance epoch  -> requested 0, current 2
+  PASS probe ran nothing: no state, resource or inhibit beside the refusal  -> 0 state / 0 resource / 0 inhibit
+   adopted Instance epoch: 2
+
+=== 2a. ARM grapple naming Instance epoch 0 ===
+  [  2.776] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=3 req=65877436 sess=1 redep=0 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  3.177] HEARTBEAT                  custom=DISARMED status=4
+  [  4.178] HEARTBEAT                  custom=DISARMED status=4
+  PASS epoch-0 request refused STALE_INSTANCE naming the current epoch  -> op=ARM stage=REJECTED result=STALE_INSTANCE fn=3 req=65877436 sess=1 redep=0 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS staleness ran nothing: grapple stayed DISARMED  -> 0 state frame(s)
+
+=== 2b. same ARM grapple naming the adopted epoch 2 ===
+  [  4.290] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=3 req=65877437 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [  4.290] PAYLOAD_STATE              fn=3 ep=2 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  4.788] PAYLOAD_STATE              fn=3 ep=2 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  5.188] HEARTBEAT                  custom=ARMED status=4
+  [  5.288] PAYLOAD_STATE              fn=3 ep=2 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  5.790] PAYLOAD_STATE              fn=3 ep=2 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the same request is ACCEPTED once the Client names the adopted epoch  -> op=ARM stage=COMPLETED result=SUCCESS fn=3 req=65877437 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS the accepted ARM moved the Function it addressed  -> ARMED chg=REQUEST
+
+=== 3a. install rule A: PAYLOAD_STATE fn 2 at 400 ms ===
+  [  5.793] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [  6.193] HEARTBEAT                  custom=ARMED status=4
+  [  6.193] PAYLOAD_STATE              fn=2 ep=2 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  6.293] PAYLOAD_STATE              fn=3 ep=2 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  6.594] PAYLOAD_STATE              fn=2 ep=2 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  6.794] PAYLOAD_STATE              fn=3 ep=2 seq=6 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 3b. measure rule A alone (5 s) ===
+  [  6.994] PAYLOAD_STATE              fn=2 ep=2 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  7.199] HEARTBEAT                  custom=ARMED status=4
+  [  7.294] PAYLOAD_STATE              fn=3 ep=2 seq=7 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  7.395] PAYLOAD_STATE              fn=2 ep=2 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  7.795] PAYLOAD_STATE              fn=3 ep=2 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  7.795] PAYLOAD_STATE              fn=2 ep=2 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  8.196] HEARTBEAT                  custom=ARMED status=4
+  [  8.196] PAYLOAD_STATE              fn=2 ep=2 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  8.296] PAYLOAD_STATE              fn=3 ep=2 seq=9 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  8.596] PAYLOAD_STATE              fn=2 ep=2 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  8.796] PAYLOAD_STATE              fn=3 ep=2 seq=10 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  8.996] PAYLOAD_STATE              fn=2 ep=2 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  9.196] HEARTBEAT                  custom=ARMED status=4
+  [  9.296] PAYLOAD_STATE              fn=3 ep=2 seq=11 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.397] PAYLOAD_STATE              fn=2 ep=2 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [  9.797] PAYLOAD_STATE              fn=3 ep=2 seq=12 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [  9.797] PAYLOAD_STATE              fn=2 ep=2 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 10.197] HEARTBEAT                  custom=ARMED status=4
+  [ 10.197] PAYLOAD_STATE              fn=2 ep=2 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 10.299] PAYLOAD_STATE              fn=3 ep=2 seq=13 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 10.598] PAYLOAD_STATE              fn=2 ep=2 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 10.798] PAYLOAD_STATE              fn=3 ep=2 seq=14 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 10.998] PAYLOAD_STATE              fn=2 ep=2 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 11.198] HEARTBEAT                  custom=ARMED status=4
+  [ 11.298] PAYLOAD_STATE              fn=3 ep=2 seq=15 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 11.399] PAYLOAD_STATE              fn=2 ep=2 seq=14 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 11.799] PAYLOAD_STATE              fn=3 ep=2 seq=16 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 11.799] PAYLOAD_STATE              fn=2 ep=2 seq=15 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+   rule A alone: 13 PAYLOAD_STATE fn 2 in 5.0 s, median gap 0.400 s
+
+=== 3c. install rule B: PAYLOAD_STATE wildcard Function at 400 ms (overlaps A on fn 2) ===
+  [ 11.801] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 12.202] HEARTBEAT                  custom=ARMED status=4
+  [ 12.202] PAYLOAD_STATE              fn=2 ep=2 seq=16 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.202] PAYLOAD_STATE              fn=1 ep=2 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.202] PAYLOAD_STATE              fn=3 ep=2 seq=17 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 12.302] PAYLOAD_STATE              fn=3 ep=2 seq=18 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 12.602] PAYLOAD_STATE              fn=2 ep=2 seq=17 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.602] PAYLOAD_STATE              fn=1 ep=2 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.602] PAYLOAD_STATE              fn=3 ep=2 seq=19 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 12.802] PAYLOAD_STATE              fn=3 ep=2 seq=20 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 3d. measure A+B together (5 s) ===
+  [ 13.003] PAYLOAD_STATE              fn=2 ep=2 seq=18 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 13.003] PAYLOAD_STATE              fn=1 ep=2 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 13.003] PAYLOAD_STATE              fn=3 ep=2 seq=21 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.203] HEARTBEAT                  custom=ARMED status=4
+  [ 13.303] PAYLOAD_STATE              fn=3 ep=2 seq=22 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.403] PAYLOAD_STATE              fn=2 ep=2 seq=19 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 13.403] PAYLOAD_STATE              fn=1 ep=2 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 13.403] PAYLOAD_STATE              fn=3 ep=2 seq=23 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.803] PAYLOAD_STATE              fn=3 ep=2 seq=24 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 13.803] PAYLOAD_STATE              fn=2 ep=2 seq=20 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 13.803] PAYLOAD_STATE              fn=1 ep=2 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.205] HEARTBEAT                  custom=ARMED status=4
+  [ 14.205] PAYLOAD_STATE              fn=2 ep=2 seq=21 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.205] PAYLOAD_STATE              fn=1 ep=2 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.205] PAYLOAD_STATE              fn=3 ep=2 seq=25 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.305] PAYLOAD_STATE              fn=3 ep=2 seq=26 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.604] PAYLOAD_STATE              fn=2 ep=2 seq=22 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.604] PAYLOAD_STATE              fn=1 ep=2 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.604] PAYLOAD_STATE              fn=3 ep=2 seq=27 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 14.804] PAYLOAD_STATE              fn=3 ep=2 seq=28 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.005] PAYLOAD_STATE              fn=2 ep=2 seq=23 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 15.005] PAYLOAD_STATE              fn=1 ep=2 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 15.005] PAYLOAD_STATE              fn=3 ep=2 seq=29 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.205] HEARTBEAT                  custom=ARMED status=4
+  [ 15.305] PAYLOAD_STATE              fn=3 ep=2 seq=30 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.405] PAYLOAD_STATE              fn=2 ep=2 seq=24 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 15.405] PAYLOAD_STATE              fn=1 ep=2 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 15.405] PAYLOAD_STATE              fn=3 ep=2 seq=31 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.805] PAYLOAD_STATE              fn=3 ep=2 seq=32 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 15.805] PAYLOAD_STATE              fn=2 ep=2 seq=25 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 15.805] PAYLOAD_STATE              fn=1 ep=2 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 16.206] HEARTBEAT                  custom=ARMED status=4
+  [ 16.206] PAYLOAD_STATE              fn=2 ep=2 seq=26 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 16.206] PAYLOAD_STATE              fn=1 ep=2 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 16.206] PAYLOAD_STATE              fn=3 ep=2 seq=33 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 16.306] PAYLOAD_STATE              fn=3 ep=2 seq=34 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 16.606] PAYLOAD_STATE              fn=2 ep=2 seq=27 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 16.606] PAYLOAD_STATE              fn=1 ep=2 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 16.606] PAYLOAD_STATE              fn=3 ep=2 seq=35 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 16.807] PAYLOAD_STATE              fn=3 ep=2 seq=36 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.006] PAYLOAD_STATE              fn=2 ep=2 seq=28 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 17.007] PAYLOAD_STATE              fn=1 ep=2 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 17.007] PAYLOAD_STATE              fn=3 ep=2 seq=37 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.207] HEARTBEAT                  custom=ARMED status=4
+  [ 17.307] PAYLOAD_STATE              fn=3 ep=2 seq=38 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.407] PAYLOAD_STATE              fn=2 ep=2 seq=29 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 17.407] PAYLOAD_STATE              fn=1 ep=2 seq=14 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 17.407] PAYLOAD_STATE              fn=3 ep=2 seq=39 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.807] PAYLOAD_STATE              fn=3 ep=2 seq=40 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 17.807] PAYLOAD_STATE              fn=2 ep=2 seq=30 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 17.807] PAYLOAD_STATE              fn=1 ep=2 seq=15 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+   overlapping rules: 13 PAYLOAD_STATE fn 2 in 5.0 s, median gap 0.400 s, min gap 0.399 s
+   PAYLOAD_STATE copies per Function in that window: {1: 13, 2: 13, 3: 20}
+  PASS overlapping rules still give fn 2 one copy per interval, not two  -> 13 vs 13 copies, min gap 0.399 s
+
+=== 3e. over-subscribe: install PAYLOAD_STATE fn 1 at 1 ms ===
+  [ 17.810] COMMAND_ACK                cmd=511 result=1(TEMPORARILY_REJECTED) tgt=(1,0)
+  [ 18.210] HEARTBEAT                  custom=ARMED status=4
+  [ 18.210] PAYLOAD_STATE              fn=2 ep=2 seq=31 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 18.210] PAYLOAD_STATE              fn=1 ep=2 seq=16 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 18.210] PAYLOAD_STATE              fn=3 ep=2 seq=41 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 18.310] PAYLOAD_STATE              fn=3 ep=2 seq=42 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 18.611] PAYLOAD_STATE              fn=2 ep=2 seq=32 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 18.611] PAYLOAD_STATE              fn=1 ep=2 seq=17 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 18.611] PAYLOAD_STATE              fn=3 ep=2 seq=43 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 18.811] PAYLOAD_STATE              fn=3 ep=2 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.011] PAYLOAD_STATE              fn=2 ep=2 seq=33 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 19.011] PAYLOAD_STATE              fn=1 ep=2 seq=18 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 19.011] PAYLOAD_STATE              fn=3 ep=2 seq=45 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.211] HEARTBEAT                  custom=ARMED status=4
+  [ 19.311] PAYLOAD_STATE              fn=3 ep=2 seq=46 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS over-subscribed install answered MAV_RESULT_TEMPORARILY_REJECTED  -> cmd=511 result=1(TEMPORARILY_REJECTED) tgt=(1,0)
+
+=== 3f. the rules already installed still work after the refusal (3 s) ===
+  [ 19.411] PAYLOAD_STATE              fn=2 ep=2 seq=34 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 19.411] PAYLOAD_STATE              fn=1 ep=2 seq=19 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 19.412] PAYLOAD_STATE              fn=3 ep=2 seq=47 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.812] PAYLOAD_STATE              fn=3 ep=2 seq=48 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 19.812] PAYLOAD_STATE              fn=2 ep=2 seq=35 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 19.812] PAYLOAD_STATE              fn=1 ep=2 seq=20 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 20.212] HEARTBEAT                  custom=ARMED status=4
+  [ 20.212] PAYLOAD_STATE              fn=2 ep=2 seq=36 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 20.212] PAYLOAD_STATE              fn=1 ep=2 seq=21 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 20.212] PAYLOAD_STATE              fn=3 ep=2 seq=49 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 20.312] PAYLOAD_STATE              fn=3 ep=2 seq=50 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 20.613] PAYLOAD_STATE              fn=2 ep=2 seq=37 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 20.613] PAYLOAD_STATE              fn=1 ep=2 seq=22 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 20.613] PAYLOAD_STATE              fn=3 ep=2 seq=51 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 20.813] PAYLOAD_STATE              fn=3 ep=2 seq=52 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.013] PAYLOAD_STATE              fn=2 ep=2 seq=38 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 21.013] PAYLOAD_STATE              fn=1 ep=2 seq=23 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 21.013] PAYLOAD_STATE              fn=3 ep=2 seq=53 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.213] HEARTBEAT                  custom=ARMED status=4
+  [ 21.313] PAYLOAD_STATE              fn=3 ep=2 seq=54 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.413] PAYLOAD_STATE              fn=2 ep=2 seq=39 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 21.414] PAYLOAD_STATE              fn=1 ep=2 seq=24 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 21.414] PAYLOAD_STATE              fn=3 ep=2 seq=55 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.814] PAYLOAD_STATE              fn=3 ep=2 seq=56 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 21.814] PAYLOAD_STATE              fn=2 ep=2 seq=40 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 21.814] PAYLOAD_STATE              fn=1 ep=2 seq=25 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 22.214] HEARTBEAT                  custom=ARMED status=4
+  [ 22.214] PAYLOAD_STATE              fn=2 ep=2 seq=41 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 22.214] PAYLOAD_STATE              fn=1 ep=2 seq=26 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 22.214] PAYLOAD_STATE              fn=3 ep=2 seq=57 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 22.314] PAYLOAD_STATE              fn=3 ep=2 seq=58 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS rule A kept streaming after the refusal  -> 8 copies in 3 s, expected about 8
+
+=== 3g. remove the three rules (interval -1) ===
+  [ 22.316] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 22.316] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 22.316] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 22.817] PAYLOAD_STATE              fn=3 ep=2 seq=59 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 23.218] HEARTBEAT                  custom=ARMED status=4
+  [ 23.318] PAYLOAD_STATE              fn=3 ep=2 seq=60 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 3h. nothing streams after the removal (1.5 s) ===
+  [ 23.818] PAYLOAD_STATE              fn=3 ep=2 seq=61 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 24.219] HEARTBEAT                  custom=ARMED status=4
+  [ 24.319] PAYLOAD_STATE              fn=3 ep=2 seq=62 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 24.819] PAYLOAD_STATE              fn=3 ep=2 seq=63 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS removal stopped the schedule  -> 0 copy(ies)
+
+=== 4a. ARM release (fn 1) ===
+  [ 25.026] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=1 req=65877438 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 25.026] PAYLOAD_STATE              fn=1 ep=2 seq=27 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 25.226] HEARTBEAT                  custom=ARMED status=4
+  [ 25.326] PAYLOAD_STATE              fn=3 ep=2 seq=64 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 25.526] PAYLOAD_STATE              fn=1 ep=2 seq=28 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 25.826] PAYLOAD_STATE              fn=3 ep=2 seq=65 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.027] PAYLOAD_STATE              fn=1 ep=2 seq=29 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.227] HEARTBEAT                  custom=ARMED status=4
+  [ 26.327] PAYLOAD_STATE              fn=3 ep=2 seq=66 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 4b. ACTIVATE release (one item from the pool) ===
+  [ 26.527] PAYLOAD_STATE              fn=1 ep=2 seq=30 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.527] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=65877439 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 26.527] PAYLOAD_STATE              fn=1 ep=2 seq=31 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.527] PAYLOAD_RESOURCE           fn=1 res=1 seq=1 rem=7 cap=8 state=AVAILABLE
+  [ 26.527] PAYLOAD_INHIBIT            fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 26.628] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=65877439 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 26.628] PAYLOAD_STATE              fn=1 ep=2 seq=32 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 26.828] PAYLOAD_STATE              fn=3 ep=2 seq=67 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 27.128] PAYLOAD_STATE              fn=1 ep=2 seq=33 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 27.228] HEARTBEAT                  custom=ARMED status=4
+  [ 27.328] PAYLOAD_STATE              fn=3 ep=2 seq=68 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 27.629] PAYLOAD_STATE              fn=1 ep=2 seq=34 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 27.829] PAYLOAD_STATE              fn=3 ep=2 seq=69 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS release ran to COMPLETED / SUCCESS  -> op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=65877439 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+
+=== 4c. let the reply go and wait (1.5 s) - the Client 'lost' it ===
+  [ 28.129] PAYLOAD_STATE              fn=1 ep=2 seq=35 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 28.229] HEARTBEAT                  custom=ARMED status=4
+  [ 28.329] PAYLOAD_STATE              fn=3 ep=2 seq=70 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 28.530] PAYLOAD_INHIBIT            fn=1 iid=1 seq=2 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 28.630] PAYLOAD_STATE              fn=1 ep=2 seq=36 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 28.830] PAYLOAD_STATE              fn=3 ep=2 seq=71 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 29.130] PAYLOAD_STATE              fn=1 ep=2 seq=37 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 29.230] HEARTBEAT                  custom=ARMED status=4
+  [ 29.330] PAYLOAD_STATE              fn=3 ep=2 seq=72 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 4d. REPEAT the identical request (same requester, session, request id, operation) ===
+  [ 29.540] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=65877439 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 29.640] PAYLOAD_STATE              fn=1 ep=2 seq=38 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 29.840] PAYLOAD_STATE              fn=3 ep=2 seq=73 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 30.141] PAYLOAD_STATE              fn=1 ep=2 seq=39 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 30.241] HEARTBEAT                  custom=ARMED status=4
+  [ 30.343] PAYLOAD_STATE              fn=3 ep=2 seq=74 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 30.641] PAYLOAD_STATE              fn=1 ep=2 seq=40 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 30.841] PAYLOAD_STATE              fn=3 ep=2 seq=75 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the repeat replayed the recorded status: exactly one, COMPLETED / SUCCESS  -> 1 status frame(s): ['op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=65877439 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)']
+  PASS the replay carried the recorded result time, not the arrival time  -> recorded 465922000 us, replay 465922000 us
+  PASS no duplicate pair: no EXECUTING and no pool report on the repeat  -> 0 resource frame(s)
+
+=== 5a. wait the Safe separation window out (2.5 s) ===
+  [ 31.142] PAYLOAD_STATE              fn=1 ep=2 seq=41 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 31.242] HEARTBEAT                  custom=ARMED status=4
+  [ 31.342] PAYLOAD_STATE              fn=3 ep=2 seq=76 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 31.642] PAYLOAD_STATE              fn=1 ep=2 seq=42 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 31.842] PAYLOAD_STATE              fn=3 ep=2 seq=77 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 32.143] PAYLOAD_STATE              fn=1 ep=2 seq=43 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 32.243] HEARTBEAT                  custom=ARMED status=4
+  [ 32.343] PAYLOAD_STATE              fn=3 ep=2 seq=78 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 32.643] PAYLOAD_STATE              fn=1 ep=2 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 32.843] PAYLOAD_STATE              fn=3 ep=2 seq=79 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 33.144] PAYLOAD_STATE              fn=1 ep=2 seq=45 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 33.244] HEARTBEAT                  custom=ARMED status=4
+  [ 33.344] PAYLOAD_STATE              fn=3 ep=2 seq=80 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 5b. ARM marker light (fn 2) ===
+  [ 33.551] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=65877440 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 33.551] PAYLOAD_STATE              fn=2 ep=2 seq=42 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 33.651] PAYLOAD_STATE              fn=1 ep=2 seq=46 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 33.851] PAYLOAD_STATE              fn=3 ep=2 seq=81 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.052] PAYLOAD_STATE              fn=2 ep=2 seq=43 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.151] PAYLOAD_STATE              fn=1 ep=2 seq=47 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.252] HEARTBEAT                  custom=ARMED status=4
+  [ 34.352] PAYLOAD_STATE              fn=3 ep=2 seq=82 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.552] PAYLOAD_STATE              fn=2 ep=2 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.652] PAYLOAD_STATE              fn=1 ep=2 seq=48 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 34.852] PAYLOAD_STATE              fn=3 ep=2 seq=83 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.052] PAYLOAD_STATE              fn=2 ep=2 seq=45 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 5c. ACTIVATE marker light: ACCEPTED, EXECUTING, then COMPLETED at ACTIVE ===
+  [ 35.054] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 35.054] PAYLOAD_STATE              fn=2 ep=2 seq=46 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.054] PAYLOAD_INHIBIT            fn=1 iid=1 seq=3 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 35.155] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 35.155] PAYLOAD_STATE              fn=1 ep=2 seq=49 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.255] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 35.355] PAYLOAD_STATE              fn=3 ep=2 seq=84 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.555] PAYLOAD_STATE              fn=2 ep=2 seq=47 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.655] PAYLOAD_STATE              fn=1 ep=2 seq=50 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 35.855] PAYLOAD_STATE              fn=3 ep=2 seq=85 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.055] PAYLOAD_STATE              fn=2 ep=2 seq=48 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.156] PAYLOAD_STATE              fn=1 ep=2 seq=51 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.256] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 36.356] PAYLOAD_STATE              fn=3 ep=2 seq=86 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.556] PAYLOAD_STATE              fn=2 ep=2 seq=49 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.656] PAYLOAD_STATE              fn=1 ep=2 seq=52 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 36.856] PAYLOAD_STATE              fn=3 ep=2 seq=87 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.056] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 37.057] PAYLOAD_STATE              fn=2 ep=2 seq=50 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.057] PAYLOAD_INHIBIT            fn=1 iid=1 seq=4 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 37.157] PAYLOAD_STATE              fn=1 ep=2 seq=53 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.257] HEARTBEAT                  custom=ACTIVE status=4
+  [ 37.358] PAYLOAD_STATE              fn=3 ep=2 seq=88 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.557] PAYLOAD_STATE              fn=2 ep=2 seq=51 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.657] PAYLOAD_STATE              fn=1 ep=2 seq=54 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 37.857] PAYLOAD_STATE              fn=3 ep=2 seq=89 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 38.059] PAYLOAD_STATE              fn=2 ep=2 seq=52 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the start grant read ACCEPTED / UNKNOWN  -> op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS EXECUTING / UNKNOWN followed on a later tick  -> op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS the start completed with COMPLETED / SUCCESS  -> op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS grant-to-completion matches the row's activation_duration_usec (2.0 s)  -> device clock 2.002 s, host arrival 2.002 s (100 ms device tick)
+  PASS the Function reached ACTIVE at the end of the start  -> ACTIVE
+
+=== 5d. ACTIVE held with no request at all (3 s) ===
+  [ 38.159] PAYLOAD_STATE              fn=1 ep=2 seq=55 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 38.258] HEARTBEAT                  custom=ACTIVE status=4
+  [ 38.358] PAYLOAD_STATE              fn=3 ep=2 seq=90 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 38.558] PAYLOAD_STATE              fn=2 ep=2 seq=53 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 38.658] PAYLOAD_STATE              fn=1 ep=2 seq=56 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 38.859] PAYLOAD_STATE              fn=3 ep=2 seq=91 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.058] PAYLOAD_STATE              fn=2 ep=2 seq=54 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.159] PAYLOAD_STATE              fn=1 ep=2 seq=57 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.259] HEARTBEAT                  custom=ACTIVE status=4
+  [ 39.359] PAYLOAD_STATE              fn=3 ep=2 seq=92 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.559] PAYLOAD_STATE              fn=2 ep=2 seq=55 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.659] PAYLOAD_STATE              fn=1 ep=2 seq=58 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 39.859] PAYLOAD_STATE              fn=3 ep=2 seq=93 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.059] PAYLOAD_STATE              fn=2 ep=2 seq=56 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.160] PAYLOAD_STATE              fn=1 ep=2 seq=59 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.260] HEARTBEAT                  custom=ACTIVE status=4
+  [ 40.360] PAYLOAD_STATE              fn=3 ep=2 seq=94 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.560] PAYLOAD_STATE              fn=2 ep=2 seq=57 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.660] PAYLOAD_STATE              fn=1 ep=2 seq=60 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 40.860] PAYLOAD_STATE              fn=3 ep=2 seq=95 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 41.060] PAYLOAD_STATE              fn=2 ep=2 seq=58 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+   ACTIVE held: 6 PAYLOAD_STATE fn 2 in 3 s, states seen ['ACTIVE'], gaps [0.501, 0.501, 0.5, 0.501, 0.5]
+  PASS ACTIVE persisted across the window (renewal duty, nothing else)  -> ['ACTIVE']
+
+=== 5e. DEACTIVATE marker light: EXECUTING while the device puts it out ===
+  [ 41.063] PAYLOAD_OPERATION_STATUS   op=DEACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877442 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 41.063] PAYLOAD_STATE              fn=2 ep=2 seq=59 act=DEACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 41.163] PAYLOAD_STATE              fn=1 ep=2 seq=61 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 41.263] HEARTBEAT                  custom=DEACTIVATING status=4
+  [ 41.363] PAYLOAD_STATE              fn=3 ep=2 seq=96 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 41.566] PAYLOAD_STATE              fn=2 ep=2 seq=60 act=DEACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the stop was accepted as EXECUTING / UNKNOWN, not completed on arrival  -> op=DEACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877442 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS the Function showed DEACTIVATING while stopping  -> DEACTIVATING
+
+=== 5f. the device answers the stop after its own 1.5 s ===
+  [ 41.663] PAYLOAD_STATE              fn=1 ep=2 seq=62 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 41.864] PAYLOAD_STATE              fn=3 ep=2 seq=97 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.065] PAYLOAD_STATE              fn=2 ep=2 seq=61 act=DEACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.164] PAYLOAD_STATE              fn=1 ep=2 seq=63 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.264] HEARTBEAT                  custom=DEACTIVATING status=4
+  [ 42.364] PAYLOAD_STATE              fn=3 ep=2 seq=98 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.564] PAYLOAD_OPERATION_STATUS   op=DEACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877442 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 42.564] PAYLOAD_STATE              fn=2 ep=2 seq=62 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.664] PAYLOAD_STATE              fn=1 ep=2 seq=64 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 42.864] PAYLOAD_STATE              fn=3 ep=2 seq=99 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.065] PAYLOAD_STATE              fn=2 ep=2 seq=63 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.165] PAYLOAD_STATE              fn=1 ep=2 seq=65 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.265] HEARTBEAT                  custom=ARMED status=4
+  [ 43.365] PAYLOAD_STATE              fn=3 ep=2 seq=100 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.565] PAYLOAD_STATE              fn=2 ep=2 seq=64 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.665] PAYLOAD_STATE              fn=1 ep=2 seq=66 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 43.866] PAYLOAD_STATE              fn=3 ep=2 seq=101 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.066] PAYLOAD_STATE              fn=2 ep=2 seq=65 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.166] PAYLOAD_STATE              fn=1 ep=2 seq=67 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the stop completed once the row's stop_duration_usec had run (1.5 s)  -> device clock 1.502 s between EXECUTING and COMPLETED
+  PASS the stopped light landed ARMED (it stays armed)  -> ARMED
+  PASS a CONTINUOUS Function draws no resource: no PAYLOAD_RESOURCE anywhere in the marker-light phase  -> 0 resource frame(s) in the phase
+
+=== 6.1 ACTIVATE grapple (fn 3), row run 0.75 s ===
+  [ 44.167] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=65877443 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 44.167] PAYLOAD_STATE              fn=3 ep=2 seq=102 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.167] PAYLOAD_INHIBIT            fn=1 iid=1 seq=5 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 44.268] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 44.268] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=65877443 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 44.568] PAYLOAD_STATE              fn=2 ep=2 seq=66 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.668] PAYLOAD_STATE              fn=1 ep=2 seq=68 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.668] PAYLOAD_STATE              fn=3 ep=2 seq=103 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 44.969] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=65877443 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 44.969] PAYLOAD_STATE              fn=3 ep=2 seq=104 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 45.069] PAYLOAD_STATE              fn=2 ep=2 seq=67 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 45.169] PAYLOAD_STATE              fn=1 ep=2 seq=69 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 45.269] HEARTBEAT                  custom=ARMED status=4
+  [ 45.469] PAYLOAD_STATE              fn=3 ep=2 seq=105 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+   run 1: ACCEPTED op=ACTIVATE  -> COMPLETED op=ACTIVATE , device clock 0.801 s
+  PASS grapple run 1 completed with SUCCESS  -> op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=65877443 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+
+=== 6.2 ACTIVATE grapple (fn 3), row run 0.75 s ===
+  [ 45.526] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=65877444 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 45.526] PAYLOAD_STATE              fn=3 ep=2 seq=106 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 45.526] PAYLOAD_INHIBIT            fn=1 iid=1 seq=6 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 45.626] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=65877444 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 45.626] PAYLOAD_STATE              fn=2 ep=2 seq=68 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 45.726] PAYLOAD_STATE              fn=1 ep=2 seq=70 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.027] PAYLOAD_STATE              fn=3 ep=2 seq=107 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.127] PAYLOAD_STATE              fn=2 ep=2 seq=69 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.227] PAYLOAD_STATE              fn=1 ep=2 seq=71 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.327] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 46.327] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=65877444 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 46.327] PAYLOAD_STATE              fn=3 ep=2 seq=108 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.627] PAYLOAD_STATE              fn=2 ep=2 seq=70 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.727] PAYLOAD_STATE              fn=1 ep=2 seq=72 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.827] PAYLOAD_STATE              fn=3 ep=2 seq=109 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+   run 2: ACCEPTED op=ACTIVATE  -> COMPLETED op=ACTIVATE , device clock 0.801 s
+  PASS grapple run 2 completed with SUCCESS  -> op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=65877444 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  PASS two repeatable SUCCESS answers from the same INDEFINITE Function  -> device-clock run lengths: ['0.801', '0.801']
+  PASS the INDEFINITE Function never reported the COMPLETED lifecycle state  -> states seen for fn 3: ['ACTIVATING', 'ARMED']
+
+=== 7a. ACTIVATE marker light again (2 s start), 0.4 s in we send the cancel ===
+  [ 46.878] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=2 req=65877445 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 46.878] PAYLOAD_STATE              fn=2 ep=2 seq=71 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 46.878] PAYLOAD_INHIBIT            fn=1 iid=1 seq=7 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 46.979] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877445 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 47.279] PAYLOAD_STATE              fn=1 ep=2 seq=73 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+
+=== 7b. PAYLOAD_OPERATION_CANCEL for that request ===
+  [ 47.281] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNSUPPORTED fn=2 req=65877445 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=3935183856230 preempt=(0,0,0)
+  [ 47.381] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 47.381] PAYLOAD_STATE              fn=2 ep=2 seq=72 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 47.381] PAYLOAD_STATE              fn=3 ep=2 seq=110 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 47.781] PAYLOAD_STATE              fn=1 ep=2 seq=74 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 47.882] PAYLOAD_STATE              fn=2 ep=2 seq=73 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 47.882] PAYLOAD_STATE              fn=3 ep=2 seq=111 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS a cancel of this row's Function is refused UNSUPPORTED at the request's current stage (no dropper Function declares cancel_response_usec)  -> op=ACTIVATE stage=EXECUTING result=UNSUPPORTED fn=2 req=65877445 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=3935183856230 preempt=(0,0,0)
+  PASS the refusal echoed the cancel's own request_time  -> cancel_time_usec=3935183856230
+
+=== 7c. the refused run carries on to its own outcome (2.5 s) ===
+  [ 48.282] PAYLOAD_STATE              fn=1 ep=2 seq=75 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 48.382] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 48.382] PAYLOAD_STATE              fn=2 ep=2 seq=74 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 48.382] PAYLOAD_STATE              fn=3 ep=2 seq=112 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 48.782] PAYLOAD_STATE              fn=1 ep=2 seq=76 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 48.883] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877445 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+  [ 48.883] PAYLOAD_STATE              fn=2 ep=2 seq=75 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 48.883] PAYLOAD_INHIBIT            fn=1 iid=1 seq=8 mid=0 role=NONE state=CLEAR reason=LOCKOUT
+  [ 48.883] PAYLOAD_STATE              fn=3 ep=2 seq=113 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.283] PAYLOAD_STATE              fn=1 ep=2 seq=77 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.383] HEARTBEAT                  custom=ACTIVE status=4
+  [ 49.383] PAYLOAD_STATE              fn=2 ep=2 seq=76 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.383] PAYLOAD_STATE              fn=3 ep=2 seq=114 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.783] PAYLOAD_STATE              fn=1 ep=2 seq=78 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.884] PAYLOAD_STATE              fn=2 ep=2 seq=77 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 49.884] PAYLOAD_STATE              fn=3 ep=2 seq=115 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 50.284] PAYLOAD_STATE              fn=1 ep=2 seq=79 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 50.384] HEARTBEAT                  custom=ACTIVE status=4
+  [ 50.384] PAYLOAD_STATE              fn=2 ep=2 seq=78 act=ACTIVE avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  [ 50.384] PAYLOAD_STATE              fn=3 ep=2 seq=116 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,0) self=DISABLED
+  PASS the run the cancel could not stop completed with SUCCESS  -> no completion
+  PASS no CANCELLING or CANCELLED stage appeared for that key on this row
+
+=== 8. STATUSTEXT over the whole run ===
+   kinds seen: {'COMMAND_ACK': 6, 'HEARTBEAT': 49, 'PAYLOAD_INHIBIT': 8, 'PAYLOAD_OPERATION_STATUS': 23, 'PAYLOAD_RESOURCE': 1, 'PAYLOAD_STATE': 273}
+   STATUSTEXT: never seen - the schedule never went short of capacity, so no rule was suspended or resumed
+
+################ SUMMARY ################
+capture span: 50.59 s, 360 frames total, 4 bad/resync byte(s) (4 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  COMMAND_ACK                    6
+  HEARTBEAT                      49
+  PAYLOAD_INHIBIT                8
+  PAYLOAD_OPERATION_STATUS       23
+  PAYLOAD_RESOURCE               1
+  PAYLOAD_STATE                  273
+  STATUSTEXT: never seen in this capture
+heartbeat count: 49, intervals: [1.0, 1.001, 1.011, 1.005, 1.005, 0.997, 1.001, 1.001, 1.001, 1.003, 1.001, 1.002, 1.0, 1.001, 1.001, 1.004, 1.001, 1.001, 1.001, 1.001, 1.003, 1.001, 1.007, 1.001, 1.001, 1.001, 1.001, 1.011, 1.001, 1.001, 1.001, 1.008, 1.003, 1.001, 1.001, 1.002, 1.0, 1.001, 1.003, 1.001, 1.001, 1.003, 1.001, 1.058, 1.054, 1.001, 1.001, 1.001]
+claims checked: 34, failures: 0 []

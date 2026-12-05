@@ -52,8 +52,14 @@ absence boundary and policed the Response target and the query's spares
       — test_unsupported_and_carrier_only_keep_their_meaning, alongside the untouched
       test_payload_manager_intervals.c::test_unrecognised_command_is_answered_unsupported and
       ::test_integer_carrier_is_answered_long_only.
-- [ ] Capture: a query for a never-raised record answered FAILED, and a fractional interval answered DENIED, as a Client reads them
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a query for a never-raised record answered FAILED, and a fractional interval answered DENIED, as a Client reads them
+      — .scratch/payload-protocol-conformance/bench-capture-bomb-surface-runB2.log steps 3a/3b/3c, read by the
+      bench Client (sys 1 comp 0): REQUEST_MESSAGE PAYLOAD_STATE naming fn 99 and PAYLOAD_INHIBIT naming record 7
+      both answer "COMMAND_ACK cmd=512 result=4(FAILED)" with nothing sent beside them (PASSes), and
+      SET_MESSAGE_INTERVAL PAYLOAD_STATE at 100000.5 us answers "COMMAND_ACK cmd=511 result=2(DENIED)" scheduling
+      nothing (step 3d: "0 state frame(s) in 1.5 s"). Worth the note: the first attempt's 3a/3b read DENIED because
+      the harness itself packed NaN into parameter 5 — bench-capture-bomb-surface-runB.log — the device answering
+      the malformed query per the table, exactly as this ticket's sixth box and c45ee55 pin it.
 
 ## Comments
 

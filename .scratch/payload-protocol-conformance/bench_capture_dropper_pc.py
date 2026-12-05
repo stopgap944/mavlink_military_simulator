@@ -57,8 +57,10 @@ def set_interval(msg_id, interval, fn=0, rec=0, pl=0):
 
 
 def request_message(msg_id, fn=0, rec=0, pl=0):
+    # A query fixes parameters 5 and 6 at zero; only SET_MESSAGE_INTERVAL may
+    # leave 6 at NaN. Sending NaN here is refused, not read as zero.
     return build(CMD, cmd_long(MAV_CMD_REQUEST_MESSAGE, msg_id, pl, fn, rec,
-                               float("nan")))
+                               0.0))
 
 
 def find_status(got, **match):

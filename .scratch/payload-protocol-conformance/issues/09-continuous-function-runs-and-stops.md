@@ -35,8 +35,13 @@ stops on `stop_duration_usec` to ARMED or INACTIVE
 - [x] Which row carries the continuous pattern is recorded in the interface control document
       — ICD §3 Function rows, docs/interface-control-document.md:141: Dropper function 2 `marker-light`,
       `ILLUMINATION`, pattern `CONTINUOUS`, caps 412 with no `RESOURCE`.
-- [ ] Capture: the running state held for a measured interval, then the post-stop state after the stop request
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: the running state held for a measured interval, then the post-stop state after the stop request
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log steps 5c-5f: fn 2 reaches ACTIVE at
+      [37.057] at the end of the measured 2.002 s start; step 5d holds it 3 s with no request at all (PASS "ACTIVE
+      persisted across the window (renewal duty, nothing else) -> ['ACTIVE']"); step 5e's DEACTIVATE answers
+      EXECUTING/UNKNOWN "not completed on arrival" with DEACTIVATING on the wire; step 5f completes it 1.502 s
+      after EXECUTING (PASS against the row's stop_duration_usec) and the Function lands ARMED — "the stopped
+      light landed ARMED (it stays armed)".
 
 ## Comments
 

@@ -32,8 +32,12 @@ its own key naming the live epoch, changes nothing, and the post-pass harness ex
       claim is `probe answered REJECTED / UNSUPPORTED`, and the same step in
       bench_capture_dropper_pc.py; the pre-pass harness records the old COMPLETED/SUCCESS answer it
       replaces (bench-capture-conformance.md §1).
-- [ ] Capture: the probe answered REJECTED with UNSUPPORTED on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: the probe answered REJECTED with UNSUPPORTED on the wire
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log step 1: the operation=NONE probe
+      answers "op=NONE stage=REJECTED result=UNSUPPORTED ... curep=2" (PASS), the refusal names the current epoch
+      for adoption (PASS "requested 0, current 2"), and the probe ran nothing (PASS "no state, resource or inhibit
+      beside the refusal -> 0 state / 0 resource / 0 inhibit"). Re-confirmed on the bomb row:
+      bench-capture-bomb-surface-runB2.log step 1 (curep=4) and bench-capture-bomb-cancel-runB.log step 1 (curep=3).
 
 ## Comments
 

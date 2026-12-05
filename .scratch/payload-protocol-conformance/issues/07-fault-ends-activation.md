@@ -28,7 +28,11 @@ FAILED + FAULT under its own key, with the health reading on the following repor
 - [x] A fault raised between Activations does not fabricate a failure for a request that already completed
       — test_fault_between_activations_invents_no_failure.
 - [ ] Capture: an Activation ended FAILED with FAULT on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+      not shown by the post-pass captures, and left open: all three ran with the fault profile off ("fault profile
+      off" in every log header of .scratch/payload-protocol-conformance/), so nothing landed inside a run to end it
+      — no operation status carries result=FAILED and no report carries FAULT health in any of them. The claim
+      stays host-suite evidence (test_fault_ends_activation.c) until the fault image is captured against a
+      post-pass build; see bench-capture-conformance.md §3.
 
 ## Comments
 

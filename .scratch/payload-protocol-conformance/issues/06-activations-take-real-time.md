@@ -37,8 +37,12 @@ result pairs a receiver will not discard).
 - [x] Mutation check: changing the configured duration changes the tested expectation, so the test proves the number
       — test_the_completion_reads_the_duration_on_its_own_row: the expectation is computed from the
       row's number, so moving the configured duration moves the test and does not merely re-pass.
-- [ ] Capture: the grant-to-completion interval visible on the wire with timestamps
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: the grant-to-completion interval visible on the wire with timestamps
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log step 5c: ACCEPTED at [35.054],
+      EXECUTING at [35.155], COMPLETED/SUCCESS at [37.056] for req=65877441, and the claim PASSes measured —
+      "grant-to-completion matches the row's activation_duration_usec (2.0 s) -> device clock 2.002 s, host
+      arrival 2.002 s (100 ms device tick)". The zero-duration release shows the EXECUTING-at-grant shape (4b)
+      and the grapple's two 0.801 s runs (6.1/6.2) the row's other number, 750 ms plus a tick.
 
 ## Comments
 

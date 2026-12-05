@@ -14,7 +14,7 @@ not vendored).
 
 **Status:** done — implemented and merged in e8f0016 (the base swap itself landed earlier in 699c89c);
 both pins named in the ICD and Events/Component-Information recorded as expressible and
-unimplemented; only the wire-surface capture stays open
+unimplemented; the wire-surface capture landed green in run B2 (bench-capture-bomb-surface-runB2.log)
 
 - [x] The standard half is resolved from mainline definitions by pinned commit and file hash, and the generation step fails loudly when the checkout is not at the pin, the way the military half already does
       — `scripts/generate_dialect.sh` `PINNED_MAVLINK_COMMIT`/`PINNED_MAVLINK_BLOB` verified through
@@ -33,8 +33,16 @@ unimplemented; only the wire-surface capture stays open
       copy did not. The manager answers a request addressed to its requester, and
       `test_payload_manager.c::test_timesync_request_is_answered_on_the_report_clock` gained two assertions
       for it rather than losing one.
-- [ ] One Bench link capture shows the same wire surface as before the swap: heartbeat, Function enumeration, a state report, the Safe separation countdown
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] One Bench link capture shows the same wire surface as before the swap: heartbeat, Function enumeration, a state report, the Safe separation countdown
+      — .scratch/payload-protocol-conformance/bench-capture-bomb-surface-runB2.log (post-pass image at db12b82,
+      19 claims 0 failures): its "wire surface over this run" claim PASSes the set-equality verbatim — "the message
+      set is the set the prior capture recorded for this row (no kind added, none of the intended kinds missing)
+      -> missing: [], extra: []" — and all four named surfaces are on the frames: HEARTBEAT ×25 at 1.0 s intervals;
+      Function enumeration as the wildcard's two PAYLOAD_INFO records (fn 1 command-detonate, fn 2 proximity) plus
+      PAYLOAD_CATALOGUE_STATUS pc=1 fc=2 (step 5); PAYLOAD_STATE ×67 throughout; the Safe separation countdown as
+      PAYLOAD_MEASUREMENT kind=DURATION_REMAINING_S val=26.496 against the row's 30 s window (step 6c). The one
+      documented movement across the swap is TIMESYNC's two added fields: the replies name their requester, 17 and
+      18 bytes, targets (1,0) and (1,17) — steps 4a/4b, recorded as the swap's delta in ICD §14.
 - [x] The interface control document's pinned-dialect section names both halves and both pins
       — ICD §1 "Dialect pin and header generation", docs/interface-control-document.md:32, the table
       at :38 naming both repos, both commits (`6375c34`, `4e2d89b8`) and both definition blobs;
@@ -52,8 +60,9 @@ moved the two definition repositories to `deps/` as submodules, moved the genera
 `deps/generated/include/mavlink/v2.0`, moved the module to `lib/payload_manager/`, and switched the standard
 half from an installed pymavlink copy to pinned mainline. pymavlink now supplies only the generator.
 
-What was left here was the two document items and the capture; e8f0016 landed the documents, so only the
-capture stays open. The capture criterion needs one adjustment the
+What was left here was the two document items and the capture; e8f0016 landed the documents, and
+run B2 (bench-capture-bomb-surface-runB2.log) closed the capture — see the box above. The capture
+criterion needs one adjustment the
 spec did not anticipate: the wire surface is not byte-identical across the swap, because `TIMESYNC` grew two
 fields. A Client that parsed `TIMESYNC` positionally has to be told — e8f0016 says so in ICD §14
 ("What taking the standard half from mainline did to the wire surface").

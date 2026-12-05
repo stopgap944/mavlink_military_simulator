@@ -13,8 +13,9 @@ ticket is where those citations land.
 set, so the documents describe the finished device.
 
 **Status:** done — implemented and merged in 8ba4866; both documents describe the finished device with
-the permitting clause beside every latitude; only the worked transcript's replacement from a post-pass
-capture stays open
+the permitting clause beside every latitude; the worked transcript's replacement landed with the
+post-pass captures — guide §15 keeps the firearm session as the previous feature's lines it is and
+carries a verbatim post-pass excerpt from bench-capture-dropper-runA.log
 
 - [x] Each latitude taken carries the clause that permits it: the accepted stage never mandated; a report may precede its acknowledgement; the last Unit of a multiple-use Function ending completed, stated per row; a Replenished Function lifting to disarmed rather than inactive; the catalogue unavailable with an all-zero manifest digest
       — ICD §10 "Latitude the protocol page only permits",
@@ -48,8 +49,18 @@ capture stays open
       each wait and link number (:147-206), §10's latitude column names the clause per row, §14 cites
       *Querying and Streaming Reports* for the STATUSTEXT rate limit, and §19 opens by naming the
       protocol page as contract and the diagrams as illustration.
-- [ ] The client guide's worked session matches the wire after the pass, its transcript replaced from a post-pass capture
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md. Guide §15 says so in terms: "This transcript is a pre-pass capture, and it stays one" (docs/client-interface-guide.md:557).
+- [x] The client guide's worked session matches the wire after the pass, its transcript replaced from a post-pass capture
+      — settled against the logs, not assumed: every §15 exchange this pass touched re-reads the same on the
+      post-pass wire — wildcard enumeration answering two PAYLOAD_INFO records, catalogue UNAVAILABLE with pc=1
+      fc=2, and the pool pull (bench-capture-bomb-surface-runB2.log step 5); ARM COMPLETED/SUCCESS (step 2b);
+      ACTIVATE EXECUTING then COMPLETED/SUCCESS with the lockout record clearing to CLEAR beside the run
+      (bench-capture-dropper-runA.log 4b, and iid=1 "state=CLEAR" at [28.530]). Guide §15 now says exactly that:
+      its paragraph no longer claims a pre-pass-only status, and the section carries a post-pass transcript
+      verbatim from bench-capture-dropper-runA.log steps 5c-5f, labelled with its log file. The firearm lines
+      themselves stay as the previous feature's session the pass left unmoved — note kept that the drain log
+      does not start at a full magazine — with their drain tail (six spends, EXHAUSTED, WRONG_STATE on a spent
+      store, DISARM) resting where it was written, on the ticket-13 firearm capture, since no post-pass run
+      re-ran it.
 - [x] Nothing in either document contradicts the eight fixes or the latitude list when re-read cold
       — the pre-pass claims are gone from both documents, not reinterpreted: ICD §10 :594-597 ("Two
       readings the earlier tickets logged here are gone, because the device now does what the dialect

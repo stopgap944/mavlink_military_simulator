@@ -40,8 +40,12 @@ and the review (b0af286) exempted the generic stop per § Stops step 8
       the pre-pass run of the same harness, epoch-adopting throughout
       (bench_capture_before_pc.py:97-113, 213), logged exit 0 with 19/19 claims held
       (bench-capture-before-prepass.log).
-- [ ] Capture: a stale-epoch request refused with the current epoch on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a stale-epoch request refused with the current epoch on the wire
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log steps 2a/2b: an ARM grapple naming
+      epoch 0 answers "op=ARM stage=REJECTED result=STALE_INSTANCE ... curep=2" (PASS names the current epoch),
+      and the refusal executed nothing — PASS "staleness ran nothing: grapple stayed DISARMED", 0 state frames —
+      while the identical ARM naming the adopted epoch 2 is COMPLETED/SUCCESS. Re-confirmed on the bomb row:
+      bench-capture-bomb-surface-runB2.log steps 2a/2b (curep=4, "the staleness refusal executed nothing").
 
 ## Comments
 

@@ -40,8 +40,15 @@ landing after — and the review (d7c33be) added the stop-UNSUPPORTED and EXPIRE
       — test_cancel_of_a_request_never_seen_gets_no_status (§ Cancellation step 2: no record, no
       status — silence, not success), and ::test_cancel_of_a_function_that_declares_no_bound_is_unsupported
       for the never-cancellable branch.
-- [ ] Capture: a cancel accepted and then the cancelled status, both on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a cancel accepted and then the cancelled status, both on the wire
+      — .scratch/payload-protocol-conformance/bench-capture-bomb-cancel-runB.log steps C2/C3, on bomb
+      command-detonate (the one shipped Function declaring cancel_response_usec, 500 ms): ACTIVATE req=68080994
+      granted EXECUTING at [4.519], the same-write cancel answered "stage=CANCELLING ... cancel_t=3937125121199"
+      at [4.519] and "stage=CANCELLED result=CANCELLED" at [4.619]; the PASSes hold that those three are every
+      stage the key ever got ("COMPLETED never appeared for that key"), that both cancel answers echoed the
+      cancel's own request_time, and that grant-to-cancelled ran 0.101 s inside the declared 0.5 s bound. The
+      dropper row shows the no-bound branch beside it: UNSUPPORTED refusal, no CANCELLING/CANCELLED anywhere
+      (bench-capture-dropper-runA.log 7b/7c).
 
 ## Comments
 

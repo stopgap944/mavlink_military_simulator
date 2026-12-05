@@ -29,8 +29,12 @@ the suite prove the pattern the generic machinery already honoured
       — ICD §3 Function rows, docs/interface-control-document.md:142: Dropper function 3 `grapple`,
       `CARGO_GRIPPER`, pattern `INDEFINITE`, caps 408 with no `RESOURCE`; §8 states its post-run
       reading (:496).
-- [ ] Capture: two Activations in a row with no completed state and no resource report between them
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: two Activations in a row with no completed state and no resource report between them
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log steps 6.1/6.2: back-to-back ACTIVATEs
+      of grapple (req=65877443, req=65877444) both end COMPLETED/SUCCESS on 0.801 s runs, and the PASS holds the
+      lifecycle reading — "the INDEFINITE Function never reported the COMPLETED lifecycle state -> states seen for
+      fn 3: ['ACTIVATING', 'ARMED']". Nothing resource-wise sits between them: the run's single PAYLOAD_RESOURCE
+      frame is step 4b's release spend (summary: PAYLOAD_RESOURCE 1 over 360 frames).
 
 ## Comments
 

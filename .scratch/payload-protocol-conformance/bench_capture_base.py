@@ -36,6 +36,12 @@ import termios
 import time
 
 PORT = "/dev/cu.usbmodem21213101"
+if not os.path.exists(PORT):
+    # macOS renames the CDC-ACM node after a re-flash, so the recorded name is a
+    # preference rather than a fact. Take whatever the board enumerated as.
+    _found = sorted(glob.glob("/dev/cu.usbmodem*"))
+    if _found:
+        PORT = _found[0]
 STX = 0xFD
 CLIENT_SYS = 1
 CLIENT_COMP = 0

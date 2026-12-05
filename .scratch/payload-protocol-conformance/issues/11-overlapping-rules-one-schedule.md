@@ -41,8 +41,13 @@ stopped a shadowed inhibit/measurement rule burning a report_sequence
       to the tick) and, post-review, ::test_shadowed_inhibit_rule_does_not_burn_report_sequence and
       ::test_shadowed_measurement_rule_does_not_burn_report_sequence (a shadowed pass consumes
       nothing, so no gap with no frame behind it).
-- [ ] Capture: a wildcard rule plus a narrow rule producing one stream on the wire, not two
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a wildcard rule plus a narrow rule producing one stream on the wire, not two
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log steps 3c/3d: rule A (PAYLOAD_STATE
+      fn 2 at 400 ms) measured 13 frames in 5 s alone; after rule B — PAYLOAD_STATE at 400 ms with a wildcard
+      Function, overlapping A on fn 2 — is installed, fn 2 still receives 13 copies in 5 s at median gap 0.400 s,
+      min 0.399 s. PASS verbatim: "overlapping rules still give fn 2 one copy per interval, not two -> 13 vs 13
+      copies, min gap 0.399 s"; copies per Function in the window {1: 13, 2: 13, 3: 20} — the wildcard's extra
+      records stream, no record doubles.
 
 ## Comments
 

@@ -286,7 +286,9 @@ PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=3 
 PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=3 req=1015090717
 ```
 
-The second block is proven at the seam and has not been captured yet (§15). Do not read
+The second block was captured in the post-pass dropper run (§15;
+`.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log`, steps 5c
+and 6.1-6.2). Do not read
 `result=UNKNOWN` alongside `EXECUTING` or `ACCEPTED` as an error either — the result field carries
 nothing until the stage says so. And do not confuse the `COMMAND_ACK` `result=ACCEPTED` (a command
 was accepted) with an operation stage: different message, different vocabulary.
@@ -543,8 +545,10 @@ there rather than copied here. What a client needs out of it:
   and everything typed-profile — actions, properties, bound services, relays. The *Shared Resource
   Exhausted* diagram is typed-profile as well: it draws `STORAGE_INFORMATION`, and the carrier for
   a shared pool of Units on this device is `PAYLOAD_RESOURCE` (§5).
-- The wire-visible halves of the newer rows wait on the two post-pass captures (§15 and contract
-  §17). Proof named against the host suites is in the contract's map.
+- The wire-visible halves of the newer rows were captured by the two post-pass
+  runs (§15 and contract §17); only `STATUSTEXT` suspension and resume still
+  rest on the host suites. Proof named against the host suites is in the
+  contract's map.
 
 ## 15. A worked session, end to end
 
@@ -554,16 +558,41 @@ exhaustion and the refusal vocabulary in one pass. Note the drain log does **not
 magazine: Run A had already spent one unit, and with faults off nothing reboots the device between
 runs, so a client must read the pool rather than assume capacity.
 
-**This transcript is a pre-pass capture, and it stays one.** Replacing it from a post-pass run is
-the part of the conformance pass that did not land: the two bench runs written up in
-`.scratch/payload-protocol-conformance/bench-capture-conformance.md` — run A on the dropper row,
-run B on the bomb row booted twice — were not run, because flashing this board needs a press of
-the program button and nobody was at the machine. Nothing below has been adapted or invented to
-fill the gap, so read it as the shape of a session on the device *before* the pass: a post-pass
-`ACTIVATE` of a Function that declares an activation duration opens with `ACCEPTED` rather than
-`EXECUTING` (§6), and the answers a Client has to handle are wider than this one session shows
-(§6, §8). Until those two runs come back green, the pass's wire-visible claims rest on the host
-suites and on nothing else, and a green `make test` is the half of the gate, not the gate.
+**The transcript below is kept as the pre-pass session it is** — it comes from
+the previous feature, and nothing the conformance pass changed moves what it
+shows: the pool arithmetic, the lockout, the exhaustion refusal and the stage
+vocabulary all re-read the same on the post-pass wire. What this paragraph used
+to claim — that the two bench runs in
+`.scratch/payload-protocol-conformance/bench-capture-conformance.md` were not
+run, and that the pass's wire-visible claims rested on the host suites and
+nothing else — is closed. They have been run against `db12b82` and came back
+green: run A on the dropper row,
+`.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log` (34
+claims, 0 failures), and run B on the bomb row booted twice,
+`bench-capture-bomb-surface-runB2.log` (19 claims, 0 failures; the first
+attempt `bench-capture-bomb-surface-runB.log` failed 6, all of them harness bugs
+against a device that was answering correctly) and
+`bench-capture-bomb-cancel-runB.log` (8 claims, 0 failures). On the wire they
+confirmed the probe refused `REJECTED` + `UNSUPPORTED` naming the epoch to
+adopt; an epoch-0 request refused `STALE_INSTANCE` and executing nothing; a
+repeat replaying the recorded `COMPLETED` + `SUCCESS` at the recorded time; a
+Function with a declared duration opening `ACCEPTED` → `EXECUTING` →
+`COMPLETED` — the marker-light's 2 s start measured 2.002 s, `ACTIVE` held 3 s
+on renewal duty alone, the 1.5 s stop 1.502 s through `DEACTIVATING` back to
+`ARMED`, no `PAYLOAD_RESOURCE` in the phase — and the `INDEFINITE` grapple
+completing twice without the completed lifecycle state; overlapping rules still
+one copy per interval; `TEMPORARILY_REJECTED` on an over-budget install with the
+installed rules still streaming; `CANCELLING` → `CANCELLED` inside the declared
+500 ms bound with `COMPLETED` never appearing for that key; `proximity` acting
+unrequested 5.005 s after its arm with `change_source=FUNCTION`; `FAILED` and
+`DENIED` command results as a Client reads them; and `TIMESYNC` naming its
+requester. So a post-pass `ACTIVATE` of a Function that declares an activation
+duration does open with `ACCEPTED` rather than `EXECUTING` (§6) — captured, not
+predicted. What still rests on host evidence: `STATUSTEXT` — it appeared in none
+of the three runs, because no schedule went short of capacity, so suspension and
+resume with their rate-limited texts remain the `stream_capacity` suites' claim.
+The answers a Client has to handle stay wider than this one session shows (§6,
+§8); the post-pass excerpt after the transcript shows the wider stage ladder.
 
 ```
 open port, drain the backlog burst
@@ -580,6 +609,20 @@ ACTIVATE fn 2  x6                                   -> rem 28 -> 23 -> 18 -> 13 
                                                          the last burst spends the 3 left, not 5)
 ACTIVATE fn 2  again                                -> REJECTED / WRONG_STATE, with rem=0 EXHAUSTED beside it
 DISARM fn 2                                         -> COMPLETED / SUCCESS
+```
+
+A post-pass counterpart, compressed the same way but with the frame lines
+verbatim from `.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log`
+(steps 5c-5f — the marker-light start and stop; the bracketed stamps are host
+arrival, 2.002 s grant-to-completion, 1.502 s EXECUTING-to-COMPLETED stop, `ACTIVE`
+held between them on renewal duty):
+
+```
+[ 35.054] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+[ 35.155] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+[ 37.056] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877441 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+[ 41.063] PAYLOAD_OPERATION_STATUS   op=DEACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=65877442 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
+[ 42.564] PAYLOAD_OPERATION_STATUS   op=DEACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877442 sess=1 redep=2 curep=2 tgt=(1,0) reqp=(1,0) cancel_t=0 preempt=(0,0,0)
 ```
 
 The reusable harness that produced these lines — `bench_capture.py` and its siblings under

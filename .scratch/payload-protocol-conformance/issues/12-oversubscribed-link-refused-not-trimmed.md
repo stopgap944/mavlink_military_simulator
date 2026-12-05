@@ -46,7 +46,15 @@ rate-limited STATUSTEXT; the review (fe79a8f) deleted the decorative reserve fie
 - [x] Mutation check: changing the configured budget changes which intervals are accepted
       — test_changing_the_configured_budget_changes_which_intervals_are_accepted.
 - [ ] Capture: an over-subscribed schedule answered TEMPORARILY_REJECTED, and a status text visible on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+      half shown, and left open for the other half: .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log
+      step 3e answers the 1 ms install "COMMAND_ACK cmd=511 result=1(TEMPORARILY_REJECTED)" (PASS) with the
+      already-installed rules still streaming afterwards (step 3f, rule A at 8 copies in 3 s) — the refusal is
+      wire evidence now. The status text is not: STATUSTEXT appeared in none of the three post-pass logs
+      ("never seen - the schedule never went short of capacity, so no rule was suspended or resumed"), because
+      the over-budget case arrived as the documented refusal on the install rather than as a suspension.
+      Suspension and resume with their rate-limited texts remain host-suite evidence
+      (test_stream_capacity.c::test_resume_needs_the_whole_reservation_and_emits_status_text) until a capture
+      pushes a live schedule into suspension.
 
 ## Comments
 

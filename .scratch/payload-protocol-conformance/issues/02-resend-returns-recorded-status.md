@@ -40,8 +40,12 @@ production time, and the compared field set was completed after review in 040b33
 - [x] The operation-record capacity is raised to hold outcomes for a resending link, and stays documented as a capacity rather than contract
       — PM_MAX_OPERATION_RECORDS 16 (raised from 4), lib/payload_manager/payload_manager.h:43,
       commented "capacity, not a protocol contract (Repeated Requests and Records)".
-- [ ] Capture: a resend after the final status is answered with the recorded status on the wire
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: a resend after the final status is answered with the recorded status on the wire
+      — .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log steps 4c/4d: the Client lets the final
+      COMPLETED of ACTIVATE req=65877439 go uncollected for 1.5 s, then sends the identical request. Exactly one
+      status frame answers — "op=ACTIVATE stage=COMPLETED result=SUCCESS ... req=65877439" (PASS: "exactly one,
+      COMPLETED / SUCCESS") — carrying the RECORDED time: PASS "recorded 465922000 us, replay 465922000 us", and
+      no duplicate pair (PASS: "no EXECUTING and no pool report on the repeat", 0 resource frames).
 
 ## Comments
 

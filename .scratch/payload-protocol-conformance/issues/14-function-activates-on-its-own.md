@@ -38,8 +38,13 @@ armed after its 5 s detection wait, spends a Unit, and reports itself as the cau
       table (:173, 5,000,000); proximity is a Function with its own arming exactly as
       docs/adr/0004-modes-are-functions-with-per-function-arming.md requires — the act starts from its
       own ARMED state, no Mode-level shortcut.
-- [ ] Capture: an unrequested state change on the wire, attributed to the Function
-      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] Capture: an unrequested state change on the wire, attributed to the Function
+      — .scratch/payload-protocol-conformance/bench-capture-bomb-surface-runB2.log step 6b: fn 2 moves
+      ARMED→ACTIVATING→COMPLETED with no operation request at all for 7 s, the moving frames carrying
+      "chg=FUNCTION chg_req=(0,0)" (PASS "the unrequested change names the Function as its cause, not the
+      client"), arriving 5.005 s from the arm report — PASS against the row's self_activation_delay_usec of
+      5,000,000 — and the act spent the store with "PAYLOAD_RESOURCE fn=2 ... rem=0 cap=1 state=EXHAUSTED"
+      beside it (PASS). The first attempt had this claim reading 3.003 s on a harness anchoring bug, not a slow device.
 
 ## Comments
 

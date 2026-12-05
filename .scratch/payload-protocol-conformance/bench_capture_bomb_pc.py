@@ -67,8 +67,10 @@ def set_interval(msg_id, interval, fn=0, rec=0, pl=0, p6=float("nan")):
 
 
 def request_message(msg_id, fn=0, rec=0, pl=0):
+    # A query fixes parameters 5 and 6 at zero; only SET_MESSAGE_INTERVAL may
+    # leave 6 at NaN. Sending NaN here is refused, not read as zero.
     return build(CMD, cmd_long(MAV_CMD_REQUEST_MESSAGE, msg_id, pl, fn, rec,
-                               float("nan")))
+                               0.0))
 
 
 def find_status(got, **match):
@@ -199,9 +201,9 @@ def surface(cap):
 
 
 def self_activation(cap, epoch):
+    armed_from = len(cap.master)
     cap.step("6a. ARM proximity (the row's SELF_ACTIVATING Function)",
              [req(ARM, FN_PROXIMITY, 4, epoch=epoch)], 1.5)
-    armed_from = len(cap.master)
     got = cap.watch("6b. no operation request at all for %.1f s - past the row's "
                     "%.0f s self_activation_delay" % (SELF_DELAY + 2.0, SELF_DELAY),
                     SELF_DELAY + 2.0)

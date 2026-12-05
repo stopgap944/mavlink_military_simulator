@@ -986,22 +986,46 @@ off); evidence in `.scratch/generic-payload-manager/bench-capture-signing.md` an
   is left for the integrator to fill. That makes it a proof of the wire mechanism, not of key
   distribution, which §15 already keeps out of scope.
 
-**Not yet proven on the wire — the conformance pass.** Every bench capture named above was taken
-before this pass, so each one shows the answers the pass replaced. The pass's own wire evidence
-does not exist yet: the two post-pass runs written up in
-`.scratch/payload-protocol-conformance/bench-capture-conformance.md` — run A on the dropper row,
-and run B on the bomb row booted twice — were not run, because flashing this board needs a press
-of the program button and nobody was at the machine. That file's one new capture is the pre-pass
-run, plus three dress rehearsals of the post-pass scripts against the old image, whose failures
-are the pass's intended changes. So these claims rest on the host suites and on nothing else:
-that `STATUSTEXT` reaches the wire at all; that a Client reads the probe as `UNSUPPORTED` and an
-epoch-0 request as `STALE_INSTANCE`; that `FAILED`, `DENIED` and `TEMPORARILY_REJECTED` are what a
-`COMMAND_ACK` carries; that `EXECUTING`, `CANCELLING` and a measured `CONTINUOUS` or `INDEFINITE`
-interval arrive as the model says. **A green `make test` is the half of the gate, not the gate**:
-the pass is accepted when run A and run B come back green against the tip images.
+**The conformance pass, on the wire.** Every bench capture named above was taken
+before this pass, so each one shows the answers the pass replaced. The pass's own
+wire evidence exists now: the two post-pass runs written up in
+`.scratch/payload-protocol-conformance/bench-capture-conformance.md` were run
+against the tip images at `db12b82` and came back green — run A on the dropper
+row, `bench-capture-dropper-runA.log`, 34 claims and 0 failures, and run B on
+the bomb row booted twice, `bench-capture-bomb-surface-runB2.log` at 19 claims /
+0 failures and `bench-capture-bomb-cancel-runB.log` at 8 / 0. (The first surface
+attempt, `bench-capture-bomb-surface-runB.log`, failed 6 claims; all six were
+harness bugs — a NaN packed into a query parameter the selector table fixes at
+zero, and a mis-taken timing anchor — and the device was answering correctly
+throughout, untouched between the failed attempt and the rerun.) On the wire
+they show: a Client reads the probe as `REJECTED` + `UNSUPPORTED` naming the
+epoch to adopt, and an epoch-0 request as `STALE_INSTANCE` naming the current
+epoch with nothing executed; a repeat replays the recorded stage, result and
+recorded time; `EXECUTING` arrives on the stages, as do the measured
+`CONTINUOUS` intervals (2.002 s start, 1.502 s stop through `DEACTIVATING` to
+`ARMED`, `ACTIVE` held 3 s on renewal duty alone, no `PAYLOAD_RESOURCE` in the
+phase) and the `INDEFINITE` runs (two 0.801 s `SUCCESS` runs, the lifecycle
+`COMPLETED` never); `CANCELLING` then `CANCELLED` inside the declared 500 ms
+bound with `COMPLETED` never appearing for that key; overlapping rules giving
+each record one copy per interval; `FAILED`, `DENIED` and `TEMPORARILY_REJECTED`
+as what a `COMMAND_ACK` actually carries; the self-activating `proximity` acting
+5.005 s after its arm with `change_source=FUNCTION`; and `TIMESYNC` naming its
+requester, at 17 and 18 bytes — the message set of the bomb row is what the
+prior capture recorded for it, no kind added and none missing. Two claims still
+rest on the host suites alone: `STATUSTEXT` appeared in none of the three runs —
+the over-budget case arrived as the refusal on the install, and the schedule
+never went short of capacity, so suspension and resumption with their
+rate-limited texts remain `stream_capacity` evidence, not wire evidence — and an
+Activation ended `FAILED` + `FAULT` by a fault landing inside its interval,
+because all three captures ran with the fault profile off. **A green
+`make test` was the half of the gate; with these three logs it is the whole of
+it** — run A and run B came back green against the tip images.
 
-That is the only hardware work this contract carries. What remains undetermined by *design* is
-what §18 lists, and that is a short list, not a backlog of unverified behaviour.
+The only hardware work that sentence carried is therefore done. The two
+observations still waiting — the `STATUSTEXT` notices and the fault-ended
+Activation — wait on bench time, not on decisions: what remains undetermined by
+*design* is what §18 lists, and that is a short list, not a backlog of
+unverified behaviour.
 
 ## 18. Left open
 
@@ -1034,11 +1058,11 @@ files are tracked.
 | `<svg>/19-arming-lockout-countdown.svg` | LOCKOUT record carrying a remaining-time measurement; countdown reaches zero while the record is still `ACTIVE` | bomb run streamed the window 27.49→23.49 s under a rule and refused an `ARM` while it held; the `CLEAR`-then-`ARM`-accepted pair is firearm run B |
 | `<svg>/04-overlapping-streams.svg` | overlapping rules, and the note "one schedule each": the faster rule wins while both are installed, and removing it leaves the wildcard | seam: `stream_rule_resolution` — the shorter rule's visit emits the record and the longer rule holds it back, so one observation, one `report_sequence` |
 | `<svg>/05-removing-a-rule-after-its-target-is-gone.svg` | a rule installs even when its selectors match no Function; removal answers `ACCEPTED` | seam: rule installation and removal by identical entry, `-1` to remove, `0` for default |
-| `<svg>/06-stream-limits.svg` | a rate the budget cannot take refused with `TEMPORARILY_REJECTED` and existing rules unchanged, then a whole rule suspended and resumed, each with its `STATUSTEXT` | seam: `stream_capacity`. The `STATUSTEXT` itself has never been seen on the wire, so that half of this row waits on §17 |
+| `<svg>/06-stream-limits.svg` | a rate the budget cannot take refused with `TEMPORARILY_REJECTED` and existing rules unchanged, then a whole rule suspended and resumed, each with its `STATUSTEXT` | seam: `stream_capacity`. `STATUSTEXT` was seen in none of the three post-pass runs either — the over-budget install was refused outright and no schedule went short of capacity — so that half of this row still rests on the seam (§17) |
 | `<svg>/09-wildcard-query-too-large.svg` | a query whose replies would not fit the spare budget inside the reply window refused, sending nothing | seam: `stream_capacity`. On the shipped rows' 200 frame/s budget it needs a nearly full schedule to trip |
 | `<svg>/11-non-safe-state-kept-current.svg` | the Renewal duty keeping a live Function current, and a suspended rule announcing itself | seam: `payload_manager_renewal` and `stream_capacity`; the renewal cadence itself was captured on the firearm image |
 | `<svg>/14-indefinitely-repeatable-operation.svg` | a Function that repeats without limit and is never spent | seam: `indefinite_never_completes`, on the dropper's `grapple` |
-| `<svg>/15-continuous-operation.svg` | start, `ACTIVE` while it runs, stop, and no resource traffic at all | seam: `continuous_operation`, on the dropper's `marker-light`; the measured 2 s start and 1.5 s stop are a post-pass capture claim (§17) |
+| `<svg>/15-continuous-operation.svg` | start, `ACTIVE` while it runs, stop, and no resource traffic at all | seam: `continuous_operation`, on the dropper's `marker-light`; the measured 2 s start and 1.5 s stop were captured in run A (§17) |
 | `<svg>/16-function-that-activates-without-a-request.svg` | a Self-activating Function acting on its own account, and being reported as doing so | seam: `self_activating_function`, on bomb `proximity` with its 5 s detection wait |
 | `<svg>/23-restart-during-a-request.svg`, `<svg>/27-payload-replaced-during-a-request.svg` | a stale-epoch request refused, and an accepted request ending when the Instance goes away | seam: `stale_instance_refused` and `epochs_restart` — refused `STALE_INSTANCE`, and `FAILED` + `STALE_INSTANCE` for a run the old Instance had accepted |
 | `<svg>/25-instance-monotonic-time-basis.svg` | the TIMESYNC estimate, the instance-monotonic basis, the probe answering with the current Instance | the echo is captured: `tc1=0` asked, `tc1=4660 ts1=1784683000000` answered; the probe answers `REJECTED` + `UNSUPPORTED` and names the current epoch (§7) |
