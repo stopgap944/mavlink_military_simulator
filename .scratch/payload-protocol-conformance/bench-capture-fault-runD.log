@@ -1,0 +1,57 @@
+# Bench capture - dropper row, fault image (FAILED + FAULT)
+# image: build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# strike schedule: every Instance strikes 16758802 us after its first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000]); marker-light ACTIVATING window 2.0 s; no STATUSTEXT on the fault path
+
+---- attempt 1: attached /dev/cu.usbmodem101 ----
+== drained 5 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 3, 'PAYLOAD_INHIBIT': 2}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.157] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765051280 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.257] HEARTBEAT                  custom=DISARMED status=4
+  [  2.258] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED, naming the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765051280 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+   epoch 1, device clock 3.951 s; next strike due at device 16.759 s; grant planned 15.759 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.162] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765051281 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.262] HEARTBEAT                  custom=DISARMED status=4
+  [  4.263] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765051281 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.664] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765051282 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.664] PAYLOAD_STATE              fn=2 ep=1 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.165] PAYLOAD_STATE              fn=2 ep=1 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.265] HEARTBEAT                  custom=ARMED status=4
+  [  5.665] PAYLOAD_STATE              fn=2 ep=1 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  6.166] PAYLOAD_STATE              fn=2 ep=1 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  PASS the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765051282 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+=== SHOT: ACTIVATE marker light, 1.0 s before the strike ===
+  [ 13.022] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=2 req=765051283 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 13.022] PAYLOAD_STATE              fn=2 ep=1 seq=18 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 13.022] PAYLOAD_INHIBIT            fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 13.122] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=2 req=765051283 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 13.323] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 13.523] PAYLOAD_STATE              fn=2 ep=1 seq=19 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.023] PAYLOAD_STATE              fn=2 ep=1 seq=20 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.123] PAYLOAD_STATE              fn=1 ep=1 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.124] PAYLOAD_STATE              fn=2 ep=1 seq=21 act=ACTIVATING avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.124] PAYLOAD_STATE              fn=3 ep=1 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 14.124] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [ 14.124] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=FAILED result=FAULT fn=2 req=765051283 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 14.124] PAYLOAD_STATE              fn=2 ep=1 seq=22 act=ARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 14.324] HEARTBEAT                  custom=DISARMED status=4
+  [ 15.325] HEARTBEAT                  custom=DISARMED status=4
+  [ 16.326] HEARTBEAT                  custom=DISARMED status=4
+  PASS the run took the REJECTED-free path: ACCEPTED, then EXECUTING  -> acc=True exe=True rej=none
+  PASS the strike ended the run FAILED / FAULT under its own key  -> no FAILED status
+   FAILED at device time 16.917 s (grant 15.816 s, lead 1.101 s against the recomputed strike schedule)
+Traceback (most recent call last):
+  File "/Users/user/Documents/evan_projects/teensy_mavlink/.scratch/payload-protocol-conformance/bench_capture_fault_pc.py", line 307, in <module>
+    main()
+  File "/Users/user/Documents/evan_projects/teensy_mavlink/.scratch/payload-protocol-conformance/bench_capture_fault_pc.py", line 275, in main
+    % (faulth[0][2]["observation_time_usec"] / 1e6)) if faulth else lost)
+       ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: string indices must be integers, not 'str'

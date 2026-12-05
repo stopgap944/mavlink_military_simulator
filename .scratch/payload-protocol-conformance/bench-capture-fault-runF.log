@@ -1,0 +1,36 @@
+# Bench capture - dropper row, fault image (FAILED + FAULT)
+# image: build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# strike schedule: every Instance strikes 16758802 us after its first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000]); marker-light ACTIVATING window 2.0 s; no STATUSTEXT on the fault path
+
+---- attempt 1: attached /dev/cu.usbmodem101 ----
+== drained 10 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 8, 'PAYLOAD_INHIBIT': 1, 'PAYLOAD_STATE': 1}
+   bad/resync bytes: 23
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.157] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765672555 sess=1 redep=0 curep=37 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.758] PAYLOAD_STATE              fn=1 ep=37 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  1.758] PAYLOAD_STATE              fn=2 ep=37 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  1.758] PAYLOAD_STATE              fn=3 ep=37 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  1.758] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [  1.959] HEARTBEAT                  custom=DISARMED status=4
+  [  2.960] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED, naming the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765672555 sess=1 redep=0 curep=37 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+   epoch 37, device clock 625.224 s; next strike due at device 636.834 s; grant planned 635.834 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.159] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765672566 sess=1 redep=0 curep=38 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.959] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765672566 sess=1 redep=0 curep=38 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.660] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=2 req=765672567 sess=1 redep=37 curep=38 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.960] HEARTBEAT                  custom=DISARMED status=4
+  [  5.961] HEARTBEAT                  custom=DISARMED status=4
+Traceback (most recent call last):
+  File "/Users/user/Documents/evan_projects/teensy_mavlink/.scratch/payload-protocol-conformance/bench_capture_fault_pc.py", line 332, in <module>
+    main()
+  File "/Users/user/Documents/evan_projects/teensy_mavlink/.scratch/payload-protocol-conformance/bench_capture_fault_pc.py", line 231, in main
+    % (epoch, st[0][2]["current_instance_epoch"]))
+              ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'current_instance_epoch'

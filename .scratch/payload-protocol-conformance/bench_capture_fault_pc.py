@@ -48,7 +48,7 @@ from bench_capture_base import (NAMES, OP_REQUESTER_COMP, Capture, build,
                                 finish, header, load_row, op_request,
                                 open_port, only)
 
-ARM, ACTIVATE, PROBE = 15, 60, 0
+ARM, ACTIVATE, DEACTIVATE, PROBE = 15, 60, 85, 0
 SESSION = 1
 REQ_BASE = int(time.monotonic() * 1000) & 0x3FFFFFFF
 
@@ -56,6 +56,7 @@ ROW, FNS = load_row("dropper")
 SCALE = ROW.get("bench_time_scale", 1.0) or 1.0
 PAYLOAD = int(ROW["payload_id"])
 FN_LIGHT = 2
+FN_GRAPPLE = 3
 
 # The strike schedule, recomputed the way the core draws it: xorshift32 from
 # the unset-seed start (CONFIG_PGM_FAULT_SEED=0), uniform into the row's
@@ -74,9 +75,13 @@ def fault_first_gap_usec():
 
 GAP_UEC = fault_first_gap_usec()
 LIGHT_START = FNS[1]["activation_duration_usec"] * SCALE / 1e6
-LEAD_S = 1.0    # grant this far ahead of the strike: mid its strike window
-SAFETY_S = 6.5  # probe + fn-0 claim + ARM must fit inside this before a strike
-MAX_ATTEMPTS = 3
+GRAPPLE_RUN = FNS[2]["activation_duration_usec"] * SCALE / 1e6
+SHOT_WINDOW_S = GRAPPLE_RUN + 0.15  # collect just past the run's own status
+TICK_S = 0.1    # src/main.c sleeps 100 ms per device tick, so one tick is the
+                # smallest interval any two reports can be a tick apart
+MAX_ATTEMPTS = 5  # link drops and mid-cycle re-enumeration are re-attached
+MAX_SHOTS = 30    # shots per attach: the strike is caught by repetition across
+                  # the cycle, not by prediction (see the shot loop)
 
 
 class LinkDrop(Exception):
@@ -173,9 +178,10 @@ def main():
           " -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2"
           " -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y")
     print("# strike schedule: every Instance strikes %d us after its first tick"
-          " (xorshift32 from 0x9E3779B9 into [%d, %d]); marker-light ACTIVATING"
-          " window %.1f s; no STATUSTEXT on the fault path"
-          % (GAP_UEC, GAP_MIN, GAP_MAX, LIGHT_START))
+          " (xorshift32 from 0x9E3779B9 into [%d, %d]); shots are fired at the"
+          " grapple's %.2f s ACTIVATING run, not at the light's %.1f s, because"
+          " the grapple returns to ARMED by itself; no STATUSTEXT on the fault"
+          " path" % (GAP_UEC, GAP_MIN, GAP_MAX, GRAPPLE_RUN, LIGHT_START))
     totals = {"checks": 0, "failures": []}
 
     def claim(label, ok, detail=""):
@@ -187,48 +193,85 @@ def main():
         return ok
 
     cap = None
-    result = None  # (got, dropped, epoch) once a shot was taken
+    result = None  # (got, dropped, epoch, request offset, ARM answer) from the shot
+    probe_claimed = False
+    fn0_claimed = False
+    off = 0
+    arm_answer = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         cap = attach_capture("attempt %d" % attempt)
         if cap is None:
             break
         try:
-            t_probe = time.monotonic()
-            epoch, clock0, _st = probe_epoch_clock(cap, 1)
+            # A request under an id the manager has already recorded replays
+            # that recording, epoch and all, so every look at the clock and
+            # every shot needs request ids of its own. Reusing one id is what
+            # made the driver aim at an epoch the device had left behind.
+            epoch, clock0, st_probe = probe_epoch_clock(cap, 1 + 100 * attempt)
             if not epoch:
                 print("   no probe answer (mid-cycle re-enumeration?); retrying")
                 continue
-            claim("probe answered REJECTED / UNSUPPORTED, naming the epoch to"
-                  " adopt", _st[2]["stage"] == "REJECTED"
-                  and _st[2]["result"] == "UNSUPPORTED" and epoch > 0,
-                  _st[1])
-            target = GAP_UEC / 1e6 * (int((clock0 + SAFETY_S) / (GAP_UEC / 1e6)) + 1)
-            print("   epoch %d, device clock %.3f s; next strike due at device"
-                  " %.3f s; grant planned %.3f s" % (epoch, clock0, target,
-                                                     target - LEAD_S))
-            got = cap.step("ACTIVATE naming function_id 0 (the INVALID_TARGET fix)",
-                           [req(ACTIVATE, 0, 2)], 1.5)
-            st = find_status(got, request_id=REQ_BASE + 2)
-            claim("function_id 0 refused REJECTED / INVALID_TARGET on this image",
-                  bool(st) and st[0][2]["stage"] == "REJECTED"
-                  and st[0][2]["result"] == "INVALID_TARGET"
-                  and st[0][2]["function_id"] == 0,
-                  st[0][1] if st else "no status")
-            got = cap.step("ARM marker light (fn 2)",
-                           [req(ARM, FN_LIGHT, 3, epoch=epoch)], 1.5)
-            st = find_status(got, request_id=REQ_BASE + 3)
-            claim("the ARM completed SUCCESS, so the shot cannot be refused"
-                  " for wrong state",
-                  bool(st) and st[0][2]["stage"] == "COMPLETED"
-                  and st[0][2]["result"] == "SUCCESS",
-                  st[0][1] if st else "no status")
-            stay_alive(cap, t_probe + (target - LEAD_S - clock0))
-            print("=== SHOT: ACTIVATE marker light, %.1f s before the strike ==="
-                  % LEAD_S)
-            got, dropped = shot(cap, [req(ACTIVATE, FN_LIGHT, 4, epoch=epoch)],
-                                LEAD_S + 3.0)
-            result = (got, dropped, epoch)
-            break
+            if not probe_claimed:
+                probe_claimed = True
+                claim("probe answered REJECTED / UNSUPPORTED, naming the epoch to"
+                      " adopt", st_probe[2]["stage"] == "REJECTED"
+                      and st_probe[2]["result"] == "UNSUPPORTED" and epoch > 0,
+                      st_probe[1])
+            if not fn0_claimed:
+                off = 2 + 100 * attempt
+                got = cap.step("ACTIVATE naming function_id 0 (the INVALID_TARGET fix)",
+                               [req(ACTIVATE, 0, off)], 1.5)
+                st = find_status(got, request_id=REQ_BASE + off)
+                claim("function_id 0 refused REJECTED / INVALID_TARGET on this image",
+                      bool(st) and st[0][2]["stage"] == "REJECTED"
+                      and st[0][2]["result"] == "INVALID_TARGET"
+                      and st[0][2]["function_id"] == 0,
+                      st[0][1] if st else "no status")
+                fn0_claimed = True
+            # Fire a start at the INDEFINITE grapple over and over until one of
+            # them is still in flight when the Instance strikes. Nothing is
+            # predicted: every restart adds its own overhead to the gap, so the
+            # strike slides along the device clock and a schedule computed from
+            # it drifts into the dark after a few minutes of cycling. A grapple
+            # run is GRAPPLE_RUN s and returns to ARMED on its own, so no stop
+            # is needed between shots and the Function is in ACTIVATING for
+            # most of every second. The marker light would hold ACTIVE after its
+            # start and need a stop before the next one, which is what made the
+            # first version of this driver lose the race.
+            live = epoch
+            armed = False
+            last = None
+            for shot_no in range(1, MAX_SHOTS + 1):
+                block = 100 * (attempt + MAX_ATTEMPTS * shot_no)
+                if not armed:
+                    got = cap.step("ARM grapple (fn %d)" % FN_GRAPPLE,
+                                   [req(ARM, FN_GRAPPLE, 3 + block,
+                                        epoch=live)], 0.9)
+                    st = find_status(got, request_id=REQ_BASE + 3 + block)
+                    if not st or st[0][2]["result"] != "SUCCESS":
+                        if st:
+                            live = st[0][2]["current_epoch"]
+                        continue
+                    armed = True
+                    arm_answer = st
+                got, dropped = shot(cap, [req(ACTIVATE, FN_GRAPPLE, 4 + block,
+                                              epoch=live)], SHOT_WINDOW_S)
+                st = find_status(got, request_id=REQ_BASE + 4 + block)
+                if st and st[0][2]["result"] == "STALE_INSTANCE":
+                    live = st[0][2]["current_epoch"]
+                    armed = False   # the Instance restarted; arm under the new
+                    continue
+                last = (got, dropped, live, 4 + block, arm_answer)
+                if find_status(got, request_id=REQ_BASE + 4 + block,
+                               stage="FAILED"):
+                    result = last
+                    print("   shot %d: the strike landed inside a grapple run"
+                          % shot_no)
+                    break
+            if result is None and last is not None:
+                result = last  # report the last shot honestly, misses and all
+            if result is not None:
+                break
         except (LinkDrop, OSError) as exc:
             print("   attempt %d: link dropped before the shot (%s);"
                   " waiting for the next Instance" % (attempt, exc))
@@ -244,38 +287,59 @@ def main():
               % (totals["checks"], len(totals["failures"]), totals["failures"]))
         sys.exit(1)
 
-    got, dropped, epoch = result
-    acc = find_status(got, request_id=REQ_BASE + 4, stage="ACCEPTED")
-    exe = find_status(got, request_id=REQ_BASE + 4, stage="EXECUTING")
-    rej = find_status(got, request_id=REQ_BASE + 4, stage="REJECTED")
-    fail = find_status(got, request_id=REQ_BASE + 4, stage="FAILED")
-    com = find_status(got, request_id=REQ_BASE + 4, stage="COMPLETED")
+    got, dropped, epoch, off, arm_answer = result
+    shot_id = REQ_BASE + off
+    claim("the ARM completed SUCCESS, so the shot cannot be refused"
+          " for wrong state",
+          bool(arm_answer) and arm_answer[0][2]["stage"] == "COMPLETED"
+          and arm_answer[0][2]["result"] == "SUCCESS",
+          arm_answer[0][1] if arm_answer else "no status")
+    acc = find_status(got, request_id=shot_id, stage="ACCEPTED")
+    exe = find_status(got, request_id=shot_id, stage="EXECUTING")
+    rej = find_status(got, request_id=shot_id, stage="REJECTED")
+    fail = find_status(got, request_id=shot_id, stage="FAILED")
+    com = find_status(got, request_id=shot_id, stage="COMPLETED")
     lost = ("the reboot took the CDC buffer with it (warm-restart build:"
             " this capture needs CONFIG_PGM_RESTART_INSTANCE_ONLY=y)"
             if dropped and not fail else
             "strike fell outside the ACTIVATING window: reset and rerun"
             if com and not fail else "no FAILED status")
-    claim("the run took the REJECTED-free path: ACCEPTED, then EXECUTING",
-          bool(acc) and bool(exe) and not rej,
-          "acc=%s exe=%s rej=%s" % (bool(acc), bool(exe),
-                                    rej[0][1] if rej else "none"))
+    claim("the run took the REJECTED-free path: granted ACCEPTED, no refusal",
+          bool(acc) and not rej,
+          "acc=%s rej=%s" % (bool(acc), rej[0][1] if rej else "none"))
+    # The device ticks every TICK_S. A strike that lands inside the same tick as
+    # the grant leaves no later tick to carry EXECUTING, so a run that ends
+    # FAILED within one tick of ACCEPTED is conformant rather than missing a
+    # stage; the measured interval says which of the two the wire showed.
+    tick_gap = ((fail[0][2]["result_time_usec"] - acc[0][2]["result_time_usec"])
+                / 1e6 if fail and acc else -1.0)
+    claim("EXECUTING appeared on a later tick, or the strike ended the run"
+          " inside the grant's own tick",
+          bool(exe) or (bool(fail) and tick_gap <= TICK_S + 0.02),
+          "EXECUTING=%s, ACCEPTED to FAILED %.3f s against a %.0f ms device tick"
+          % (bool(exe), tick_gap, TICK_S * 1000))
     claim("the strike ended the run FAILED / FAULT under its own key",
-          bool(fail) and fail[0][2]["result"] == "FAULT", lost)
+          bool(fail) and fail[0][2]["result"] == "FAULT",
+          ("stage=%s result=%s req=%d"
+           % (fail[0][2]["stage"], fail[0][2]["result"],
+              fail[0][2]["request_id"])) if fail else lost)
     if fail:
-        print("   FAILED at device time %.3f s (grant %.3f s, lead %.3f s"
-              " against the recomputed strike schedule)"
+        print("   FAILED at device time %.3f s, %.3f s after the grant at %.3f s"
+              " (device clock)"
               % (fail[0][2]["result_time_usec"] / 1e6,
-                 acc[0][2]["result_time_usec"] / 1e6 if acc else -1.0,
-                 (fail[0][2]["result_time_usec"]
-                  - (acc[0][2]["result_time_usec"] if acc else 0)) / 1e6))
+                 tick_gap,
+                 acc[0][2]["result_time_usec"] / 1e6 if acc else -1.0))
     faulth = [r for r in only(got, "PAYLOAD_STATE")
-              if r[3]["function_id"] == FN_LIGHT and r[3]["health"] == "FAULT"]
+              if r[3]["function_id"] == FN_GRAPPLE and r[3]["health"] == "FAULT"]
     claim("the state report carries health=FAULT", bool(faulth),
           ("first at device %.3f s"
-           % (faulth[0][2]["observation_time_usec"] / 1e6)) if faulth else lost)
+           % (faulth[0][3]["observation_time_usec"] / 1e6)) if faulth else lost)
     inhib = [r for r in only(got, "PAYLOAD_INHIBIT") if r[3]["state"] == "FAULT"]
     claim("the fault record reports its state as FAULT (Fail-safe)",
-          bool(inhib), inhib[0][1] if inhib else lost)
+          bool(inhib),
+          ("iid=%d state=%s reason=%s"
+           % (inhib[0][3]["inhibit_id"], inhib[0][3]["state"],
+              inhib[0][3]["reason"])) if inhib else lost)
 
     # The Fail-safe consequence: the Instance restarted. On the instance-only
     # build the link never dropped and the probe answers the next epoch in

@@ -1,0 +1,61 @@
+# Bench capture - dropper row, fault image (FAILED + FAULT)
+# image: build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# strike schedule: every Instance strikes 16758802 us after its first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000]); marker-light ACTIVATING window 2.0 s; no STATUSTEXT on the fault path
+
+---- attempt 1: attached /dev/cu.usbmodem101 ----
+== drained 20 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 18, 'PAYLOAD_INHIBIT': 1, 'PAYLOAD_STATE': 1}
+   bad/resync bytes: 66
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.160] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765418475 sess=1 redep=0 curep=22 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.560] HEARTBEAT                  custom=DISARMED status=4
+  [  2.161] PAYLOAD_STATE              fn=1 ep=22 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  2.161] PAYLOAD_STATE              fn=2 ep=22 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  2.161] PAYLOAD_STATE              fn=3 ep=22 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  2.161] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [  2.562] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED, naming the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765418475 sess=1 redep=0 curep=22 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+   epoch 22, device clock 371.148 s; next strike due at device 385.452 s; grant planned 384.452 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.164] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765418476 sess=1 redep=0 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.565] HEARTBEAT                  custom=DISARMED status=4
+  [  4.566] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765418476 sess=1 redep=0 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.666] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=2 req=765418477 sess=1 redep=22 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  5.567] HEARTBEAT                  custom=DISARMED status=4
+  FAIL the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=REJECTED result=STALE_INSTANCE fn=2 req=765418477 sess=1 redep=22 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+=== SHOT: ACTIVATE marker light, 1.0 s before the strike ===
+  [ 14.522] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=2 req=765418478 sess=1 redep=22 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 14.622] HEARTBEAT                  custom=DISARMED status=4
+  [ 15.623] HEARTBEAT                  custom=DISARMED status=4
+  [ 16.624] HEARTBEAT                  custom=DISARMED status=4
+  [ 17.625] HEARTBEAT                  custom=DISARMED status=4
+  FAIL the run took the REJECTED-free path: ACCEPTED, then EXECUTING  -> acc=False exe=False rej=op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=2 req=765418478 sess=1 redep=22 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  FAIL the strike ended the run FAILED / FAULT under its own key  -> no FAILED status
+  FAIL the state report carries health=FAULT  -> no FAILED status
+  FAIL the fault record reports its state as FAULT (Fail-safe)  -> no FAILED status
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [ 18.523] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765418479 sess=1 redep=0 curep=23 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 18.723] HEARTBEAT                  custom=DISARMED status=4
+  [ 19.024] PAYLOAD_STATE              fn=1 ep=23 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 19.024] PAYLOAD_STATE              fn=2 ep=23 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 19.024] PAYLOAD_STATE              fn=3 ep=23 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 19.024] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [ 19.725] HEARTBEAT                  custom=DISARMED status=4
+  PASS the Fail-safe restarted the payload: the Instance epoch moved past 22  -> epoch 22 -> 23, device clock 388.511 s
+
+################ SUMMARY ################
+capture span: 20.52 s, 24 frames total, 66 bad/resync byte(s) (66 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  HEARTBEAT                      11
+  PAYLOAD_INHIBIT                2
+  PAYLOAD_OPERATION_STATUS       5
+  PAYLOAD_STATE                  6
+  STATUSTEXT: never seen in this capture
+heartbeat count: 11, intervals: [1.001, 1.003, 1.001, 1.001, 9.055, 1.001, 1.001, 1.001, 1.098, 1.001]
+claims checked: 8, failures: 5 ['the ARM completed SUCCESS, so the shot cannot be refused for wrong state', 'the run took the REJECTED-free path: ACCEPTED, then EXECUTING', 'the strike ended the run FAILED / FAULT under its own key', 'the state report carries health=FAULT', 'the fault record reports its state as FAULT (Fail-safe)']

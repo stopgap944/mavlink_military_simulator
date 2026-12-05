@@ -1,0 +1,150 @@
+# Bench capture - dropper row, suspend/resume on the fault-capable build
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem101
+# image: the board runs build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y, signing off)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# branch tip: 4f8b8c0 on spec/payload-protocol-conformance
+# row: payload 12 'dropper', bench_time_scale 1.00, budget 6 fps, reserve 0 fps, wildcard inventory 4, safe separation 2.0 s
+#   fn 1 release: pattern 51, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 2 marker-light: pattern 85, activation 2000000 us, stop 1500000 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+#   fn 3 grapple: pattern 60, activation 750000 us, stop 0 us, self_activation_delay 0 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-05 12:15:15 EST
+# trigger arithmetic: two 400000 ms rules cost 5.0 fps against the row's 6 fps budget; the interval-0 install then restores the 500000 ms default (2.0 fps), and the same poll's capacity pass suspends the newest rule
+== drained 25 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 18, 'PAYLOAD_INHIBIT': 3, 'PAYLOAD_STATE': 4}
+   bad/resync bytes: 70
+
+=== 1. probe: operation=NONE (adopts the epoch) ===
+  [  1.260] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=768657487 sess=1 redep=0 curep=214 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.561] HEARTBEAT                  custom=DISARMED status=4
+  [  2.561] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED naming the epoch  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=768657487 sess=1 redep=0 curep=214 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== 2. ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  2.766] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=768657488 sess=1 redep=0 curep=214 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.568] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=768657488 sess=1 redep=0 curep=214 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== 3a. install rule A: PAYLOAD_STATE fn 2 at 400 ms ===
+  [  4.270] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [  4.571] HEARTBEAT                  custom=DISARMED status=4
+  [  4.671] PAYLOAD_STATE              fn=2 ep=214 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  5.071] PAYLOAD_STATE              fn=2 ep=214 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS rule A accepted (2.5 fps fits the 6 fps budget)  -> COMMAND_ACK
+
+=== 3b. install rule B: PAYLOAD_STATE fn 3 at 400 ms ===
+  [  5.273] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [  5.473] PAYLOAD_STATE              fn=2 ep=214 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  5.573] HEARTBEAT                  custom=DISARMED status=4
+  [  5.673] PAYLOAD_STATE              fn=3 ep=214 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  5.874] PAYLOAD_STATE              fn=2 ep=214 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  6.074] PAYLOAD_STATE              fn=3 ep=214 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  6.275] PAYLOAD_STATE              fn=2 ep=214 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS rule B accepted too (5.0 fps total, still inside the budget)  -> COMMAND_ACK
+
+=== 3c. both rules stream, no capacity pressure yet (3 s) ===
+  [  6.475] PAYLOAD_STATE              fn=3 ep=214 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  6.575] HEARTBEAT                  custom=DISARMED status=4
+  [  6.675] PAYLOAD_STATE              fn=2 ep=214 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  6.875] PAYLOAD_STATE              fn=3 ep=214 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  7.075] PAYLOAD_STATE              fn=2 ep=214 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  7.276] PAYLOAD_STATE              fn=3 ep=214 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  7.476] PAYLOAD_STATE              fn=2 ep=214 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  7.576] HEARTBEAT                  custom=DISARMED status=4
+  [  7.676] PAYLOAD_STATE              fn=3 ep=214 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  7.876] PAYLOAD_STATE              fn=2 ep=214 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  8.076] PAYLOAD_STATE              fn=3 ep=214 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  8.277] PAYLOAD_STATE              fn=2 ep=214 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  8.477] PAYLOAD_STATE              fn=3 ep=214 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  8.577] HEARTBEAT                  custom=DISARMED status=4
+  [  8.677] PAYLOAD_STATE              fn=2 ep=214 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  8.877] PAYLOAD_STATE              fn=3 ep=214 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  9.078] PAYLOAD_STATE              fn=2 ep=214 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  9.278] PAYLOAD_STATE              fn=3 ep=214 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS both rules stream (each >= 5 copies in 3 s)  -> fn2=7 fn3=8, 0 capacity STATUSTEXT
+
+=== 4a. install fn 1 at interval 0 (restore default, unchecked) ===
+  [  9.279] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [  9.279] STATUSTEXT                 sev=4 'payload stream rule suspended'
+  [  9.480] PAYLOAD_STATE              fn=2 ep=214 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  9.580] HEARTBEAT                  custom=DISARMED status=4
+  [  9.680] PAYLOAD_STATE              fn=3 ep=214 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  9.880] PAYLOAD_STATE              fn=2 ep=214 seq=14 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.081] PAYLOAD_STATE              fn=3 ep=214 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.281] PAYLOAD_STATE              fn=2 ep=214 seq=15 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS the interval-0 install is ACCEPTED: the check charges it at its own 0 interval, not at the 500000 ms default  -> COMMAND_ACK
+
+=== 4b. the same poll's capacity pass suspends the newest rule (2.5 s) ===
+  [ 10.481] PAYLOAD_STATE              fn=3 ep=214 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.581] HEARTBEAT                  custom=DISARMED status=4
+  [ 10.681] PAYLOAD_STATE              fn=2 ep=214 seq=16 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.882] PAYLOAD_STATE              fn=3 ep=214 seq=14 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.982] PAYLOAD_STATE              fn=1 ep=214 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.982] PAYLOAD_STATE              fn=2 ep=214 seq=17 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.982] PAYLOAD_STATE              fn=3 ep=214 seq=15 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 10.982] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [ 11.083] PAYLOAD_STATE              fn=2 ep=215 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 11.283] PAYLOAD_STATE              fn=3 ep=215 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 11.484] PAYLOAD_STATE              fn=2 ep=215 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 11.584] HEARTBEAT                  custom=DISARMED status=4
+  [ 11.684] PAYLOAD_STATE              fn=3 ep=215 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 11.884] PAYLOAD_STATE              fn=2 ep=215 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 12.085] PAYLOAD_STATE              fn=3 ep=215 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 12.285] PAYLOAD_STATE              fn=2 ep=215 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 12.485] PAYLOAD_STATE              fn=3 ep=215 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 12.585] HEARTBEAT                  custom=DISARMED status=4
+  [ 12.685] PAYLOAD_STATE              fn=2 ep=215 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended' - it rides the install's own ACK batch, because the capacity pass runs at the end of the poll that took the command  -> 'payload stream rule suspended' at 9.279 s, install ack 9.279 s
+   fn 2 gaps while fn 1 is dark: [0.402, 0.4, 0.4, 0.401, 0.4] s
+
+=== 5a. remove rule B (fn 3, interval -1): room again ===
+  [ 12.792] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 12.792] STATUSTEXT                 sev=6 'payload stream rule resumed'
+  [ 12.792] PAYLOAD_STATE              fn=1 ep=215 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 13.095] PAYLOAD_STATE              fn=2 ep=215 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 13.293] PAYLOAD_STATE              fn=1 ep=215 seq=2 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 13.494] PAYLOAD_STATE              fn=2 ep=215 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 13.594] HEARTBEAT                  custom=DISARMED status=4
+  [ 13.794] PAYLOAD_STATE              fn=1 ep=215 seq=3 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS the removal accepted  -> COMMAND_ACK
+
+=== 5b. the removal's capacity pass resumes fn 1 (2.5 s) ===
+  [ 13.894] PAYLOAD_STATE              fn=2 ep=215 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 14.295] PAYLOAD_STATE              fn=2 ep=215 seq=9 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 14.295] PAYLOAD_STATE              fn=1 ep=215 seq=4 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 14.595] HEARTBEAT                  custom=DISARMED status=4
+  [ 14.695] PAYLOAD_STATE              fn=2 ep=215 seq=10 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 14.795] PAYLOAD_STATE              fn=1 ep=215 seq=5 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 15.095] PAYLOAD_STATE              fn=2 ep=215 seq=11 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 15.296] PAYLOAD_STATE              fn=1 ep=215 seq=6 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 15.496] PAYLOAD_STATE              fn=2 ep=215 seq=12 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 15.596] HEARTBEAT                  custom=DISARMED status=4
+  [ 15.796] PAYLOAD_STATE              fn=1 ep=215 seq=7 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 15.896] PAYLOAD_STATE              fn=2 ep=215 seq=13 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 16.297] PAYLOAD_STATE              fn=2 ep=215 seq=14 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 16.297] PAYLOAD_STATE              fn=1 ep=215 seq=8 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  PASS resume STATUSTEXT: severity INFO (6), text 'payload stream rule resumed' - it rides the removal's own ACK batch  -> 'payload stream rule resumed' at 12.792 s, removal ack 12.792 s
+  PASS the suspended rule scheduled nothing between the WARNING and the INFO while fn 2 and fn 3 kept streaming (fault-change frames excluded: the device emits them from dark rules too)  -> dark for 3.513 s: fn1=0 fn2=9 fn3=8 scheduled frame(s)
+  PASS the resumed rule streams again at its default (~500 ms) while fn 2 continues and fn 3 has stopped  -> fn1=5 fn2=7 fn3=0
+   fn 1 gaps after resume (default stream): [0.5, 0.501, 0.5, 0.501] s, median 0.500 s
+
+=== 6a. remove the remaining rules (fn 2, fn 1) ===
+  [ 16.299] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 16.299] COMMAND_ACK                cmd=511 result=0(ACCEPTED) tgt=(1,0)
+  [ 16.599] HEARTBEAT                  custom=DISARMED status=4
+  PASS both removals accepted  -> COMMAND_ACK
+
+=== 6b. nothing streams after the removal (1.5 s) ===
+  [ 17.600] HEARTBEAT                  custom=DISARMED status=4
+  [ 18.601] HEARTBEAT                  custom=DISARMED status=4
+  PASS the schedule is quiet again (fault-change frames and a restart's fresh-epoch reports excluded)  -> 0 state frame(s) of the live epoch after the removal
+
+################ SUMMARY ################
+capture span: 18.81 s, 88 frames total, 70 bad/resync byte(s) (70 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  COMMAND_ACK                    6
+  HEARTBEAT                      18
+  PAYLOAD_INHIBIT                1
+  PAYLOAD_OPERATION_STATUS       2
+  PAYLOAD_STATE                  59
+  STATUSTEXT                     2
+heartbeat count: 18, intervals: [1.0, 1.006, 1.003, 1.003, 1.001, 1.001, 1.001, 1.003, 1.002, 1.003, 1.001, 1.008, 1.001, 1.001, 1.003, 1.001, 1.001]
+claims checked: 13, failures: 0 []

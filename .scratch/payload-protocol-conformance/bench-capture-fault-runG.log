@@ -1,0 +1,160 @@
+# Bench capture - dropper row, fault image (FAILED + FAULT)
+# image: build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# strike schedule: every Instance strikes 16758802 us after its first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000]); marker-light ACTIVATING window 2.0 s; no STATUSTEXT on the fault path
+
+---- attempt 1: attached /dev/cu.usbmodem101 ----
+== drained 3 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 2, 'PAYLOAD_INHIBIT': 1}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.157] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  2.158] HEARTBEAT                  custom=DISARMED status=4
+  [  3.159] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED, naming the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+   epoch 39, device clock 651.122 s; next strike due at device 670.352 s; grant planned 669.352 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.160] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698465 sess=1 redep=0 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.162] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698465 sess=1 redep=0 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.665] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698466 sess=1 redep=39 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.665] PAYLOAD_STATE              fn=2 ep=39 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.166] HEARTBEAT                  custom=ARMED status=4
+  [  5.166] PAYLOAD_STATE              fn=2 ep=39 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.667] PAYLOAD_STATE              fn=2 ep=39 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  PASS the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698466 sess=1 redep=39 curep=39 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+=== SHOT: ACTIVATE marker light, 1.0 s before the strike ===
+  [ 19.446] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=2 req=765698467 sess=1 redep=39 curep=40 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.247] HEARTBEAT                  custom=DISARMED status=4
+  [ 21.248] HEARTBEAT                  custom=DISARMED status=4
+  [ 22.249] HEARTBEAT                  custom=DISARMED status=4
+  [ 23.250] HEARTBEAT                  custom=DISARMED status=4
+   the Instance struck before the grant landed; re-aiming
+
+---- attempt 2: attached /dev/cu.usbmodem101 ----
+== drained 1 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 1}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.162] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=40 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.863] HEARTBEAT                  custom=DISARMED status=4
+  [  2.865] HEARTBEAT                  custom=DISARMED status=4
+  [  3.164] PAYLOAD_STATE              fn=1 ep=40 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.164] PAYLOAD_STATE              fn=2 ep=40 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.164] PAYLOAD_STATE              fn=3 ep=40 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.165] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+   epoch 40, device clock 674.577 s; next strike due at device 687.111 s; grant planned 686.111 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.166] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698475 sess=1 redep=0 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.867] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698475 sess=1 redep=0 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.672] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=2 req=765698476 sess=1 redep=40 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.872] HEARTBEAT                  custom=DISARMED status=4
+  [  5.873] HEARTBEAT                  custom=DISARMED status=4
+   the Instance struck between the probe and the ARM (named 40, device at 41); re-aiming
+
+---- attempt 3: attached /dev/cu.usbmodem101 ----
+== drained 1 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 1}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.160] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.760] HEARTBEAT                  custom=DISARMED status=4
+  [  2.761] HEARTBEAT                  custom=DISARMED status=4
+   epoch 41, device clock 680.752 s; next strike due at device 703.870 s; grant planned 702.870 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.163] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698485 sess=1 redep=0 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.764] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698485 sess=1 redep=0 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.668] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698486 sess=1 redep=41 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.668] PAYLOAD_STATE              fn=2 ep=41 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  4.768] HEARTBEAT                  custom=ARMED status=4
+  [  5.169] PAYLOAD_STATE              fn=2 ep=41 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.669] PAYLOAD_STATE              fn=2 ep=41 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.769] HEARTBEAT                  custom=ARMED status=4
+  [  6.170] PAYLOAD_STATE              fn=2 ep=41 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  PASS the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698486 sess=1 redep=41 curep=41 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+=== SHOT: ACTIVATE marker light, 1.0 s before the strike ===
+  [ 23.333] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=2 req=765698487 sess=1 redep=41 curep=42 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 23.834] HEARTBEAT                  custom=DISARMED status=4
+  [ 24.835] HEARTBEAT                  custom=DISARMED status=4
+  [ 25.836] HEARTBEAT                  custom=DISARMED status=4
+  [ 26.837] HEARTBEAT                  custom=DISARMED status=4
+   the Instance struck before the grant landed; re-aiming
+
+---- attempt 4: attached /dev/cu.usbmodem101 ----
+== drained 1 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 1}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.160] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=42 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.560] HEARTBEAT                  custom=DISARMED status=4
+  [  2.561] HEARTBEAT                  custom=DISARMED status=4
+   epoch 42, device clock 708.088 s; next strike due at device 720.628 s; grant planned 719.628 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.161] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698495 sess=1 redep=0 curep=42 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.361] PAYLOAD_STATE              fn=1 ep=42 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.361] PAYLOAD_STATE              fn=2 ep=42 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.361] PAYLOAD_STATE              fn=3 ep=42 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  3.361] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [  3.561] HEARTBEAT                  custom=DISARMED status=4
+  [  4.562] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698495 sess=1 redep=0 curep=42 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.666] PAYLOAD_OPERATION_STATUS   op=ARM stage=REJECTED result=STALE_INSTANCE fn=2 req=765698496 sess=1 redep=42 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  5.567] HEARTBEAT                  custom=DISARMED status=4
+   the Instance struck between the probe and the ARM (named 42, device at 43); re-aiming
+
+---- attempt 5: attached /dev/cu.usbmodem101 ----
+== drained 1 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 1}
+   bad/resync bytes: 0
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.157] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=765698454 sess=1 redep=0 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.457] HEARTBEAT                  custom=DISARMED status=4
+  [  2.458] HEARTBEAT                  custom=DISARMED status=4
+   epoch 43, device clock 714.255 s; next strike due at device 737.387 s; grant planned 736.387 s
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.161] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698505 sess=1 redep=0 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.462] HEARTBEAT                  custom=DISARMED status=4
+  [  4.463] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=765698505 sess=1 redep=0 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM marker light (fn 2) ===
+  [  4.667] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698506 sess=1 redep=43 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.667] PAYLOAD_STATE              fn=2 ep=43 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.167] PAYLOAD_STATE              fn=2 ep=43 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.468] HEARTBEAT                  custom=ARMED status=4
+  [  5.668] PAYLOAD_STATE              fn=2 ep=43 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  6.169] PAYLOAD_STATE              fn=2 ep=43 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  PASS the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=765698506 sess=1 redep=43 curep=43 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+=== SHOT: ACTIVATE marker light, 1.0 s before the strike ===
+  [ 23.349] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=2 req=765698507 sess=1 redep=43 curep=44 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 23.549] HEARTBEAT                  custom=DISARMED status=4
+  [ 24.550] HEARTBEAT                  custom=DISARMED status=4
+  [ 25.551] HEARTBEAT                  custom=DISARMED status=4
+  [ 26.552] HEARTBEAT                  custom=DISARMED status=4
+   the Instance struck before the grant landed; re-aiming
+  FAIL reached a shot inside a strike window  -> 5 attempts, no straddle
+
+################ SUMMARY ################
+capture span: 27.35 s, 17 frames total, 0 bad/resync byte(s) (0 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  HEARTBEAT                      9
+  PAYLOAD_OPERATION_STATUS       4
+  PAYLOAD_STATE                  4
+  STATUSTEXT: never seen in this capture
+heartbeat count: 9, intervals: [1.001, 1.004, 1.001, 1.005, 18.081, 1.001, 1.001, 1.001]
+claims checked: 10, failures: 1 ['reached a shot inside a strike window']

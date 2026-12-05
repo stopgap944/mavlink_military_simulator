@@ -1,26 +1,39 @@
 #!/usr/bin/env python3
-"""Dropper row on the short-capacity image: one installed Stream rule that
-gets SUSPENDED and then RESUMED, each with its STATUSTEXT - the ticket 12
-outcome the wire has not witnessed yet.
+"""Dropper row: one installed Stream rule that gets SUSPENDED and then
+RESUMED, each with its STATUSTEXT - the ticket 12 outcome, told as runA's
+wire log actually showed it.
 
-Run against the capacity image (CONFIG_PGM_PAYLOAD_DROPPER=y, faults off),
-built from the row that carries a 6 fps periodic budget and a 500 ms default
-PAYLOAD_STATE stream. The trigger is the row's own arithmetic: two 400 ms
-rules cost 5 fps and fit; a third rule installed at interval 0 is accepted
-(the install-time check charges it at its own zero interval, not at the
-default it resolves to), schedules at the 500 ms default, and the capacity
-pass on the next tick finds 7 fps against the 6 fps budget. It suspends the
-most recently installed rule - fn 1's - with a WARNING STATUSTEXT; removing
-fn 3 lets the schedule fit again and the rule resumes with an INFO one. The
-STATUSTEXT rate limit is 1 s, so the removal waits behind a window longer
-than that.
+Run against a dropper-row board (CONFIG_PGM_PAYLOAD_DROPPER=y): the row
+carries a 6 fps periodic budget and a 500 ms default PAYLOAD_STATE stream.
+The trigger is the row's own arithmetic: two 400 ms rules cost 5 fps and
+fit; a third rule installed at interval 0 is accepted (the install-time
+check charges it at its own zero interval, not at the default it resolves
+to) and schedules at the 500 ms default. The capacity pass runs at the end
+of the same poll that handled the command, so the over-budget load is found
+at once: the newest rule - fn 1's - is suspended, and the WARNING STATUSTEXT
+rides the install's own ACK batch (runA: both at 9.305 s) rather than
+arriving a tick later where a watch window would see it. Removing fn 3 lets
+the schedule fit again on the removal's own poll and the rule resumes with
+an INFO one riding that ACK (both at 12.819 s). So both STATUSTEXTs are
+asserted against the whole capture, ordered against their commands' ACKs,
+not inside a watch window. The rate limit is 1 s, so the removal waits
+behind a window longer than that.
+
+The board under test is the fault-capable dropper build (profile 2,
+CONFIG_PGM_RESTART_INSTANCE_ONLY=y): a strike mid-capture raises a burst of
+health=FAULT change frames - emitted for every function, dark rules
+included - and restarts the Instance on the spot: epoch +1, link alive,
+installed rules (the suspended one included) surviving, which is why runA's
+resume still fired after the 104 -> 105 restart. Fault-change frames are
+excluded from every schedule count here; the dark interval is measured
+between the WARNING and the INFO timestamps on the whole capture.
 
 Every claim is checked against the numbers on the payload table row itself
 (load_row() reads pm_config_dropper), not against numbers invented here.
 The script only captures: it changes nothing beyond the rules it installs
 and removes.
 
-Usage: python3 bench_capture_suspend_pc.py > bench-capture-suspend-runA.log 2>&1
+Usage: python3 bench_capture_suspend_pc.py > bench-capture-suspend-runB.log 2>&1
 Exit code 0 = every labelled claim was seen on the wire.
 """
 import re
@@ -92,18 +105,34 @@ def states_for(got, fn):
     return [r for r in only(got, "PAYLOAD_STATE") if r[3]["function_id"] == fn]
 
 
+def sched_states(got, fn):
+    """PAYLOAD_STATE frames of fn that are scheduled stream reports. The
+    fault path emits a change frame for every function - a dark, suspended
+    rule included - so FAULT/UNAVAILABLE frames say nothing about what the
+    schedule is doing and are excluded."""
+    return [r for r in states_for(got, fn)
+            if r[3]["health"] != "FAULT" and r[3]["avail"] != "UNAVAILABLE"]
+
+
+def sched_states_between(got, fn, t0, t1):
+    return [r for r in sched_states(got, fn) if t0 < r[0] < t1]
+
+
 def main():
     fd = open_port()
     cap = Capture(fd)
-    header("Bench capture - dropper row, short-capacity image (suspend/resume)",
-           "build/teensy40-suspend/zephyr/zephyr.hex (CONFIG_PGM_PAYLOAD_DROPPER=y,"
-           " fault profile off, signing off)",
-           "west build -b teensy40 -d build/teensy40-suspend --pristine=always --"
-           " -DCONFIG_PGM_PAYLOAD_DROPPER=y",
+    header("Bench capture - dropper row, suspend/resume on the fault-capable build",
+           "the board runs build/teensy40-fault/zephyr/zephyr.hex (dropper,"
+           " FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y,"
+           " signing off)",
+           "west build -b teensy40 -d build/teensy40-fault --pristine=always --"
+           " -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2"
+           " -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y",
            ROW, FNS, row="dropper")
     print("# trigger arithmetic: two %d ms rules cost %.1f fps against the"
           " row's %d fps budget; the interval-0 install then restores the"
-          " %d ms default (%.1f fps) and tips it over"
+          " %d ms default (%.1f fps), and the same poll's capacity pass"
+          " suspends the newest rule"
           % (RULE_INTERVAL_US, 2 * 1e6 / RULE_INTERVAL_US, BUDGET,
              DEFAULT_STATE_UEC, 1e6 / DEFAULT_STATE_UEC))
     cap.drain(1.0)
@@ -144,7 +173,7 @@ def main():
               only(got, "COMMAND_ACK")[-1][1] if only(got, "COMMAND_ACK")
               else "no ack")
     w1 = cap.watch("3c. both rules stream, no capacity pressure yet (3 s)", 3.0)
-    n1, m1 = len(states_for(w1, FN_LIGHT)), len(states_for(w1, FN_GRAPPLE))
+    n1, m1 = len(sched_states(w1, FN_LIGHT)), len(sched_states(w1, FN_GRAPPLE))
     cap.check("both rules stream (each >= 5 copies in 3 s)",
               n1 >= 5 and m1 >= 5 and not texts(w1, SEV_WARNING)
               and not texts(w1, SEV_INFO),
@@ -160,20 +189,21 @@ def main():
               ack_accepted(got),
               only(got, "COMMAND_ACK")[-1][1] if only(got, "COMMAND_ACK")
               else "no ack")
-    w2 = cap.watch("4b. the next tick suspends the newest rule (2.5 s)", 2.5)
-    susp = texts(w2, SEV_WARNING)
-    cap.check("suspension STATUSTEXT: severity WARNING (4), text %r"
+    t_tip = only(got, "COMMAND_ACK")[-1][0] if only(got, "COMMAND_ACK") else 0.0
+    w2 = cap.watch("4b. the same poll's capacity pass suspends the newest"
+                   " rule (2.5 s)", 2.5)
+    susp = [r for r in texts(cap.master, SEV_WARNING) if r[0] >= t_tip]
+    t_warn = susp[0][0] if susp else None
+    cap.check("suspension STATUSTEXT: severity WARNING (4), text %r - it"
+              " rides the install's own ACK batch, because the capacity pass"
+              " runs at the end of the poll that took the command"
               % SUSPEND_TEXT,
               bool(susp) and susp[0][3]["text"] == SUSPEND_TEXT,
-              susp[0][1] if susp else "no WARNING capacity STATUSTEXT")
-    n2, m2, k2 = len(states_for(w2, FN_LIGHT)), len(states_for(w2, FN_GRAPPLE)), \
-        len(states_for(w2, FN_RELEASE))
-    cap.check("the suspended rule (fn 1) schedules nothing while the other"
-              " two keep streaming",
-              k2 == 0 and n2 >= 4 and m2 >= 4,
-              "fn1=%d fn2=%d fn3=%d in the window" % (k2, n2, m2))
+              "%r at %.3f s, install ack %.3f s" % (susp[0][3]["text"],
+                                                    t_warn, t_tip)
+              if susp else "no WARNING capacity STATUSTEXT")
     print("   fn 2 gaps while fn 1 is dark: %s s" % gaps(
-        [r[0] for r in states_for(w2, FN_LIGHT)]))
+        [r[0] for r in sched_states(w2, FN_LIGHT)]))
 
     # ---- 5. the resume: make room, the suspended rule comes back ----
     got = cap.step("5a. remove rule B (fn 3, interval -1): room again",
@@ -182,14 +212,34 @@ def main():
     cap.check("the removal accepted", ack_accepted(got),
               only(got, "COMMAND_ACK")[-1][1] if only(got, "COMMAND_ACK")
               else "no ack")
-    w3 = cap.watch("5b. the next tick resumes fn 1 (2.5 s)", 2.5)
-    res = texts(w3, SEV_INFO)
-    cap.check("resume STATUSTEXT: severity INFO (6), text %r" % RESUME_TEXT,
+    t_room = only(got, "COMMAND_ACK")[-1][0] if only(got, "COMMAND_ACK") else 0.0
+    w3 = cap.watch("5b. the removal's capacity pass resumes fn 1 (2.5 s)", 2.5)
+    res = [r for r in texts(cap.master, SEV_INFO)
+           if t_warn is not None and r[0] > t_warn and r[0] >= t_room]
+    t_info = res[0][0] if res else None
+    cap.check("resume STATUSTEXT: severity INFO (6), text %r - it rides the"
+              " removal's own ACK batch" % RESUME_TEXT,
               bool(res) and res[0][3]["text"] == RESUME_TEXT,
-              res[0][1] if res else "no INFO capacity STATUSTEXT")
-    k3 = states_for(w3, FN_RELEASE)
-    n3 = len(states_for(w3, FN_LIGHT))
-    m3 = len(states_for(w3, FN_GRAPPLE))
+              "%r at %.3f s, removal ack %.3f s" % (res[0][3]["text"],
+                                                    t_info, t_room)
+              if res else "no INFO capacity STATUSTEXT")
+    if t_info is not None:
+        d1 = sched_states_between(cap.master, FN_RELEASE, t_warn, t_info)
+        d2 = sched_states_between(cap.master, FN_LIGHT, t_warn, t_info)
+        d3 = sched_states_between(cap.master, FN_GRAPPLE, t_warn, t_info)
+        cap.check("the suspended rule scheduled nothing between the WARNING"
+                  " and the INFO while fn 2 and fn 3 kept streaming"
+                  " (fault-change frames excluded: the device emits them"
+                  " from dark rules too)",
+                  not d1 and len(d2) >= 4 and len(d3) >= 4,
+                  "dark for %.3f s: fn1=%d fn2=%d fn3=%d scheduled frame(s)"
+                  % (t_info - t_warn, len(d1), len(d2), len(d3)))
+    else:
+        cap.check("the suspended rule scheduled nothing between the WARNING"
+                  " and the INFO", False, "no INFO to measure against")
+    k3 = sched_states(w3, FN_RELEASE)
+    n3 = len(sched_states(w3, FN_LIGHT))
+    m3 = len(sched_states(w3, FN_GRAPPLE))
     cap.check("the resumed rule streams again at its default (~500 ms) while"
               " fn 2 continues and fn 3 has stopped",
               len(k3) >= 3 and n3 >= 4 and m3 <= 1,
@@ -207,11 +257,18 @@ def main():
     cap.check("both removals accepted", ack_accepted(got),
               only(got, "COMMAND_ACK")[-1][1] if only(got, "COMMAND_ACK")
               else "no ack")
+    ep_live = max(max([r[3]["instance_epoch"]
+                       for r in sched_states(cap.master, fn)], default=epoch)
+                  for fn in (FN_RELEASE, FN_LIGHT, FN_GRAPPLE))
     w4 = cap.watch("6b. nothing streams after the removal (1.5 s)", 1.5)
-    cap.check("the schedule is quiet again",
-              not only(w4, "PAYLOAD_STATE"),
-              "%d state frame(s) after the removal"
-              % len(only(w4, "PAYLOAD_STATE")))
+    quiet = [r for r in only(w4, "PAYLOAD_STATE")
+             if r[3]["health"] != "FAULT" and r[3]["avail"] != "UNAVAILABLE"
+             and r[3]["instance_epoch"] == ep_live]
+    cap.check("the schedule is quiet again (fault-change frames and a"
+              " restart's fresh-epoch reports excluded)",
+              not quiet,
+              "%d state frame(s) of the live epoch after the removal"
+              % len(quiet))
 
     finish(cap)
 

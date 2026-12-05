@@ -1,0 +1,200 @@
+# Bench capture - dropper row, fault image (FAILED + FAULT)
+# image: build/teensy40-fault/zephyr/zephyr.hex (dropper, FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y)
+# build: west build -b teensy40 -d build/teensy40-fault --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+# strike schedule: every Instance strikes 16758802 us after its first tick (xorshift32 from 0x9E3779B9 into [6000000, 25000000]); shots are fired at the grapple's 0.75 s ACTIVATING run, not at the light's 2.0 s, because the grapple returns to ARMED by itself; no STATUSTEXT on the fault path
+
+---- attempt 1: attached /dev/cu.usbmodem101 ----
+== drained 19 backlog frame(s) in the first 1.0 s: {'HEARTBEAT': 17, 'PAYLOAD_INHIBIT': 1, 'PAYLOAD_STATE': 1}
+   bad/resync bytes: 49
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [  1.166] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=766429909 sess=1 redep=0 curep=82 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.566] HEARTBEAT                  custom=DISARMED status=4
+  [  2.567] HEARTBEAT                  custom=DISARMED status=4
+  PASS probe answered REJECTED / UNSUPPORTED, naming the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=766429909 sess=1 redep=0 curep=82 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ACTIVATE naming function_id 0 (the INVALID_TARGET fix) ===
+  [  3.176] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=766429910 sess=1 redep=0 curep=82 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  3.576] HEARTBEAT                  custom=DISARMED status=4
+  [  4.577] HEARTBEAT                  custom=DISARMED status=4
+  PASS function_id 0 refused REJECTED / INVALID_TARGET on this image  -> op=ACTIVATE stage=REJECTED result=INVALID_TARGET fn=0 req=766429910 sess=1 redep=0 curep=82 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM grapple (fn 3) ===
+  [  4.685] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=3 req=766430411 sess=1 redep=82 curep=82 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  4.686] PAYLOAD_STATE              fn=3 ep=82 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.185] PAYLOAD_STATE              fn=3 ep=82 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.585] HEARTBEAT                  custom=ARMED status=4
+  [  5.585] PAYLOAD_STATE              fn=1 ep=82 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  5.585] PAYLOAD_STATE              fn=2 ep=82 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [  5.585] PAYLOAD_STATE              fn=3 ep=82 seq=3 act=ARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  5.585] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [  5.585] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=REJECTED result=STALE_INSTANCE fn=3 req=766430412 sess=1 redep=82 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== ARM grapple (fn 3) ===
+  [  6.496] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=3 req=766430911 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  6.496] PAYLOAD_STATE              fn=3 ep=83 seq=1 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  6.596] HEARTBEAT                  custom=ARMED status=4
+  [  6.996] PAYLOAD_STATE              fn=3 ep=83 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  7.406] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766430912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  7.406] PAYLOAD_STATE              fn=3 ep=83 seq=3 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  7.406] PAYLOAD_INHIBIT            fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [  7.507] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766430912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  7.607] HEARTBEAT                  custom=ACTIVATING status=4
+  [  7.907] PAYLOAD_STATE              fn=3 ep=83 seq=4 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  8.208] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766430912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  8.208] PAYLOAD_STATE              fn=3 ep=83 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  8.308] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766431412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  8.308] PAYLOAD_STATE              fn=3 ep=83 seq=6 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  8.308] PAYLOAD_INHIBIT            fn=1 iid=1 seq=2 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [  8.408] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766431412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  8.609] HEARTBEAT                  custom=ACTIVATING status=4
+  [  8.809] PAYLOAD_STATE              fn=3 ep=83 seq=7 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  9.109] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766431412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  9.109] PAYLOAD_STATE              fn=3 ep=83 seq=8 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  9.219] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766431912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  9.219] PAYLOAD_STATE              fn=3 ep=83 seq=9 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [  9.219] PAYLOAD_INHIBIT            fn=1 iid=1 seq=3 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [  9.319] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766431912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  9.619] HEARTBEAT                  custom=ACTIVATING status=4
+  [  9.719] PAYLOAD_STATE              fn=3 ep=83 seq=10 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 10.020] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766431912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 10.020] PAYLOAD_STATE              fn=3 ep=83 seq=11 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 10.125] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766432412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 10.125] PAYLOAD_STATE              fn=3 ep=83 seq=12 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 10.125] PAYLOAD_INHIBIT            fn=1 iid=1 seq=4 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 10.226] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766432412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 10.627] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 10.627] PAYLOAD_STATE              fn=3 ep=83 seq=13 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 10.927] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766432412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 10.927] PAYLOAD_STATE              fn=3 ep=83 seq=14 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 11.030] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766432912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 11.030] PAYLOAD_STATE              fn=3 ep=83 seq=15 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 11.030] PAYLOAD_INHIBIT            fn=1 iid=1 seq=5 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 11.130] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766432912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 11.531] PAYLOAD_STATE              fn=3 ep=83 seq=16 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 11.631] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 11.832] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766432912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 11.832] PAYLOAD_STATE              fn=3 ep=83 seq=17 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 11.940] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766433412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 11.940] PAYLOAD_STATE              fn=3 ep=83 seq=18 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 11.940] PAYLOAD_INHIBIT            fn=1 iid=1 seq=6 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 12.040] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766433412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 12.440] PAYLOAD_STATE              fn=3 ep=83 seq=19 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 12.641] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 12.741] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766433412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 12.741] PAYLOAD_STATE              fn=3 ep=83 seq=20 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 12.847] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766433912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 12.847] PAYLOAD_STATE              fn=3 ep=83 seq=21 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 12.847] PAYLOAD_INHIBIT            fn=1 iid=1 seq=7 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 12.947] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766433912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 13.348] PAYLOAD_STATE              fn=3 ep=83 seq=22 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 13.648] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 13.648] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766433912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 13.648] PAYLOAD_STATE              fn=3 ep=83 seq=23 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 13.757] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766434412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 13.757] PAYLOAD_STATE              fn=3 ep=83 seq=24 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 13.757] PAYLOAD_INHIBIT            fn=1 iid=1 seq=8 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 13.858] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766434412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 14.259] PAYLOAD_STATE              fn=3 ep=83 seq=25 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.558] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766434412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 14.558] PAYLOAD_STATE              fn=3 ep=83 seq=26 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.658] HEARTBEAT                  custom=ARMED status=4
+  [ 14.658] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766434912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 14.658] PAYLOAD_STATE              fn=3 ep=83 seq=27 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 14.658] PAYLOAD_INHIBIT            fn=1 iid=1 seq=9 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 14.759] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766434912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 15.160] PAYLOAD_STATE              fn=3 ep=83 seq=28 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 15.460] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766434912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 15.460] PAYLOAD_STATE              fn=3 ep=83 seq=29 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 15.569] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766435412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 15.569] PAYLOAD_STATE              fn=3 ep=83 seq=30 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 15.569] PAYLOAD_INHIBIT            fn=1 iid=1 seq=10 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 15.670] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 15.670] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766435412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 16.071] PAYLOAD_STATE              fn=3 ep=83 seq=31 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 16.371] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766435412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 16.371] PAYLOAD_STATE              fn=3 ep=83 seq=32 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 16.479] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766435912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 16.480] PAYLOAD_STATE              fn=3 ep=83 seq=33 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 16.480] PAYLOAD_INHIBIT            fn=1 iid=1 seq=11 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 16.580] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766435912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 16.680] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 16.980] PAYLOAD_STATE              fn=3 ep=83 seq=34 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 17.280] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766435912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 17.280] PAYLOAD_STATE              fn=3 ep=83 seq=35 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 17.390] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766436412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 17.390] PAYLOAD_STATE              fn=3 ep=83 seq=36 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 17.390] PAYLOAD_INHIBIT            fn=1 iid=1 seq=12 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 17.490] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766436412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 17.690] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 17.890] PAYLOAD_STATE              fn=3 ep=83 seq=37 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.191] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766436412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 18.191] PAYLOAD_STATE              fn=3 ep=83 seq=38 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.300] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766436912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 18.300] PAYLOAD_STATE              fn=3 ep=83 seq=39 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.300] PAYLOAD_INHIBIT            fn=1 iid=1 seq=13 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 18.401] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766436912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 18.701] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 18.801] PAYLOAD_STATE              fn=3 ep=83 seq=40 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 19.101] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766436912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 19.101] PAYLOAD_STATE              fn=3 ep=83 seq=41 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 19.207] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766437412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 19.207] PAYLOAD_STATE              fn=3 ep=83 seq=42 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 19.207] PAYLOAD_INHIBIT            fn=1 iid=1 seq=14 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 19.307] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766437412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 19.708] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 19.708] PAYLOAD_STATE              fn=3 ep=83 seq=43 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.009] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766437412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.009] PAYLOAD_STATE              fn=3 ep=83 seq=44 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.117] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766437912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.117] PAYLOAD_STATE              fn=3 ep=83 seq=45 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.117] PAYLOAD_INHIBIT            fn=1 iid=1 seq=15 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 20.217] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766437912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.618] PAYLOAD_STATE              fn=3 ep=83 seq=46 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.718] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 20.918] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766437912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.918] PAYLOAD_STATE              fn=3 ep=83 seq=47 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.027] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766438412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 21.027] PAYLOAD_STATE              fn=3 ep=83 seq=48 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.028] PAYLOAD_INHIBIT            fn=1 iid=1 seq=16 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.128] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766438412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 21.528] PAYLOAD_STATE              fn=3 ep=83 seq=49 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.729] HEARTBEAT                  custom=ACTIVATING status=4
+  [ 21.829] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=3 req=766438412 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 21.829] PAYLOAD_STATE              fn=3 ep=83 seq=50 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.931] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=ACCEPTED result=UNKNOWN fn=3 req=766438912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 21.931] PAYLOAD_STATE              fn=3 ep=83 seq=51 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.931] PAYLOAD_INHIBIT            fn=1 iid=1 seq=17 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 22.032] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=3 req=766438912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 22.432] PAYLOAD_STATE              fn=1 ep=83 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 22.432] PAYLOAD_STATE              fn=2 ep=83 seq=1 act=DISARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=POLICY chg_req=(0,0) self=DISABLED
+  [ 22.432] PAYLOAD_STATE              fn=3 ep=83 seq=52 act=ACTIVATING avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 22.432] PAYLOAD_INHIBIT            fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH
+  [ 22.432] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=FAILED result=FAULT fn=3 req=766438912 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 22.432] PAYLOAD_STATE              fn=3 ep=83 seq=53 act=ARMED avail=UNAVAILABLE health=FAULT dq=NOMINAL chg=FUNCTION chg_req=(0,0) self=DISABLED
+  [ 22.734] HEARTBEAT                  custom=DISARMED status=4
+   shot 18: the strike landed inside a grapple run
+  PASS the ARM completed SUCCESS, so the shot cannot be refused for wrong state  -> op=ARM stage=COMPLETED result=SUCCESS fn=3 req=766430911 sess=1 redep=83 curep=83 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  PASS the run took the REJECTED-free path: granted ACCEPTED, no refusal  -> acc=True rej=none
+  PASS EXECUTING appeared on a later tick, or the strike ended the run inside the grant's own tick  -> EXECUTING=True, ACCEPTED to FAILED 0.501 s against a 100 ms device tick
+  PASS the strike ended the run FAILED / FAULT under its own key  -> stage=FAILED result=FAULT req=766438912
+   FAILED at device time 1403.750 s, 0.501 s after the grant at 1403.249 s (device clock)
+  PASS the state report carries health=FAULT  -> first at device 1403.750 s
+  PASS the fault record reports its state as FAULT (Fail-safe)  -> iid=3 state=FAULT reason=HEALTH
+
+=== probe: operation=NONE (epoch + device clock) ===
+  [ 22.841] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=766429813 sess=1 redep=0 curep=84 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 23.742] HEARTBEAT                  custom=DISARMED status=4
+  [ 24.743] HEARTBEAT                  custom=DISARMED status=4
+  PASS the Fail-safe restarted the payload: the Instance epoch moved past 83  -> epoch 83 -> 84, device clock 1404.159 s
+
+################ SUMMARY ################
+capture span: 24.85 s, 160 frames total, 49 bad/resync byte(s) (49 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  HEARTBEAT                      24
+  PAYLOAD_INHIBIT                19
+  PAYLOAD_OPERATION_STATUS       57
+  PAYLOAD_STATE                  60
+  STATUSTEXT: never seen in this capture
+heartbeat count: 24, intervals: [1.001, 1.009, 1.001, 1.008, 1.011, 1.011, 1.002, 1.01, 1.008, 1.004, 1.01, 1.008, 1.01, 1.011, 1.01, 1.01, 1.011, 1.007, 1.01, 1.01, 1.005, 1.008, 1.001]
+claims checked: 9, failures: 0 []
