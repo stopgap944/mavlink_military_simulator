@@ -52,7 +52,8 @@ Scripts and logs in this directory:
 | `bench_capture_suspend_pc.py` | the suspension capture - dropper row, three rules against the row's 6 fps budget |
 | `bench-capture-suspend-runA.log` | first attempt - 13 claims, 3 failures, all three claim windows drawn around the wrong frames |
 | `bench-capture-suspend-runB.log` | the same script with the windows moved onto the frames they judge - **green: 13 claims, 0 failures** |
-| `bench-capture-suspend-runC.log` | **green: 13 claims, 0 failures**, 83 frames over 18.79 s - the capture of record for the suspension and resumption texts |
+| `bench-capture-suspend-runC.log` | **green: 13 claims, 0 failures**, 83 frames over 18.79 s - the capture of record for the suspension and resumption texts; its header line names the wrong image, the fault-capable one, because the driver's header string predated the reflash |
+| `bench-capture-suspend-runD.log` | **green: 13 claims, 0 failures** - the same capture repeated on the short-capacity build with the header string corrected, so a reader gets a log whose own header matches the image: epoch 1, no `FAULT` frame |
 
 **Read this first:** the sitting of 2026-12-04 could not reflash the board - every
 flash needs the program button pressed and nobody was at the bench - so its
@@ -526,12 +527,14 @@ What the wire shows, against the step labels in the log:
 
 ### Run C - suspension and resumption, on the wire
 
-The board already carried the fault-capable dropper image above, and run C's
-header says so ("the board runs build/teensy40-fault/zephyr/zephyr.hex"); the
-suspension arithmetic lives in the row, not in a special build, so no reflash was
-needed. The plain dropper build is the one to use if a fault-free schedule is
-wanted, and it is what `runA`'s header claimed while the board was already on the
-fault-capable image:
+Run C was made on the plain dropper build, reflashed for the purpose. The board
+came back from a fresh boot at Instance epoch 1 and the log carries no `FAULT`
+frame at all, which is how the image is identified: read the epoch and the fault
+frames, not the header. This log's header names the fault-capable build instead,
+because the driver's header string was written while that build was on the board.
+The earlier `runA` is the same carelessness mirrored — its header names the plain
+build while the board was already on the fault-capable one, at `curep=104` after
+half an hour of strikes:
 
 ```
 west build -b teensy40 -d build/teensy40-suspend --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y

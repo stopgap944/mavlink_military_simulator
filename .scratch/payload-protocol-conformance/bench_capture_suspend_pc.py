@@ -121,13 +121,15 @@ def sched_states_between(got, fn, t0, t1):
 def main():
     fd = open_port()
     cap = Capture(fd)
-    header("Bench capture - dropper row, suspend/resume on the fault-capable build",
-           "the board runs build/teensy40-fault/zephyr/zephyr.hex (dropper,"
-           " FAULT_PROFILE=2 Fail-safe, seed 0, RESTART_INSTANCE_ONLY=y,"
-           " signing off)",
-           "west build -b teensy40 -d build/teensy40-fault --pristine=always --"
-           " -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2"
-           " -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y",
+    header("Bench capture - dropper row, suspend/resume on the short-capacity build",
+           "expects build/teensy40-suspend/zephyr/zephyr.hex (dropper, fault"
+           " profile off, signing off). The suspension arithmetic lives in the"
+           " row, not in the build, so the fault-capable build answers the same"
+           " way; tell the two apart by the log, not by this line: a fresh plain"
+           " boot reports epoch 1 and no FAULT frame, a fault build has been"
+           " striking and restarting for as long as it has been powered",
+           "west build -b teensy40 -d build/teensy40-suspend --pristine=always --"
+           " -DCONFIG_PGM_PAYLOAD_DROPPER=y",
            ROW, FNS, row="dropper")
     print("# trigger arithmetic: two %d ms rules cost %.1f fps against the"
           " row's %d fps budget; the interval-0 install then restores the"
