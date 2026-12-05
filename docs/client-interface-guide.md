@@ -657,3 +657,10 @@ changed duration moves what they expect instead of falsifying the claim.
     success or failure.
 16. Watch for the capacity `STATUSTEXT` (`WARNING` when a rule is suspended, `INFO` when it
     resumes) rather than inferring capacity pressure from gaps in a stream.
+17. Name a target that exists. A request with `payload_id` or `function_id` 0, or naming a
+    Payload or Function the board does not present, is refused `REJECTED` + `INVALID_TARGET`
+    and executes nothing — even when its epoch is also stale. Two silences read differently:
+    a target pair naming another device gets no status because the request is not this
+    board's, and a requester key carrying a 0 — in `requester_system_id`,
+    `requester_component_id` or `session_id` — gets no status because none could be matched
+    to it, so a client that sends component 0 asks inaudibly.

@@ -189,9 +189,9 @@ reports, a reserve for command, protocol, change-driven, and safety-relevant tra
 maximum inventory of every record type a wildcard can select". This manager drives one output
 path, the Bench link, so its row carries the numbers:
 
-| Field | Unit | Every shipped row | What it is |
+| Field | Unit | Shipped rows | What it is |
 | --- | --- | --- | --- |
-| `bench_link_periodic_budget_fps` | complete frames per second | 200 | The periodic slice the whole schedule must fit inside. Before a positive interval is accepted the worst-case load of the whole schedule is computed against it; over budget the answer is `MAV_RESULT_TEMPORARILY_REJECTED` and every existing rule is unchanged. |
+| `bench_link_periodic_budget_fps` | complete frames per second | 200; the dropper row 6 | The periodic slice the whole schedule must fit inside. Before a positive interval is accepted the worst-case load of the whole schedule is computed against it; over budget the answer is `MAV_RESULT_TEMPORARILY_REJECTED` and every existing rule is unchanged. The dropper row ships 6 fps so the runtime suspension (§6) is reachable on the bench: two 400 ms rules fit (5 fps), and an interval-`0` install — which the check cannot charge, because its rate is the row's default — trips the budget on the next tick and suspends with a `STATUSTEXT`. |
 | `bench_link_max_wildcard_inventory` | records of each record type | 4 | The worst case a wildcard is charged at — the inventory a wildcard may select, not the count that happens to exist right now. |
 | `bench_link_reply_window_usec` | microseconds | 2,000,000 | The window a one-shot query must fit its replies within, charged against the spare budget; 0 reads as 2 s. |
 
@@ -346,8 +346,13 @@ The rule table:
   different tuples are two rules; the same tuple replaces what it found rather than
   accumulating a second stream.
 - Interval `0` resolves at emit time against the Payload type's own default for that report
-  (`pm_config.default_interval_usec`). Those defaults are all zero today, so restoring the
-  default silences; giving a Payload type a default stream is a data change.
+  (`pm_config.default_interval_usec`). The bomb and firearm rows leave every default zero, so
+  restoring the default silences there. The dropper row gives `PAYLOAD_STATE` a 500 ms default,
+  so an interval-`0` install on that row restores a stream rather than silence — and because the
+  install-time check charges the candidate at its own interval, a zero interval joins the
+  schedule at the default rate unchecked: on the next tick the capacity pass sees the real load
+  and suspends whole rules, with the `STATUSTEXT`, until it fits again. Giving a Payload type a
+  default stream is a data change.
 - Interval `-1` removes the identical entry and answers `ACCEPTED`, even when that entry is
   already absent or its target has gone.
 - A wildcard installs a rule across every matching Function and record. Where several rules
@@ -409,6 +414,22 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
    shadows the answer of the request it repeats. `UNKNOWN` + `DUPLICATE` is
   kept for the two cases *Repeated Requests and Records* gives it: a field other than the key
   differing, or a key still recognised whose outcome is no longer held.
+- A request is matched before it is judged, and a miss is silence, not refusal (steps 1 to 3).
+  A `target_system`/`target_component` pair naming someone else is not this manager's to
+  answer: the request is ignored without a status (step 1). And a requester key carrying a 0 —
+  in `requester_system_id`, `requester_component_id` or `session_id` — gets **no status at
+  all**, "because no status could be matched to it" (step 3); such a request is not recorded
+  either, since recording starts once step 3 passes. A Client that cannot name itself gets no
+  `INVALID_TARGET` back, and the silence reads differently from a refusal: nothing on the wire
+  carries the request's id.
+- A request naming a target that is not there is refused, not ignored (steps 6 and 7): a
+  `payload_id` or `function_id` of 0 is `INVALID_TARGET`, and so is a `payload_id` that is not
+  this Payload's (this manager presents one Payload, §3, so any other names a Payload that does
+  not exist) or a `function_id` with no entry in the row. The answer is `REJECTED` +
+  `INVALID_TARGET` under the request's own key echoing the request's own ids, and it executes
+  nothing — no state change, no Unit, no window. It sits behind the record rules: a request
+  that already passed steps 1 to 3 is recorded, so a repeat of a refused request answers its
+  recorded refusal rather than being re-checked.
 - A new request whose `instance_epoch` is 0 or does not match the current Instance is refused
   `REJECTED` + `STALE_INSTANCE` (step 8), with the named epoch echoed beside
   `current_instance_epoch`. The refusal executes nothing. **Epoch 0 counts as stale**, so a
@@ -422,10 +443,14 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   than reported as a duplicate.
 - `ACTIVATE` requires the addressed Function to be armed; otherwise it is refused with a
   wrong-state result.
-- Gate order: the epoch check (step 8), then the capability check, then the fault gate (every
-  generic operation but the probe), then the inhibit gate (`ARM` only), then the Activation
-  precondition. A refusal is answered at the first check that fails. So a fault reads
-  `INHIBITED` rather than `WRONG_STATE`, and an unarmed Activation reads `WRONG_STATE`.
+- Gate order: the target check (steps 6 and 7, `INVALID_TARGET`), then the epoch check
+  (step 8), then the capability check, then the fault gate (every generic operation but the
+  probe), then the inhibit gate (`ARM` only), then the Activation precondition. A refusal is
+  answered at the first check that fails. So a fault reads `INHIBITED` rather than `WRONG_STATE`,
+  an unarmed Activation reads `WRONG_STATE`, a request naming an absent target reads
+  `INVALID_TARGET` even when its epoch is also stale, and the probe reads `UNSUPPORTED` even
+  when it addresses function 0 — step 6 answers the operation half before the target half is
+  reached.
 - Arming refused inside the Safe separation window, or while link loss is raised, answers
   `REJECTED` with result `INHIBITED` and the holding records co-issued under the requested
   Function. A fault refuses every generic operation but the probe, `RESET` included — a
@@ -455,6 +480,7 @@ rides, so the stage is named with it:
 | `SUCCESS` | `COMPLETED` | A run that finished as its pattern declares, an arm that took effect, a reset or self-test accepted. |
 | `UNKNOWN` | any non-final stage, and the released-key `DUPLICATE` | The result carries nothing until the stage says so. A Client must not read it as an error beside `ACCEPTED` or `EXECUTING`. |
 | `STALE_INSTANCE` | `REJECTED`, and `FAILED` | Refused at step 8 when the named epoch is 0 or not current; and the final result of a request the old Instance had accepted when the Instance goes away beneath it. |
+| `INVALID_TARGET` | `REJECTED` | Refused at steps 6 and 7: `payload_id` or `function_id` is 0, or the addressed Payload or Function does not exist — a `payload_id` other than this Payload's, or a `function_id` with no entry in the row. Executes nothing, and answers before step 8, so a stale epoch beside an absent target reads this. |
 | `INHIBITED` | `REJECTED` | An active or indeterminate inhibit record holds the operation — arming inside the Safe separation window or under link loss — or the fault gate is raised. |
 | `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. |
 | `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound. |
@@ -611,6 +637,7 @@ out whether a behaviour is a bug, a choice, or a rule.
 | The catalogue answers `UNAVAILABLE` with the definition manifest digest all zero. | § Discovery: the status carries the digest, and a Client "uses the runtime reports even when the catalogue is unavailable". With the catalogue deliberately absent (ADR-0005) an all-zero digest is not a hash a Client has seen, and the `PAYLOAD_INFO` fallback is the documented path rather than a workaround. |
 | The Inhibit gate stays keyed to arming: a held record refuses `ARM`, and nothing else. | § Processing Order step 13 refuses an operation "when an active or indeterminate inhibition prevents it **and its catalogue entry lists the operation in `prevents`**". Which operations a record covers is therefore catalogue data, and no catalogue is published (ADR-0005), so there is no `prevents` list to consult. This sits against the evident intent of *Request Refused by an Inhibition*, which refuses an `ACTIVATE` under an active interlock, so it is recorded here rather than passed over. |
 | The per-Function waits `stop_duration_usec` and `cancel_decision_usec` exist at all. | The page fixes the answers that depend on them — *Stops* completes a `CONTINUOUS` stop once the operation "has stopped", *Cancellation* answers `CANCEL_REFUSED` at the declared bound — and fixes no device wait. Without a wait of their own, "has stopped" is the instant of the request and the bound is never crossed, so neither answer could be demonstrated anywhere. `cancel_decision_usec` is set on no shipped row, so the refusal at the bound is proven at the seam only. |
+| A `payload_id` that is not this Payload's is treated as a Payload that does not exist, and refused `INVALID_TARGET` like the Function half. | Step 7 refuses "`INVALID_TARGET` when the addressed payload or function does not exist". The manager presents one Payload (§3), so the only `payload_id` that exists here is the row's own; a Client naming another is addressing a Payload this Instance has never presented. The reading is forced by the single-Payload design, but the alternative — answering any nonzero id as if it named the present Payload — is not excluded by the page, so it is named. |
 | A Function with `cancel_response_usec` zero declares itself not cancellable and answers `UNSUPPORTED`. | § Cancellation step 6 answers `UNSUPPORTED` for "a generic operation that is not declared cancellable", and the declaration is "the `cancelResponseMsec` that the action, or the `genericOperations` entry, declares" — a catalogue field. With no catalogue (ADR-0005) the row is the declaration. Bomb `command-detonate` (500,000 µs) is the only cancellable Function on the shipped rows; the other six declare 0 because the simulation models no device that has to be stopped mid-action on them. Not cancellable is not unstoppable: a stop still ends their run `CANCELLED` with `PREEMPTED`. |
 
 ## 11. Renewal duty and unsolicited traffic
@@ -737,8 +764,8 @@ passing through the payload manager seam.
   `UNSUPPORTED`, `COMMAND_LONG_ONLY`, `DENIED`, `FAILED` and `TEMPORARILY_REJECTED` (§6). On
   `PAYLOAD_OPERATION_STATUS`: `FAILED` — with `FAULT` when a fault ends a run and with
   `STALE_INSTANCE` when the Instance goes away under an accepted request — plus `STALE_INSTANCE`,
-  `CANCEL_REFUSED`, `EXPIRED`, `PREEMPTED` and `UNSUPPORTED`, the last of these now being the
-  probe's own answer (§7).
+  `INVALID_TARGET`, `CANCEL_REFUSED`, `EXPIRED`, `PREEMPTED` and `UNSUPPORTED`, the last of these
+  now being the probe's own answer (§7).
 - **`PAYLOAD_RESOURCE` is the carrier for a shared Unit pool.** One pool belongs to the Payload
   and its Instance, and the report is filed under every Function that advertises `RESOURCE`, so
   a Client deduplicates on `resource_id` and reads a spend there rather than in

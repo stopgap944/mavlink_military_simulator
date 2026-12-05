@@ -51,13 +51,16 @@ static void inject_request_message(uint32_t message_id, uint64_t now_usec)
 }
 
 /* An operation request addressed at one Function, carrying the instance
- * epoch the Client believes it is talking to. */
+ * epoch the Client believes it is talking to. The session is a real nonzero
+ * one: the dialect invalidates 0 for a session_id, and Processing Order
+ * step 3 gives a request whose requester key carries 0 no status at all —
+ * this suite wants the answer, so it asks under a key that can be matched. */
 static void inject_operation_request_epoch(uint8_t operation, uint16_t function_id,
                                            uint64_t instance_epoch,
                                            uint32_t request_id, uint64_t now_usec)
 {
     inject_operation_request_as(TEST_REQ_COMPONENT_ID, operation, function_id,
-                                request_id, 0, instance_epoch, now_usec, &out);
+                                request_id, 55, instance_epoch, now_usec, &out);
 }
 
 static mavlink_command_ack_t ack_of(void)

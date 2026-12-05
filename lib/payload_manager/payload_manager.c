@@ -176,7 +176,22 @@ const struct pm_config pm_config_dropper = {
     .fault_gap_min_usec = 6000000,
     .fault_gap_max_usec = 25000000,
     .fault_clear_hold_usec = 4000000,
-    .bench_link_periodic_budget_fps = 200,
+    /* The Bench link numbers, narrowed on this row alone to put the capacity
+     * answers on the wire. A budget of 6 fps still admits two 400 ms rules
+     * (5 fps), so installing them streams normally; a third rule installed at
+     * interval 0 restores this row's default stream instead of silencing
+     * (§6), joins the schedule unchecked, and trips the budget — the next
+     * tick suspends it with a `WARNING` STATUSTEXT, and removing one of the
+     * 400 ms rules lets it resume with an `INFO` one. At the other rows'
+     * 200 fps no install could ever show that path, because the install-time
+     * check refuses what would not fit. */
+    .bench_link_periodic_budget_fps = 6,
+    /* Interval 0 restores a default, and on this row the default for
+     * PAYLOAD_STATE is a real 2 fps stream: the half of the suspension
+     * trigger the install-time check cannot see. Giving a Payload type a
+     * default stream is a data change (§6); the bomb and firearm rows leave
+     * every default zero, so restoring the default silences there. */
+    .default_interval_usec = { [PM_STREAM_STATE] = 500000 },
     .bench_link_max_wildcard_inventory = 4,
     .bench_link_reply_window_usec = 2000000,
     .function_count = 3,
@@ -2902,15 +2917,31 @@ static void handle_operation_request(struct payload_manager *pm,
         return;
     }
 
+    /* Processing Order step 3: "A request whose requester_system_id,
+     * requester_component_id, or session_id is 0 gets no status, because no
+     * status could be matched to it." The silence is deliberate and it outranks
+     * every rejection below — a zero-keyed request is not even recorded, since
+     * a request is recorded only once it passes steps 1 to 3 — so a Client
+     * that sends one hears nothing whatever target or operation it names.
+     * Step 2 (authentication) asks nothing of this device: one Client on the
+     * Bench link, no Gateway, and the packet source is taken as the requester. */
+    if (req.requester_system_id == 0 || req.requester_component_id == 0 ||
+        req.session_id == 0) {
+        return;
+    }
+
+    /* Which configured Function the request names, or -1 when none does. The
+     * lookup answers here and the answer is spent below, at the steps 6/7
+     * rejection: a Function that does not exist is a rejected request, not an
+     * ignored one, and the rejection sits behind steps 1 to 5 (the repeat
+     * rules first, so a repeat of a rejected unknown target is answered from
+     * its record), not at the lookup. */
     int8_t fn_index = -1;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         if (pm->cfg->functions[i].function_id == req.function_id) {
             fn_index = i;
             break;
         }
-    }
-    if (fn_index < 0) {
-        return;
     }
 
     /* Copy the correlation fields up front; a fresh request stores them and any
@@ -2983,8 +3014,13 @@ static void handle_operation_request(struct payload_manager *pm,
         return;
     }
 
-    struct pm_function_state *st = &pm->functions[fn_index];
-    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    /* st and fn name the addressed Function; when there is none they stay
+     * NULL, and the steps 6/7 rejection below answers before either is
+     * reached. */
+    struct pm_function_state *st =
+        fn_index >= 0 ? &pm->functions[fn_index] : NULL;
+    const struct pm_function_config *fn =
+        fn_index >= 0 ? &pm->cfg->functions[fn_index] : NULL;
     rec.target_system_id = msg->sysid;
     rec.target_component_id = msg->compid;
 
@@ -3002,8 +3038,10 @@ static void handle_operation_request(struct payload_manager *pm,
         (uint8_t)((record_slot + 1) % PM_MAX_OPERATION_RECORDS);
 
     /* A Function that draws on the pool cannot start an Activation run with
-     * nothing to spend, whoever armed it and whatever the other Modes did. */
-    bool pool_dry = function_advertises_resource(fn) &&
+     * nothing to spend, whoever armed it and whatever the other Modes did.
+     * With no Function named the steps 6/7 rejection below answers first and
+     * there is nothing to read the pool for. */
+    bool pool_dry = fn_index >= 0 && function_advertises_resource(fn) &&
                     pm->pool.remaining_count == 0;
 
     uint32_t needed = capability_for_operation(req.operation);
@@ -3028,6 +3066,31 @@ static void handle_operation_request(struct payload_manager *pm,
          * probe is answered from it rather than re-checked. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (req.payload_id == 0 || req.payload_id != pm->cfg->payload_id ||
+               req.function_id == 0 || fn_index < 0) {
+        /* Processing Order steps 6 and 7: "Any other structurally invalid
+         * request is rejected: ... `INVALID_TARGET` for `payload_id` or
+         * `function_id` 0", then "`INVALID_TARGET` when the addressed payload
+         * or function does not exist." This manager presents one Payload, so a
+         * payload_id that is neither 0 nor this row's names a Payload that does
+         * not exist, and a function_id with no table entry names a Function
+         * that does not exist; the same result answers both halves and the
+         * request's own ids. It sits here, not at the lookup above, because
+         * steps 1 to 5 come first: a request that names someone else's target
+         * is not ours to reject, a zero requester key gets no status at all, a
+         * request under a recorded key goes to the repeat rules and answers its
+         * recorded refusal rather than being re-checked, and authorisation and
+         * operator control (steps 5, vacuous on this device: one Client, no
+         * Gateway, nothing to authorise) precede a structural rejection. As a
+         * step 6/7 rejection it outranks step 8: an unknown Function naming a
+         * stale epoch reads `INVALID_TARGET`, and the probe stays a probe —
+         * operation `NONE` answers `UNSUPPORTED` above this branch even when it
+         * addresses function 0. The refusal executes nothing — no state
+         * change, no Unit, no window, no report beside the status — and the
+         * record claimed above holds it, so a repeat of the refused request is
+         * answered from the record like any other recorded outcome. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_INVALID_TARGET;
     } else if (needed != 0 && !is_generic_stop(req.operation, fn) &&
                (req.instance_epoch == 0 ||
                 req.instance_epoch != pm->instance_epoch)) {

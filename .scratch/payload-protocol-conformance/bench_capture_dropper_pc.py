@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from bench_capture_base import (CLIENT_COMP, CLIENT_SYS, NAMES,
+from bench_capture_base import (CLIENT_SYS, NAMES, OP_REQUESTER_COMP,
                                 Capture, build, census, cmd_long, finish, gaps,
                                 header, load_row, median, op_cancel, op_request,
                                 open_port, only)
@@ -46,9 +46,12 @@ RULE_INTERVAL_US = 400000
 
 
 def req(cap_op, fn, n, epoch=0):
+    # Operation frames go out from the component the requester fields name:
+    # the change attribution on the wire rides the frame source.
     return build(NAMES["PAYLOAD_OPERATION_REQUEST"],
                  op_request(cap_op, PAYLOAD, fn, SESSION, REQ_BASE + n,
-                            instance_epoch=epoch))
+                            instance_epoch=epoch),
+                 comp_id=OP_REQUESTER_COMP)
 
 
 def set_interval(msg_id, interval, fn=0, rec=0, pl=0):
@@ -132,8 +135,26 @@ def main():
     cap.check("the accepted ARM moved the Function it addressed",
               bool(s) and s[0][3]["act"] == "ARMED"
               and s[0][3]["change_source"] == "REQUEST"
-              and s[0][3]["change_requester"] == (CLIENT_SYS, CLIENT_COMP),
+              and s[0][3]["change_requester"] == (CLIENT_SYS, OP_REQUESTER_COMP),
               s[0][3]["act"] + " chg=" + s[0][3]["change_source"] if s else "no state")
+
+    # ---- 2c. a function_id of 0 is refused, not ignored ----
+    # Processing Order step 6: INVALID_TARGET for payload_id or function_id 0.
+    got = cap.step("2c. ACTIVATE naming function_id 0",
+                   [req(ACTIVATE, 0, 12, epoch=epoch)], 1.5)
+    st = find_status(got, request_id=REQ_BASE + 12)
+    cap.check("function_id 0 refused REJECTED / INVALID_TARGET",
+              bool(st) and st[0][2]["stage"] == "REJECTED"
+              and st[0][2]["result"] == "INVALID_TARGET",
+              st[0][1] if st else "no status")
+    cap.check("the refusal echoed the 0 back and ran nothing",
+              bool(st) and st[0][2]["function_id"] == 0
+              and len(only(got, "PAYLOAD_STATE")) == 0
+              and len(only(got, "PAYLOAD_RESOURCE")) == 0
+              and len(only(got, "PAYLOAD_INHIBIT")) == 0,
+              "%d state / %d resource / %d inhibit beside the refusal"
+              % (len(only(got, "PAYLOAD_STATE")), len(only(got, "PAYLOAD_RESOURCE")),
+                 len(only(got, "PAYLOAD_INHIBIT"))))
 
     # ---- 3. stream rules: overlap resolves to one copy, over-subscription refuses ----
     cap.step("3a. install rule A: PAYLOAD_STATE fn 2 at 400 ms",
@@ -147,9 +168,12 @@ def main():
     print("   rule A alone: %d PAYLOAD_STATE fn %d in %.1f s, median gap %.3f s"
           % (n1, FN_LIGHT, 5.0, median(g1)))
 
-    cap.step("3c. install rule B: PAYLOAD_STATE wildcard Function at 400 ms "
+    # 800 ms keeps the wildcard inside the row's 6 fps budget: three Functions
+    # at 1.25 fps, fn 2 shared with rule A (which keeps its 400 ms). At the old
+    # 400 ms the wildcard alone would cost 7.5 fps and be refused outright.
+    cap.step("3c. install rule B: PAYLOAD_STATE wildcard Function at 800 ms "
              "(overlaps A on fn 2)",
-             [set_interval(NAMES["PAYLOAD_STATE"], RULE_INTERVAL_US, fn=0)], 1.0)
+             [set_interval(NAMES["PAYLOAD_STATE"], 800000, fn=0)], 1.0)
     w2 = cap.watch("3d. measure A+B together (5 s)", 5.0)
     n2 = len([r for r in only(w2, "PAYLOAD_STATE")
               if r[3]["function_id"] == FN_LIGHT])
@@ -167,7 +191,7 @@ def main():
               n1 >= 5 and abs(n2 - n1) <= 2 and (not g2 or min(g2) > 0.2),
               "%d vs %d copies, min gap %.3f s" % (n2, n1, min(g2) if g2 else 0.0))
 
-    greedy = 1000  # one Function at 1 ms = 1000 fps against a 200 fps budget
+    greedy = 1000  # one Function at 1 ms: 1000 fps against the row's budget
     got = cap.step("3e. over-subscribe: install PAYLOAD_STATE fn 1 at 1 ms",
                    [set_interval(NAMES["PAYLOAD_STATE"], greedy, fn=FN_RELEASE)],
                    1.5)
@@ -331,7 +355,8 @@ def main():
              [req(ACTIVATE, FN_LIGHT, 11, epoch=epoch)], 0.4)
     got = cap.step("7b. PAYLOAD_OPERATION_CANCEL for that request",
                    [build(NAMES["PAYLOAD_OPERATION_CANCEL"],
-                          op_cancel(PAYLOAD, FN_LIGHT, SESSION, REQ_BASE + 11))], 0.8)
+                          op_cancel(PAYLOAD, FN_LIGHT, SESSION, REQ_BASE + 11),
+                          comp_id=OP_REQUESTER_COMP)], 0.8)
     cst = find_status(got, request_id=REQ_BASE + 11)
     cap.check("a cancel of this row's Function is refused UNSUPPORTED at the "
               "request's current stage (no dropper Function declares "

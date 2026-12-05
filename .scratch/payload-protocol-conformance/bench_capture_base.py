@@ -45,6 +45,12 @@ if not os.path.exists(PORT):
 STX = 0xFD
 CLIENT_SYS = 1
 CLIENT_COMP = 0
+# The requester component on operation frames. Processing Order step 3 gives a
+# request whose requester key carries a 0 no status at all ("no status could
+# be matched to it"), so an operation client must name itself: 0 asks
+# inaudibly. Commands are exempt — COMMAND_LONG has no requester key — so
+# their frames keep CLIENT_COMP.
+OP_REQUESTER_COMP = 17
 DEV_SYS = 2
 DEV_COMP = 190
 
@@ -149,7 +155,7 @@ def op_request(operation, payload_id, function_id, session_id, request_id,
     b[45] = DEV_SYS
     b[46] = DEV_COMP
     b[47] = CLIENT_SYS                       # requester_system_id
-    b[48] = CLIENT_COMP                      # requester_component_id
+    b[48] = OP_REQUESTER_COMP                # requester_component_id
     b[49] = 51                               # time_basis INSTANCE_MONOTONIC
     b[50] = operation
     return bytes(b)
@@ -167,7 +173,7 @@ def op_cancel(payload_id, function_id, session_id, request_id,
     b[24] = DEV_SYS
     b[25] = DEV_COMP
     b[26] = CLIENT_SYS
-    b[27] = CLIENT_COMP
+    b[27] = OP_REQUESTER_COMP
     b[28] = 51
     return bytes(b)
 

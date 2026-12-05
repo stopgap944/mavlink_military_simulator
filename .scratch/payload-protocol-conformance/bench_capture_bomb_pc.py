@@ -22,9 +22,10 @@ import sys
 import time
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from bench_capture_base import (CLIENT_COMP, CLIENT_SYS, NAMES, Capture, build,
-                                census, cmd_long, finish, header, load_row,
-                                op_cancel, op_request, open_port, only, timesync)
+from bench_capture_base import (CLIENT_COMP, CLIENT_SYS, NAMES, OP_REQUESTER_COMP,
+                                Capture, build, census, cmd_long, finish, header,
+                                load_row, op_cancel, op_request, open_port, only,
+                                timesync)
 
 CMD = NAMES["COMMAND_LONG"]
 MAV_CMD_REQUEST_MESSAGE = 512
@@ -51,14 +52,18 @@ PRIOR_SET = ["COMMAND_ACK", "HEARTBEAT", "PAYLOAD_CATALOGUE_STATUS", "PAYLOAD_IN
 
 
 def req(op, fn, n, epoch=0):
+    # Operation frames go out from the component the requester fields name:
+    # the change attribution on the wire rides the frame source.
     return build(NAMES["PAYLOAD_OPERATION_REQUEST"],
                  op_request(op, PAYLOAD, fn, SESSION, REQ_BASE + n,
-                            instance_epoch=epoch))
+                            instance_epoch=epoch),
+                 comp_id=OP_REQUESTER_COMP)
 
 
 def cancel_frame(fn, n):
     return build(NAMES["PAYLOAD_OPERATION_CANCEL"],
-                 op_cancel(PAYLOAD, fn, SESSION, REQ_BASE + n))
+                 op_cancel(PAYLOAD, fn, SESSION, REQ_BASE + n),
+                 comp_id=OP_REQUESTER_COMP)
 
 
 def set_interval(msg_id, interval, fn=0, rec=0, pl=0, p6=float("nan")):
