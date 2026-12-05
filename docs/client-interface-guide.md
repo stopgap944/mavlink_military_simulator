@@ -529,9 +529,9 @@ sent either.
 
 The map of all forty-five upstream diagrams against this device is §19 of the contract, kept
 there rather than copied here. For this device's own exchanges rather than the upstream pictures,
-`docs/communication-patterns.html` draws every pattern between a Client and a Payload Manager on one
-page: the four request shapes, what the device sends unasked, the correlation key each one hangs on,
-and the requests that are answered with nothing. What a client needs out of it:
+`docs/communication-patterns/` (start at `index.html`) draws every pattern between a Client and a Payload
+Manager over eleven short pages: the four request shapes, what the device sends unasked, the correlation
+key each one hangs on, and the requests that are answered with nothing. What a client needs out of it:
 
 - **The `ACCEPTED` stage is a drawing, not a promise.** The diagrams show it; the protocol does
   not require it. Logic that waits for `ACCEPTED` hangs on a Function that declares no activation

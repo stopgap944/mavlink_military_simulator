@@ -1,0 +1,58 @@
+/* Communication patterns - one idea per page. */
+:root{
+  --ink:#151a21; --soft:#5b6675; --rule:#dfe4ea; --bg:#fbfcfd;
+  --client:#1f6feb; --manager:#0d7a45;
+  --query:#1f6feb; --stream:#0d7a45; --capacity:#6b4bb3;
+  --operation:#b4530a; --cancel:#a4243b; --clock:#4a5462; --cover:#334155;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.page{max-width:940px;margin:0 auto;padding:60px 32px 36px;min-height:calc(100vh - 68px);
+  display:flex;flex-direction:column;justify-content:center}
+.kicker{margin:0 0 10px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);
+  display:flex;align-items:center;gap:10px}
+.kicker .num{font-family:var(--mono);font-size:12px;background:var(--tone,#334155);color:#fff;
+  padding:3px 7px;border-radius:4px;letter-spacing:.04em}
+h1{margin:0 0 8px;font-size:34px;line-height:1.15;letter-spacing:-.018em;font-weight:650}
+.lead{margin:0 0 30px;font-size:19px;color:var(--soft);max-width:60ch}
+h2.blockttl{margin:34px 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);font-weight:600}
+.seq{display:block;width:100%;height:auto;margin:6px 0 4px}
+.lifeline{stroke:#c8d1dc;stroke-width:1;stroke-dasharray:3 5}
+.lane{font-family:-apple-system,system-ui,sans-serif;font-size:13px;letter-spacing:.12em;
+  text-transform:uppercase;font-weight:600}
+.lane.c{fill:var(--client)} .lane.m{fill:var(--manager)}
+.wire{stroke:var(--tone,var(--clock));stroke-width:2}
+marker path{fill:var(--tone,var(--clock))}
+.msglbl{font-family:var(--mono);font-size:15px;fill:var(--ink)}
+.sub{font-family:-apple-system,system-ui,sans-serif;font-size:13.5px;fill:var(--soft)}
+.note{font-size:13px;fill:var(--soft)}
+ul.notes{margin:26px 0 0;padding:0 0 0 20px;max-width:74ch}
+ul.notes li{margin:0 0 14px}
+ul.notes li::marker{color:var(--tone,var(--clock))}
+code{font-family:var(--mono);font-size:.9em;background:#eef1f6;padding:1px 5px;border-radius:3px}
+b{font-weight:650}
+table.data{width:100%;border-collapse:collapse;margin-top:6px;font-size:16px}
+table.data th{text-align:left;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--soft);font-weight:600;font-size:12px;padding:0 14px 11px 0;border-bottom:1.5px solid var(--tone,var(--clock))}
+table.data td{padding:16px 14px 16px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+table.data tr:last-child td{border-bottom:none}
+.map{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-top:10px}
+ol.shapes{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.shapes li{margin:0 0 12px}
+ol.shapes a{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit;
+  background:#fff;border:1px solid var(--rule);border-left:3px solid var(--tone,var(--clock));
+  border-radius:8px;padding:13px 16px}
+ol.shapes a:hover{border-color:var(--tone,var(--clock));background:#fff}
+ol.shapes b{font-size:17.5px}
+ol.shapes span{font-size:14px;color:var(--soft)}
+footer.nav{max-width:940px;margin:0 auto;padding:0 32px 40px;display:flex;align-items:center;
+  justify-content:space-between;font-size:14.5px}
+footer.nav a{color:var(--tone,var(--clock));text-decoration:none;font-weight:600}
+footer.nav a:hover{text-decoration:underline}
+footer.nav .count{color:var(--soft);font-family:var(--mono);font-size:12.5px}
+footer.nav .hide{visibility:hidden}
+#diag{display:none}
+@media (max-width:820px){.map{grid-template-columns:1fr}h1{font-size:31px}.page{padding-top:44px}}
+@media print{.page{min-height:0;padding:0}footer.nav{display:none}body{background:#fff}}

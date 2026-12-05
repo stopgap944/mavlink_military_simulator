@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The deliberate silences - Payload Manager and Client</title>
+<link rel="stylesheet" href="patterns.css">
+</head><body class="tone-clock">
+<main class="page">
+  <p class="kicker"><span class="num">09</span>CLOCK</p>
+  <h1>The deliberate silences</h1>
+  <p class="lead">Requests that are answered with nothing - and the ones that must not be</p>
+  <table class="data"><colgroup><col style='width:34%'><col style='width:24%'><col style='width:42%'></colgroup><thead><tr><th>A request that&hellip;</th><th>Gets</th><th>Because</th></tr></thead><tbody><tr><td>names a different <code>target_system</code> or <code>target_component</code></td><td><b>nothing at all</b></td><td>a router forwards this dialect as a broadcast; it was not for this Manager</td></tr><tr><td>has a requester id or <code>session_id</code> of 0</td><td><b>nothing at all</b></td><td>no status could be matched back to it</td></tr><tr><td>names a payload or Function that does not exist</td><td><code>REJECTED</code> + <code>INVALID_TARGET</code></td><td>answerable, so the Client must be told rather than left waiting</td></tr><tr><td>carries NaN in a spare parameter</td><td><code>DENIED</code>, no report</td><td>the table fixes those parameters at zero; NaN is allowed only for parameter 6 of an interval command</td></tr><tr><td>asks for <code>COMPONENT_METADATA</code></td><td><code>UNSUPPORTED</code></td><td>no catalogue or metadata is published here, so a Client must not wait for one</td></tr></tbody></table>
+</main>
+<footer class="nav">
+  <a href="08-time.html">&#8592; Time, and which epoch means what</a>
+  <span class="count">9 / 10</span>
+  <a href="10-evidence.html" class="">What the bench proved &#8594;</a>
+</footer>
+<script src="diag.js"></script>
+</body></html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the bench proved - Payload Manager and Client</title>
+<link rel="stylesheet" href="patterns.css">
+</head><body class="tone-clock">
+<main class="page">
+  <p class="kicker"><span class="num">10</span>CLOCK</p>
+  <h1>What the bench proved</h1>
+  <p class="lead">Every pattern above, and the capture that witnesses it</p>
+  <table class="data"><colgroup><col style='width:50%'><col style='width:30%'><col style='width:20%'></colgroup><thead><tr><th>Pattern</th><th>Capture</th><th>Claims</th></tr></thead><tbody><tr><td>Query, stream rules, probe, epochs, resend replay, TIMESYNC naming its requester</td><td><code>dropper-runA</code>, <code>bomb-surface-runB2</code></td><td>34 / 34 &nbsp; 19 / 19</td></tr><tr><td><code>ACCEPTED</code> then <code>EXECUTING</code> then <code>COMPLETED</code>; grant-to-completion matching the row; CONTINUOUS holding ACTIVE on renewal alone; INDEFINITE repeating</td><td><code>dropper-runA</code></td><td>34 / 34</td></tr><tr><td><code>CANCELLING</code> then <code>CANCELLED</code>, never <code>COMPLETED</code></td><td><code>bomb-cancel-runB</code></td><td>8 / 8</td></tr><tr><td>Suspension and resumption, the Function dark between the two status texts</td><td><code>suspend-runC</code>, <code>suspend-runD</code></td><td>13 / 13 both</td></tr><tr><td>A fault ending a run: <code>FAILED</code>, <code>health=FAULT</code>, and the Fail-safe Instance restart</td><td><code>fault-runK</code></td><td>9 / 9</td></tr><tr><td>The silences, and <code>INVALID_TARGET</code></td><td>every capture above</td><td>witnessed on three images</td></tr></tbody></table><ul class="notes"><li>Logs and build commands live in <code>.scratch/payload-protocol-conformance/</code>, with the failed attempts and what each one actually caused.</li><li>The board needs a press of the program button to enter the bootloader and a second press to start the app afterwards - the command-line loader cannot soft-reboot on macOS.</li></ul>
+</main>
+<footer class="nav">
+  <a href="09-silence.html">&#8592; The deliberate silences</a>
+  <span class="count">10 / 10</span>
+  <span class="hide">.</span>
+</footer>
+<script src="diag.js"></script>
+</body></html>

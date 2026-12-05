@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The results a Client must handle - Payload Manager and Client</title>
+<link rel="stylesheet" href="patterns.css">
+</head><body class="tone-clock">
+<main class="page">
+  <p class="kicker"><span class="num">05</span>OPERATION</p>
+  <h1>The results a Client must handle</h1>
+  <p class="lead">Every ending an operation can reach, and what each one obliges you to do</p>
+  <table class="data"><colgroup><col style='width:22%'><col style='width:40%'><col style='width:38%'></colgroup><thead><tr><th>Result</th><th>When it happens</th><th>What a Client does</th></tr></thead><tbody><tr><td><code>SUCCESS</code></td><td>the act did what was asked</td><td>carry on</td></tr><tr><td><code>FAULT</code></td><td>a fault ended the Activation</td><td>read the fault record; the Function is not safe</td></tr><tr><td><code>STALE_INSTANCE</code></td><td>the epoch named is not the current one</td><td>re-adopt the epoch from the answer, then retry</td></tr><tr><td><code>INVALID_TARGET</code></td><td>payload or function named as 0, or does not exist</td><td>fix the selector; this is a bug in the request</td></tr><tr><td><code>WRONG_STATE</code></td><td>the Function is not in a state that takes the operation</td><td>wait or disarm; do not retry blindly</td></tr><tr><td><code>UNSUPPORTED</code></td><td>unknown operation, the epoch probe, or a Function that cannot be cancelled</td><td>handle as refusal, not as an error to retry</td></tr><tr><td><code>TEMPORARILY_REJECTED</code></td><td>no room in record space, or the link budget will not fit</td><td>back off and retry later</td></tr><tr><td><code>DENIED</code></td><td>not authorised, or a malformed parameter</td><td>stop; retrying will not help</td></tr></tbody></table>
+</main>
+<footer class="nav">
+  <a href="04-operation.html">&#8592; Operation</a>
+  <span class="count">5 / 10</span>
+  <a href="06-cancel.html" class="">Cancellation &#8594;</a>
+</footer>
+<script src="diag.js"></script>
+</body></html>
