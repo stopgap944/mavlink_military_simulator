@@ -150,7 +150,7 @@ PAGES = [
      "The eight endings this device gives, and what you do for each one", "operation"),
     ("06-cancel", "flow", "Cancellation",
      "Take back a request that is still running - if that Function allows it", "cancel"),
-    ("07-unsolicited", "flow", "Reports the Client never asked for",
+    ("07-unsolicited", "flow", "Reports the Manager pushes unasked",
      "The device reports what changed, and names the cause", "stream"),
     ("08-time", "flow", "Time, and which epoch means what",
      "Two epoch counters that are easy to confuse, and one probe that tells them apart", "clock"),
@@ -202,11 +202,11 @@ BODIES["index"] = f'''
 <p class="plain">Pages 10-15 open each message and list the fields and enums it carries.
 Pages 16-17 say how the bench proved each pattern.</p>
 {bullets(
-    "<b>Two MAVLink systems, not one.</b> A <em>system</em> id names a device on the bus. A "
+    "<b>Two MAVLink systems share one link.</b> A <em>system</em> id names a device on the bus. A "
     "<em>component</em> id names a subsystem inside that device. So the payload is its own device here, "
     "<code>sys 2 comp 190</code>, and the Client belongs to the flight system, <code>sys 1</code>. That is "
     "why several payload managers can share one link and each one keeps its own address.",
-    "The split is this firmware's configuration, not a protocol rule - the protocol only asks that a "
+    "This firmware's configuration chooses the split. The protocol only asks that a "
     "Payload Manager be addressable by system and component. Nothing in the patterns depends on the number 2.",
     "The device polls its link and advances its ladder on a <b>100 ms tick</b>. That puts the ceiling on "
     "any rate a Client installs at about <b>10 Hz per Function</b>.",
@@ -216,15 +216,16 @@ Pages 16-17 say how the bench proved each pattern.</p>
 BODIES["01-query"] = seq_svg([
     ("msg", "r", "MAV_CMD_REQUEST_MESSAGE", "command 512 &middot; the message wanted sits in parameter 1"),
     ("msg", "l", "PAYLOAD_STATE", "the message the Client named &middot; one frame per matching record"),
-    ("msg", "l", "COMMAND_ACK", "confirms the Manager accepted the request &mdash; not that it delivered a report"),
+    ("msg", "l", "COMMAND_ACK", "confirms the Manager accepted the request. Report delivery is a separate matter"),
 ]) + bullets(
     "<b>Ask for any one reportable message</b>: <code>PAYLOAD_STATE</code>, "
     "<code>PAYLOAD_INFO</code>, <code>PAYLOAD_RESOURCE</code>, <code>PAYLOAD_INHIBIT</code>, "
     "<code>PAYLOAD_MEASUREMENT</code>, <code>PAYLOAD_CATALOGUE_STATUS</code>. The Manager takes no query "
-    "for an operation message: that belongs to a request, not to a schedule.",
+    "for an operation message: an operation belongs to a request.",
     "<b>Why the report arrives first:</b> the Manager produces the report as it handles the command and "
     "sends the acknowledgement afterwards. The order carries no contract. An accepted command confirms "
-    "only the request or the rule, never the delivery of a report. Match the report by its own fields, "
+    "the request or the rule alone. Delivery of a report sits outside that confirmation. Match the "
+    "report by its own fields, "
     "and do not treat the ACK as the last frame of a batch.",
     "Selectors sit in fixed parameters: <b>1</b> message id, <b>2</b> payload, <b>3</b> function, "
     "<b>4</b> record. Parameters <b>5</b> and <b>6</b> must be <b>zero</b>, and <b>7</b> is the response "
@@ -243,8 +244,8 @@ BODIES["02-stream"] = seq_svg([
 ]) + bullets(
     "<code>-1</code> removes the rule. <code>0</code> restores the default interval from the configuration "
     "for that message.",
-    "Rules belong to the <b>output path</b>, not to the Client that installed them. Everyone on that path "
-    "receives them, so a stream is not a private subscription and it is not access control.",
+    "Rules belong to the <b>output path</b> alone. Everyone on that path "
+    "receives them, so a stream grants no private subscription and no access control.",
     "Overlapping rules on one Function collapse to a single schedule. They do not each keep their own copy.",
     "The Manager refuses an install that will not fit inside the link budget, and it changes nothing. It "
     "never quietly trims the existing schedule to make room.",
@@ -263,8 +264,8 @@ BODIES["03-capacity"] = seq_svg([
     "notice can arrive in the same batch as the <code>COMMAND_ACK</code> of the command that caused it.",
     "On the bench the suspended Function went dark for <b>3.508 s</b> while the other two kept their "
     "schedule, then returned at its configured default.",
-    "The Manager draws one-shot replies only from the spare capacity the schedule leaves over, never from "
-    "the reserve.",
+    "The Manager draws one-shot replies only from the spare capacity the schedule leaves over. The reserve "
+    "stays with the schedule.",
 )
 
 BODIES["04-operation"] = seq_svg([
@@ -289,7 +290,7 @@ BODIES["05-results"] = table(
      ["<code>STALE_INSTANCE</code>", "the epoch named is not the current one", "re-adopt the epoch from the answer, then retry"],
      ["<code>INVALID_TARGET</code>", "payload or function named as 0, or does not exist", "fix the request. A retry will not help"],
      ["<code>WRONG_STATE</code>", "the Function is not in a state that takes the operation", "wait, or disarm first"],
-     ["<code>UNSUPPORTED</code>", "unknown operation, the epoch probe, or a Function that cannot be cancelled", "treat as a refusal, not a retry"],
+     ["<code>UNSUPPORTED</code>", "unknown operation, the epoch probe, or a Function that cannot be cancelled", "treat it as a refusal"],
      ["<code>TEMPORARILY_REJECTED</code>", "no room in record space, or the link budget will not fit", "back off and try later"],
      ["<code>DENIED</code>", "not authorised, or a malformed command parameter", "stop"]],
     cols=["24%", "40%", "36%"]) + bullets(
@@ -298,7 +299,7 @@ BODIES["05-results"] = table(
     "<code>EXPIRED</code> belong to a cancellation (page 06). <code>PREEMPTED</code>, "
     "<code>DUPLICATE</code>, <code>INHIBITED</code> and <code>UNAVAILABLE</code> belong to arbitration and "
     "to Safe windows.",
-    "An unrecognised value is not an error. Treat it as \"the device ended the run somehow\". Read the "
+    "An unrecognised value still means the run ended. Treat it as \"the device ended the run somehow\". Read the "
     "stage, and let a human look at the number.",
 )
 
@@ -309,11 +310,10 @@ BODIES["06-cancel"] = seq_svg([
 ]) + bullets(
     "A Function with <code>cancel_response_usec</code> zero does not accept cancellation. It answers "
     "<code>UNSUPPORTED</code> with the current stage of the run, and the run continues to its own outcome.",
-    "A cancel that arrives too late answers <code>EXPIRED</code> - the window is the cancel's own lifetime, "
-    "not the request's.",
+    "A cancel that arrives too late answers <code>EXPIRED</code> - the window is the cancel's own lifetime.",
     "A cancel naming a request that never existed gets <b>no status at all</b>.",
     "On the shipped rows only one Function declares a cancel window, so <code>UNSUPPORTED</code> is the "
-    "common answer here, not the rare one.",
+    "common answer here.",
 )
 
 BODIES["07-unsolicited"] = seq_svg([
@@ -329,7 +329,7 @@ BODIES["07-unsolicited"] = seq_svg([
     "Deduplicate per-Function copies on <code>report_sequence</code>. A gap means a dropped frame. A "
     "restart of the sequence means a new Instance.",
     "A report can arrive <b>before</b> the <code>COMMAND_ACK</code> of the command that caused it. The "
-    "command-level ACK neither acknowledges nor delimits reports, so neither order is a deviation.",
+    "command-level ACK sits outside the report stream, so either order is normal.",
 )
 
 BODIES["08-time"] = seq_svg([
@@ -340,8 +340,8 @@ BODIES["08-time"] = seq_svg([
 ]) + bullets(
     "<b>Two epochs, easily confused.</b> <code>instance_epoch</code> belongs to the payload and to "
     "operations. <code>manager_epoch</code> belongs to the stream rules.",
-    "The probe is a <b>refusal by design</b>: never a success, and never stale, so a Client with no epoch "
-    "at all can bootstrap from it.",
+    "The probe is a <b>refusal by design</b>, and it sits outside the stale check. So a Client with no "
+    "epoch at all can bootstrap from it.",
     "A resend of the probe replays that recorded refusal, epoch included. So a Client that runs for a "
     "long time must use a <b>fresh request id</b> for each probe.",
     "<code>HEARTBEAT</code> runs both ways at 1 Hz, and the device reports link loss through DTR on its own "
@@ -369,8 +369,9 @@ BODIES["10-command"] = param_table([
     "Selectors are exact whole numbers from 0 to 65534, 65535 reserved, and <code>0</code> at a level means "
     "every current entry there. <code>instance_epoch</code> is <b>not</b> a selector: a query always takes "
     "the current instance, and a Client sets aside a reply whose epoch differs.",
-    "The <code>COMMAND_ACK</code> repeats the command and the result, but <b>not the selectors</b>. So "
-    "keep at most one of each command outstanding to one Manager, or you cannot match an ACK to a request.",
+    "The <code>COMMAND_ACK</code> repeats the command and the result. The <b>selectors stay off the "
+    "ACK</b>. So keep at most one of each command outstanding to one Manager, or you cannot match an "
+    "ACK to a request.",
     "<code>PAYLOAD_CATALOGUE_STATUS</code> borrows parameters 4 and 5 for its correlation key, so the "
     "Manager does not police those two as a record selector and a spare.",
 )
@@ -404,8 +405,7 @@ BODIES["12-op-status"] = anatomy(
     "These fields let a status find its request. That is why the Manager never sends a "
     "<code>COMMAND_ACK</code> for an operation.",
     "<b>The answer</b> is <code>stage</code> plus <code>result</code>, stamped with "
-    "<code>result_time_usec</code>. A replay of a lost status carries that same recorded time, not the "
-    "time of the resend.",
+    "<code>result_time_usec</code>. A replay of a lost status carries that same recorded time.",
     "<b>Two epochs</b>, both here: <code>requested_instance_epoch</code> is what the Client named, "
     "<code>current_instance_epoch</code> is what the device is on. Compare the two to read a "
     "<code>STALE_INSTANCE</code> refusal.",
@@ -423,7 +423,7 @@ BODIES["13-state"] = anatomy("PAYLOAD_STATE", note_for={
     "<b>armed</b>? Is it <b>healthy</b>? Is the reading <b>trustworthy</b>? What <b>changed</b> it? Does "
     "it act <b>on its own</b>?",
     "<code>valid_for_msec</code> says how long you may rely on the report, so age it yourself. Stale is "
-    "not a state: it is a statement about the report.",
+    "a statement about the report.",
     "<code>report_sequence</code> is the deduplication key per Function and message. A restarted sequence "
     "means a new Instance.",
     "<code>observation_time_usec</code> is on the device's clock. Map it to host time with "
@@ -458,7 +458,7 @@ BODIES["14-reports"] = (
               "<code>PAYLOAD_MEASUREMENT_VALIDITY</code>, <code>PAYLOAD_MEASUREMENT_FLAGS</code>"]],
             cols=["24%", "40%", "36%"])
     + bullets("<code>PAYLOAD_INFO</code> has no <code>report_sequence</code> and no "
-              "<code>valid_for_msec</code>: it describes a Function rather than observing it, and comes "
+              "<code>valid_for_msec</code>: it describes a Function. It comes "
               "round again whenever the descriptor changes.",
               "<code>build_deck.py</code> builds pages 11-15 from the pinned dialect, so a dialect bump moves them "
               "instead of falsifying them.")
@@ -468,8 +468,8 @@ BODIES["15-enums"] = enum_list("PAYLOAD_OPERATION", "PAYLOAD_OPERATION_STAGE",
                                "PAYLOAD_ACTIVATION_STATE", "PAYLOAD_AVAILABILITY",
                                "PAYLOAD_HEALTH", "PAYLOAD_CHANGE_SOURCE") + bullets(
     "<code>PAYLOAD_OPERATION_RESULT</code> is the largest of these and has its own page - page 05.",
-    "Every one of them has an <code>UNKNOWN</code> zero value. Treat <code>UNKNOWN</code> as \"not "
-    "reported\", never as a state or an answer.",
+    "Every one of them has an <code>UNKNOWN</code> zero value. <code>UNKNOWN</code> means the device "
+    "reported no value.",
     "These values come from the pinned dialect, <code>deps/mavlink-military/military.xml</code>. Generate "
     "your own names from the same pin, instead of copying this page.",
 )
@@ -478,11 +478,11 @@ BODIES["16-method"] = bullets(
     "<b>The harness is an ordinary Client.</b> A small Python program on the same serial link builds "
     "frames by hand and checks every CRC against the generated headers. It has no privileged access, so a "
     "real Client can see everything the harness sees.",
-    "<b>A claim is a wire observation, not a unit test.</b> Each step sends frames, listens for a bounded "
+    "<b>A claim is a wire observation.</b> Each step sends frames, listens for a bounded "
     "window, then asserts what arrived. If a frame never arrives, the claim fails. A green run means the "
-    "harness saw the frames, not that some code path executed.",
+    "harness saw the frames. Coverage of the code is a separate claim.",
     "<b>So \"13 / 13\" means this:</b> the harness asserted thirteen things about the wire, and it saw "
-    "all thirteen. It is not a coverage figure.",
+    "all thirteen. It counts claims, and coverage of the code stays with the host suites.",
     "<b>Each run names the image it ran on.</b> Three firmware builds ran: the plain post-pass dropper "
     "row, a fault-capable build and a short-capacity build. The bomb row also gave a capture, because "
     "that is the reference row and it had to come out unchanged.",
