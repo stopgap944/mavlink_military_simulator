@@ -13,7 +13,8 @@ maximum inventory; the worst-case load computation; suspension order; the rate-l
 
 **Status:** done — implemented and merged in 384fe22; an over-budget install answers
 TEMPORARILY_REJECTED with every existing rule unchanged, whole rules suspend broadest-first with
-rate-limited STATUSTEXT; the review (fe79a8f) deleted the decorative reserve field
+rate-limited STATUSTEXT; the review (fe79a8f) deleted the decorative reserve field; the suspension and
+resumption texts are wire evidence since bench-capture-suspend-runC.log (13 claims / 0 failures)
 
 - [ ] The Bench link path carries a configured periodic budget, a reserve for command, protocol, change-driven and safety-relevant traffic, and a maximum inventory a wildcard can select
       superseded in part — see Comments. The budget and the inventory are configured and proven
@@ -45,16 +46,24 @@ rate-limited STATUSTEXT; the review (fe79a8f) deleted the decorative reserve fie
       — test_one_shot_pull_is_answered_from_spare_budget_not_the_reserve.
 - [x] Mutation check: changing the configured budget changes which intervals are accepted
       — test_changing_the_configured_budget_changes_which_intervals_are_accepted.
-- [ ] Capture: an over-subscribed schedule answered TEMPORARILY_REJECTED, and a status text visible on the wire
-      half shown, and left open for the other half: .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log
+- [x] Capture: an over-subscribed schedule answered TEMPORARILY_REJECTED, and a status text visible on the wire
+      both halves are wire evidence now. The refusal: .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log
       step 3e answers the 1 ms install "COMMAND_ACK cmd=511 result=1(TEMPORARILY_REJECTED)" (PASS) with the
-      already-installed rules still streaming afterwards (step 3f, rule A at 8 copies in 3 s) — the refusal is
-      wire evidence now. The status text is not: STATUSTEXT appeared in none of the three post-pass logs
-      ("never seen - the schedule never went short of capacity, so no rule was suspended or resumed"), because
-      the over-budget case arrived as the documented refusal on the install rather than as a suspension.
-      Suspension and resume with their rate-limited texts remain host-suite evidence
-      (test_stream_capacity.c::test_resume_needs_the_whole_reservation_and_emits_status_text) until a capture
-      pushes a live schedule into suspension.
+      already-installed rules still streaming afterwards (step 3f, rule A at 8 copies in 3 s).
+      The status texts: .scratch/payload-protocol-conformance/bench-capture-suspend-runC.log (dropper row,
+      13 claims checked / 0 failures, 18.79 s). Steps 3a/3b install two 400 ms rules, each
+      "COMMAND_ACK cmd=511 result=0(ACCEPTED)", and step 3c shows both streaming inside the budget with no
+      capacity text ("fn2=7 fn3=7, 0 capacity STATUSTEXT" — 5.0 fps of the row's 6 fps budget). Step 4a
+      installs fn 1 at interval 0 and is "ACCEPTED: the check charges it at its own 0 interval, not at the
+      500000 ms default", and the same batch carries "STATUSTEXT sev=4 'payload stream rule suspended'" —
+      step 4b pins the pairing: "'payload stream rule suspended' at 9.267 s, install ack 9.267 s". The
+      suspended rule then schedules nothing for 3.508 s while the other two keep working (step 5b:
+      "dark for 3.508 s: fn1=0 fn2=9 fn3=8 scheduled frame(s)"), the step 5a removal of rule B makes room,
+      and "STATUSTEXT sev=6 'payload stream rule resumed'" rides that removal's own ACK ("resumed at
+      12.775 s, removal ack 12.775 s"). Step 5b closes it: the resumed rule streams again at the 500 ms
+      default ("fn 1 gaps after resume (default stream): [0.501, 0.5, 0.501, 0.501] s, median 0.501 s")
+      while fn 2 continues and fn 3, removed, stops ("fn1=5 fn2=7 fn3=0").
+      The same log carries the `INVALID_TARGET` refusal on this image too (step 2).
 
 ## Comments
 
@@ -67,3 +76,10 @@ rate-limited STATUSTEXT; the review (fe79a8f) deleted the decorative reserve fie
 - A suspended rule is charged nothing and a fully shadowed rule adds nothing to the load; the
   wildcard-too-large query refusal (diagram 09) rides the same reply-window arithmetic
   (test_one_shot_pull_is_answered_from_spare_budget_not_the_reserve).
+- **The capacity pass runs at the end of the same poll that handled the command**, so a suspension caused
+  by an install is noticed before that install's answer leaves the device: the `WARNING`(4)
+  `payload stream rule suspended` rides the installing command's own `COMMAND_ACK` batch rather than
+  arriving on a later tick, and the `INFO`(6) `payload stream rule resumed` rides the removal's own ACK the
+  same way (bench-capture-suspend-runC.log step 4b: notice and ack both at 9.267 s; step 5b: both at
+  12.775 s). A Client therefore cannot assume the two are separable — it must read the text out of the
+  batch it is acking, which is what the capture asserts.

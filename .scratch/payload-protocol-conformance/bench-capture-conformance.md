@@ -15,6 +15,17 @@ node after the reflash - the post-pass logs ran on `/dev/cu.usbmodem101` - and
 `bench_capture_base.py` now falls back to whatever `/dev/cu.usbmodem*` exists
 instead of the recorded `/dev/cu.usbmodem21213101`.
 
+**Follow-up, 2026-12-05 (the fault image and the suspension):** the two claims the first round left on
+the host suites are on the wire. `bench-capture-fault-runK.log` ends an Activation `FAILED` + `FAULT`
+0.501 s into its run, with `health=FAULT` on the Function's own report and the fault record beside it,
+and the Instance epoch moving 83 -> 84 across the Fail-safe restart: 9 claims, 0 failures.
+`bench-capture-suspend-runC.log` puts both capacity notices on the wire - `WARNING`(4) `payload stream
+rule suspended` and `INFO`(6) `payload stream rule resumed`, each riding its own command's ACK batch:
+13 claims, 0 failures. Section 5 records both runs, their images and build commands, and the failed
+attempts in front of each with the real cause of each. `make test` is 24 suites at this tip - the
+`invalid_target_refused` suite came in with 0228bac - and both of these images refuse a `function_id` of
+0 with `INVALID_TARGET`, which the first round's images never had to answer.
+
 Scripts and logs in this directory:
 
 | file | what it is |
@@ -31,12 +42,30 @@ Scripts and logs in this directory:
 | `bench-capture-bomb-surface-runB.log` | run B `surface` first attempt - 19 claims, 6 failures, all six the harness (see section 2) |
 | `bench-capture-bomb-surface-runB2.log` | run B `surface` after the harness fixes - **green: 19 claims, 0 failures** |
 | `bench-capture-bomb-cancel-runB.log` | run B `cancel` after a fresh boot - **green: 8 claims, 0 failures** |
+| `bench_capture_fault_pc.py` | the fault capture - dropper row on the Fail-safe image, shooting a grapple start until the strike lands inside it |
+| `bench-capture-fault-runA.log`, `-runB.log`, `-runC.log` | the warm-restart build (`sys_reboot`): the strike's frames die in the CDC buffer, 8 / 3 / 3 failures |
+| `bench-capture-fault-runD.log` | the `RESTART_INSTANCE_ONLY` build - the whole trio arrives, then a harness `TypeError` ends the log |
+| `bench-capture-fault-runE.log`, `-runF.log` | a reused probe request id replays a recorded refusal, so the driver aims at an epoch the device has left behind: 5 failures, then a `KeyError` |
+| `bench-capture-fault-runG.log`, `-runH.log` | the ideal-multiple strike prediction drifts as each restart adds its own overhead: 1 and 4 failures |
+| `bench-capture-fault-runJ.log` | the strike lands inside the grant's own tick, and a claim that demanded `EXECUTING` calls that a miss: 1 failure |
+| `bench-capture-fault-runK.log` | **green: 9 claims, 0 failures**, 160 frames over 24.85 s - the fault-ended Activation |
+| `bench_capture_suspend_pc.py` | the suspension capture - dropper row, three rules against the row's 6 fps budget |
+| `bench-capture-suspend-runA.log` | first attempt - 13 claims, 3 failures, all three claim windows drawn around the wrong frames |
+| `bench-capture-suspend-runB.log` | the same script with the windows moved onto the frames they judge - **green: 13 claims, 0 failures** |
+| `bench-capture-suspend-runC.log` | **green: 13 claims, 0 failures**, 83 frames over 18.79 s - the capture of record for the suspension and resumption texts |
 
 **Read this first:** the sitting of 2026-12-04 could not reflash the board - every
-flash needs a press of the program button and nobody was at the bench - so its
+flash needs the program button pressed and nobody was at the bench - so its
 only *new* capture was the pre-pass one, and the two post-pass runs were written
 down below with the exact commands, unrun. The buttons have since been pressed:
 section 2 now records those runs as run, green, against `db12b82` images.
+Section 5 records the round of 2026-12-05 that settled the last two claims that
+file had left on the host suites - the fault-ended Activation and the capacity
+suspension texts - and with them the bench's flash procedure, stated once there:
+**one** press of the program button puts the Teensy into the bootloader (a
+double-press is not needed and never was), the loader then programs, and a
+**second** press starts the app, because `teensy_loader_cli` cannot soft-reboot
+on macOS.
 
 ---
 
@@ -49,8 +78,9 @@ info path from the connector). Behaviour matches the pre-pass reference capture 
 predictions below were written against.
 
 Build and flash of that image: `make teensy40` then
-`teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex` with a
-press of the program button.
+`teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex`, with one press of the
+program button to put the board in the bootloader and another to start the app once the loader
+reports done (§5 has the procedure and why the second press is needed).
 
 Capture:
 
@@ -155,11 +185,11 @@ Labelled observations:
 
 ## 2. The two post-pass runs - now run, and green
 
-Three button presses were planned: the bomb row's store holds one unit and
-nothing refills it but a fresh boot, so its self-activation test and its
-cancellation test cannot share a boot. That rationale held on the bench - the
-two run B logs come off two separate boots - and all three logs below were
-taken against images built from `db12b82` on `spec/payload-protocol-conformance`.
+Three flashes were planned (each one two presses of the program button - §5): the bomb row's store holds
+one unit and nothing refills it but a fresh boot, so its self-activation test and its cancellation test
+cannot share a boot. That rationale held on the bench - the two run B logs come off two separate boots -
+and all three logs below were taken against images built from `db12b82` on
+`spec/payload-protocol-conformance`.
 
 ### Run A - dropper row
 
@@ -178,7 +208,9 @@ ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1 \
   --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y
 
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40-dropper/zephyr/zephyr.hex
-# -> press the program button when the loader waits for a program request
+# -> one press of the program button puts the board in the bootloader (no double-press);
+#    the loader programs; a second press starts the app, because the loader cannot
+#    soft-reboot on macOS ("Soft reboot is not implemented for OSX")
 
 python3 .scratch/payload-protocol-conformance/bench_capture_dropper_pc.py \
   > .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log 2>&1
@@ -204,7 +236,7 @@ and it is the only row with a Function declaring `cancel_response_usec`
 make teensy40
 
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
-# -> press the program button
+# -> one press into the bootloader, program, second press to start the app
 
 python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py surface \
   > .scratch/payload-protocol-conformance/bench-capture-bomb-runB-surface.log 2>&1
@@ -214,7 +246,7 @@ python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py surface \
 # store unit) and the measurement pull
 
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
-# -> press the program button again (the store only refills on a fresh boot)
+# -> same two presses (the store only refills on a fresh boot)
 
 python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py cancel \
   > .scratch/payload-protocol-conformance/bench-capture-bomb-runB-cancel.log 2>&1
@@ -287,7 +319,8 @@ host test against the model - `make test` is 23/23 at this tip, including
 `state_change_source`. What was missing is the other half of the contract: the
 frame on the wire, read by a Client that did not write the firmware. The three
 green logs of section 2 - run A, run B2 surface, run B cancel - settle that half
-for every line below except the `STATUSTEXT` one.
+for every line below except the `STATUSTEXT` one; the two green logs of section 5
+settle that one and the fault-ended Activation named at the end of this section.
 
 - The refusals as a Client actually reads them: `UNSUPPORTED` for
   `operation=NONE`, `STALE_INSTANCE` for an epoch-0 request naming the current
@@ -302,13 +335,14 @@ for every line below except the `STATUSTEXT` one.
   **shown**: run A 3e (`COMMAND_ACK cmd=511 result=1(TEMPORARILY_REJECTED)`) and
   3f (the already-installed rules still streaming afterwards, rule A at 8 copies
   in 3 s).
-- `STATUSTEXT` at all. - **still host-only**: seen zero times, post-pass images
-  included - all three logs print "STATUSTEXT: never seen". The over-budget case
-  arrived as `TEMPORARILY_REJECTED` on an install, which is the documented
-  refusal, but the schedule never went short of capacity, so no rule was
-  suspended or resumed: the suspension and resumption notices remain
-  `stream_capacity` suite evidence, waiting on a capture that pushes a schedule
-  into suspension.
+- `STATUSTEXT` at all. - **shown, in section 5**: as written on 2026-12-04 it was
+  still host-only, seen zero times - all three of that round's logs print
+  "STATUSTEXT: never seen", because the over-budget case arrived as
+  `TEMPORARILY_REJECTED` on an install and the schedule never went short of
+  capacity. `bench-capture-suspend-runC.log` pushes a live schedule into
+  suspension and shows both notices on the wire: `sev=4 'payload stream rule
+  suspended'` and `sev=6 'payload stream rule resumed'`, each riding the ACK
+  batch of the command that caused it (steps 4a/4b and 5a/5b, section 5).
 - `EXECUTING` on any stage at all - the pre-pass capture shows only `COMPLETED`
   and `REJECTED`. - **shown**: run A 4b, 5c, 5e, 7b and the cancel log C2.
 - Measured grant-to-completion for `marker-light`: the 2 s start, the held
@@ -358,14 +392,16 @@ for every line below except the `STATUSTEXT` one.
   under the original key carrying the recorded time (465922000 us on both sides,
   no duplicate pair, no second pool report).
 
-Also out of scope of these captures, and worth saying plainly: the signing switch
-and the fault profile are both off in the flashed builds - in the section 2
-post-pass images as well - so nothing here touches signed-frame handling, and an
-Activation ended `FAILED` + `FAULT` by a fault landing inside its interval still
-has no wire witness and waits on a fault-image capture against this build; and
-there is no reboot path from the connector, so a fresh-boot epoch and
-sequence-number restart has never been observed from the bench either (a reflash
-or a power pull is the boot).
+Also out of scope of the section 2 captures, and worth saying plainly: the
+signing switch and the fault profile are both off in those flashed builds, so
+nothing there touches signed-frame handling, and an Activation ended `FAILED` +
+`FAULT` by a fault landing inside its interval had no wire witness then - it has
+one now, `bench-capture-fault-runK.log` in section 5. Section 5 also witnesses an
+Instance restart from the connector side (epoch 83 -> 84, link and stream rules
+surviving it). What is still unwitnessed is a *fresh-boot* epoch and
+sequence-number restart read from the connector: the fault build's Fail-safe
+restart is Instance-only, and `runC`'s epoch 1 only records that the board had
+just booted, not what a Client sees across that kind of restart.
 
 ---
 
@@ -402,12 +438,21 @@ Proven, by this sitting:
   (the first surface attempt) whose 6 failures were the harness's own, which the
   harness then proved by fixing: the corrected `request_message` and anchor came
   back 19/0 on the rerun without the firmware being touched.
+- The two drivers of section 5 did the same, and their ten failing logs read
+  the same way: two crashes of the driver over its own data structures (`runD`'s
+  `TypeError`, `runF`'s `KeyError`), one reused request id replaying a recorded
+  refusal (`runE`), one strike schedule that drifted (`runG`, `runH`), one claim
+  that demanded a stage a 100 ms tick could not show (`runJ`), and three claims
+  whose windows sat around the wrong frames (suspension `runA`). Each fix was
+  made in the script; the firmware was not touched between the failing run and
+  the green one, which is the same proof section 2 made of `request_message`.
 
 Not proven, and not what the harness is for:
 
 - It is not the acceptance gate. It proves the tooling works; the pass is only
   accepted when run A and run B come back green against the tip images. They
-  have: 34/0, 19/0 and 8/0 at `db12b82`.
+  have: 34/0, 19/0 and 8/0 at `db12b82`, and the two follow-ups of section 5 came
+  back 9/0 and 13/0 at this tip.
 - Its claims are my reading of the spec. A green run means "the wire matches this
   reading", not "the spec is satisfied" - which is why every claim prints the
   frame it judged, verbatim, in the log.
@@ -419,14 +464,181 @@ Not proven, and not what the harness is for:
 
 ---
 
-## 5. Board state as left
+## 5. The fault image and the suspension - the round of 2026-12-05
 
-As of 2026-12-05: the board runs the post-pass default (bomb) image built from
-`db12b82`, last flashed for the run B2 boot; the dropper image of run A was
-flashed off it and back. The store is spent again - run B2's proximity act
-spent the one unit - so the next self-activation or cancel capture needs a
-fresh boot first. The port enumerates as `/dev/cu.usbmodem101` since the
-reflash renumbered the CDC-ACM node, and `bench_capture_base.py` now takes
-whatever `/dev/cu.usbmodem*` exists rather than the recorded
-`/dev/cu.usbmodem21213101`. The port is idle; no loader and no capture script
-is left running. The pass is on the wire: section 2 has the logs.
+Two claims were left on the host suites by the round above: an Activation ended
+`FAILED` + `FAULT` by a fault landing inside its interval, and the capacity
+suspension and resumption texts. Both are on the wire now. This section records
+the two green runs, the flash procedure the bench actually uses, the failing
+attempts in front of each green with the real cause of each, and one device
+property a Client should know.
+
+### The flash procedure on this bench
+
+**One press of the program button puts the Teensy into the bootloader.** A
+double-press is not needed and never was. The loader then programs -
+`teensy_loader_cli --mcu=imxrt1062 -v -w <hex>` - and when it reports done, a
+**second press starts the app**, because `teensy_loader_cli` cannot soft-reboot on
+macOS: it finishes with "Soft reboot is not implemented for OSX" and leaves the
+board in the bootloader until the button is pressed. So a flash is one press, the
+programming run, then a second press - not one press and done, and not a double-tap.
+
+### Run K - a fault ending an Activation, on the wire
+
+```
+west build -b teensy40 -d build/teensy40-fault --pristine=always -- \
+  -DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2 \
+  -DCONFIG_PGM_RESTART_INSTANCE_ONLY=y
+teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40-fault/zephyr/zephyr.hex
+# -> one press into the bootloader, program, second press to start the app
+
+python3 .scratch/payload-protocol-conformance/bench_capture_fault_pc.py \
+  > .scratch/payload-protocol-conformance/bench-capture-fault-runK.log 2>&1
+```
+
+Result, 2026-12-05: exit 0, **9 claims checked, 0 failures**, 160 frames over
+24.85 s, 49 bad/resync bytes all inside the opening backlog burst and 0 after it.
+What the wire shows, against the step labels in the log:
+
+- `probe: operation=NONE` - the probe answered `REJECTED / UNSUPPORTED` naming the
+  epoch to adopt (`curep=82`); the probe after the strike answers `curep=84`,
+  logged "epoch 83 -> 84, device clock 1404.159 s". The Fail-safe restarted the
+  payload and the link survived it: the 24 heartbeats of the capture run 1.001 s
+  to 1.011 s apart straight through the restart.
+- `ACTIVATE naming function_id 0 (the INVALID_TARGET fix)` - `stage=REJECTED
+  result=INVALID_TARGET fn=0`, the first wire witness of the 0228bac refusal on
+  this image.
+- the second `ARM grapple (fn 3)` step - the first one arms under epoch 82 and
+  completes, then a strike moves the Instance and the next start comes back
+  `STALE_INSTANCE`, so the driver re-arms; under epoch 83 it fires 18 short starts
+  at the grapple's 0.75 s `ACTIVATING` run and shot 18 is still in flight when the
+  Instance strikes: `ACCEPTED` at device 1403.249 s, `EXECUTING` on the following
+  tick, then `stage=FAILED result=FAULT` under that same request key
+  (`req=766438912`) 0.501 s after the grant, at device 1403.750 s. `health=FAULT`
+  arrives on the Function's own `PAYLOAD_STATE` at that same instant - the log
+  prints "first at device 1403.750 s", beside the `chg=POLICY` reports that pull
+  fn 1 and fn 2 to `avail=UNAVAILABLE health=FAULT` - the fault record reads
+  `PAYLOAD_INHIBIT fn=1 iid=3 seq=1 mid=0 role=NONE state=FAULT reason=HEALTH`,
+  and the Function drops back to `ARMED` with `chg=FUNCTION chg_req=(0,0)`, the
+  cause re-noted by the device rather than by the request.
+- `STATUSTEXT: never seen in this capture` - the fault path emits no status text,
+  so this log is the fault witness and not the status-text witness.
+
+### Run C - suspension and resumption, on the wire
+
+The board already carried the fault-capable dropper image above, and run C's
+header says so ("the board runs build/teensy40-fault/zephyr/zephyr.hex"); the
+suspension arithmetic lives in the row, not in a special build, so no reflash was
+needed. The plain dropper build is the one to use if a fault-free schedule is
+wanted, and it is what `runA`'s header claimed while the board was already on the
+fault-capable image:
+
+```
+west build -b teensy40 -d build/teensy40-suspend --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y
+```
+
+```
+python3 .scratch/payload-protocol-conformance/bench_capture_suspend_pc.py \
+  > .scratch/payload-protocol-conformance/bench-capture-suspend-runC.log 2>&1
+```
+
+Result, 2026-12-05: exit 0, **13 claims checked, 0 failures**, 83 frames over
+18.79 s, 0 bad/resync bytes. Against the step labels in the log:
+
+- `1.` and `2.` - the probe refusal naming the epoch to adopt, and `INVALID_TARGET`
+  for a `function_id` of 0, so the 0228bac refusal is witnessed on a second image.
+- `3a.`/`3b.` - the two 400 ms rules each `COMMAND_ACK cmd=511 result=0(ACCEPTED)`;
+  `3c.` shows both streaming with no capacity pressure, "fn2=7 fn3=7, 0 capacity
+  STATUSTEXT" - 5.0 fps against the row's 6 fps budget.
+- `4a.` - the interval-0 install of the third rule is `ACCEPTED`: "the check charges
+  it at its own 0 interval, not at the 500000 ms default", and the same batch
+  carries `STATUSTEXT sev=4 'payload stream rule suspended'`.
+- `4b.` - the pairing, as the log asserts it: "'payload stream rule suspended' at
+  9.267 s, install ack 9.267 s". The capacity pass runs at the end of the poll that
+  took the command, so the notice leaves with the install's own answer instead of
+  arriving on a later tick.
+- `5a.`/`5b.` - the suspended rule dark for 3.508 s while the other two keep working
+  ("dark for 3.508 s: fn1=0 fn2=9 fn3=8 scheduled frame(s)"), the removal that
+  makes room, `STATUSTEXT sev=6 'payload stream rule resumed'` riding that
+  removal's own ack ("resumed at 12.775 s, removal ack 12.775 s"), and the resumed
+  rule back at the row's default rate ("fn 1 gaps after resume (default stream):
+  [0.501, 0.5, 0.501, 0.501] s, median 0.501 s") while the removed one stops.
+- `6a.`/`6b.` - both remaining rules removed and the schedule quiet again, "0 state
+  frame(s) of the live epoch after the removal".
+
+### What the failing attempts in front of them actually were
+
+Nine fault attempts (`runA` through `runJ`) and one suspension attempt came
+before the greens, and none of them was the device.
+
+- **Warm restart eats the last frame - `runA` (8 failures), `runB` and `runC` (3
+  each).** On the fault build without `CONFIG_PGM_RESTART_INSTANCE_ONLY=y` the
+  Fail-safe restarts by warm `sys_reboot`, which takes the CDC-ACM link with it
+  microseconds after the transmit, so the strike tick's whole emit - the
+  `FAILED`/`FAULT` status, the health report, the fault record - dies in the
+  buffer untransmitted. `runC` names it in its own failure text: "the reboot took
+  the CDC buffer with it (warm-restart build: this capture needs
+  CONFIG_PGM_RESTART_INSTANCE_ONLY=y)".
+- **The driver crashing over its own data - `runD`, `runF`.** With the trio
+  arriving for the first time, `runD` printed it and then died on a `TypeError`
+  indexing a tuple member as a dict; `runF` died on a `KeyError` for
+  `current_instance_epoch` while reading a refusal. The frames it had collected
+  were already the ones the capture wanted.
+- **A stale probe request id - `runE` (5 failures), `runF`.** The manager records an
+  answer under its request id, so a driver that reuses an id is handed the
+  recording back, epoch and all: `runE`'s probe reported epoch 22 while the device
+  had already moved to 23, and everything after it - the `ARM`, the shot - was
+  refused `STALE_INSTANCE` for naming an epoch the device had left behind. Every
+  look at the clock and every shot now carries request ids of its own.
+- **The strike prediction drifting - `runG` (1 failure), `runH` (4).** The driver
+  aimed at the next ideal multiple of the recomputed 16.758802 s gap, but each
+  restart adds its own overhead, so the strike slides along the device clock and
+  the computed schedule fell into the dark after a few minutes of cycling ("5
+  attempts, no straddle", "strike fell outside the ACTIVATING window"). The driver
+  now predicts nothing and fires short grapple starts until one is in flight when
+  the Instance strikes - `runK` needed 18.
+- **Claim windows around the wrong frames - `runJ` (1 failure), suspension `runA`
+  (3).** `runJ`'s strike landed inside the same 100 ms tick as the grant, so no
+  later tick carried `EXECUTING`, and a claim that demanded `EXECUTING` outright
+  called a conformant run a miss; it now accepts either and prints the measured
+  grant-to-`FAILED` span so the log says which of the two the wire showed.
+  Suspension `runA` had both status texts on the wire (9.305 s and 12.819 s) but
+  riding the install's and the removal's own ack batches, and the claims were
+  looking in the step windows *after* them, where no text could ever be; moving the
+  windows onto the batches they judge brought `runB` and `runC` back 13/0.
+
+### Operational note - a warm restart can swallow the last frame
+
+On a warm restart (`sys_reboot`) the CDC link goes with it, so the final status of
+the run that triggered the restart dies untransmitted. That is why the fault
+capture needed `CONFIG_PGM_RESTART_INSTANCE_ONLY=y`: an Instance-only restart
+leaves the serial link and the installed stream rules alone, so the strike tick's
+frames arrive and the probe afterwards answers the moved epoch. It is a device
+property rather than a defect, and it is worth a Client knowing - **a restart of
+the whole component can swallow the last frame**, so a Client that must not lose a
+final status re-reads it under the same key (the recorded-status replay of ticket
+02) instead of waiting for a frame that never left the board. Whether the
+interface control document's open-questions list should carry it is the document
+owner's call; it is recorded here as observed.
+
+---
+
+## 6. Board state as left
+
+As of 2026-12-05, at the end of the section 5 round: the board runs the
+fault-capable dropper image at `build/teensy40-fault/zephyr/zephyr.hex`
+(`-DCONFIG_PGM_PAYLOAD_DROPPER=y -DCONFIG_PGM_FAULT_PROFILE=2
+-DCONFIG_PGM_RESTART_INSTANCE_ONLY=y`), the image both green follow-up runs were
+taken on. With profile 2 and seed 0 it is not a steady board: every Instance
+strikes 16.758802 s after its first tick and the Fail-safe restarts the Instance,
+so the epoch climbs about once every 17 s whether or not a Client is talking to it
+- `runK` watched 83 -> 84, the suspension driver attached at 214 a while later and
+at 1 again after a boot. The bomb row's one-unit store is a property of the bomb
+image, not of this one; the bomb, dropper and plain-suspend builds are still in
+`build/teensy40`, `build/teensy40-dropper` and `build/teensy40-suspend`, and
+flashing any of them takes the two presses above. The port enumerates as
+`/dev/cu.usbmodem101` since the reflash renumbered the CDC-ACM node, and
+`bench_capture_base.py` now takes whatever `/dev/cu.usbmodem*` exists rather than
+the recorded `/dev/cu.usbmodem21213101`. The port is idle; no loader and no capture
+script is left running, and the board is cycling on its own. The pass is on the
+wire: sections 2 and 5 have the logs.
