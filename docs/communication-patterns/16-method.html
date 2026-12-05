@@ -1,20 +1,20 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How the bench proves anything - Payload Manager and Client</title>
+<title>How the bench proves a claim - Payload Manager and Client</title>
 <link rel="stylesheet" href="patterns.css">
 </head><body class="tone-clock">
 <main class="page">
   <p class="kicker"><span class="num">16</span>evidence</p>
-  <h1>How the bench proves anything</h1>
+  <h1>How the bench proves a claim</h1>
   <p class="lead">What a capture is, what a claim is, and what a line in a log tells you</p>
-  <ul class="notes"><li><b>The harness is an ordinary Client.</b> A small Python program on the same serial link, building frames by hand and checking every CRC against the generated headers. Nothing about it is privileged, so anything it sees, a real Client can see.</li><li><b>A claim is a wire observation, not a unit test.</b> Each step sends frames, listens for a bounded window, then asserts what actually arrived. If the frame never showed up, the claim fails - a green run means the frames were seen, not that some code path executed.</li><li><b>So "13 / 13" means:</b> thirteen things were asserted about the wire, and thirteen were seen. It is not a coverage figure.</li><li><b>Each run names the image it ran on</b>, because three firmware builds were used: the plain post-pass dropper row, a fault-capable build, and a short-capacity build. The bomb row was captured too, since it is the reference row that had to come out unchanged.</li><li><b>Read a log like this:</b></li></ul><pre class="log">   [ 48.883] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877445 ...
+  <ul class="notes"><li><b>The harness is an ordinary Client.</b> A small Python program on the same serial link builds frames by hand and checks every CRC against the generated headers. It has no privileged access, so a real Client can see everything the harness sees.</li><li><b>A claim is a wire observation, not a unit test.</b> Each step sends frames, listens for a bounded window, then asserts what arrived. If a frame never arrives, the claim fails. A green run means the harness saw the frames, not that some code path executed.</li><li><b>So "13 / 13" means this:</b> the harness asserted thirteen things about the wire, and it saw all thirteen. It is not a coverage figure.</li><li><b>Each run names the image it ran on.</b> Three firmware builds ran: the plain post-pass dropper row, a fault-capable build and a short-capacity build. The bomb row also gave a capture, because that is the reference row and it had to come out unchanged.</li><li><b>Read a log like this:</b></li></ul><pre class="log">   [ 48.883] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877445 ...
      PASS  grant-to-completion matches the row's activation_duration_usec (2.0 s)
              -> device clock 2.002 s, host arrival 2.002 s (100 ms device tick)
 
    [  9.267] STATUSTEXT                 sev=4 'payload stream rule suspended'
-     PASS  suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended'</pre><ul class="notes"><li>The bracketed number is seconds from the start of the capture; the message kind and its decoded fields follow. A <code>PASS</code> line names what was asserted and prints the evidence it used.</li><li><b>Exit code 0 means every labelled claim was seen.</b> Logs, build commands and the failed attempts sit in <code>.scratch/payload-protocol-conformance/</code>.</li><li><b>What the bench cannot reach</b>, and the 24 host suites carry instead: one CDC path with one Client cannot drive the multi-path and record-space cases, so those stay host-side.</li></ul>
+     PASS  suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended'</pre><ul class="notes"><li>The bracketed number counts seconds from the start of the capture. The message kind and its decoded fields follow. A <code>PASS</code> line names the claim and prints the evidence the harness used.</li><li><b>Exit code 0 means the harness saw every labelled claim.</b> Logs, build commands and the failed attempts sit in <code>.scratch/payload-protocol-conformance/</code>.</li><li><b>What the bench cannot reach.</b> One CDC path with one Client cannot drive the multi-path and record-space cases, so the 24 host suites carry those instead.</li></ul>
 </main>
-<footer class="nav"><a href="15-enums.html">&#8592; The enum values behind those fields</a><span class="count">16 / 17</span><a href="17-proven.html">What has been proven, and where &#8594;</a></footer>
+<footer class="nav"><a href="15-enums.html">&#8592; The enum values behind those fields</a><span class="count">16 / 17</span><a href="17-proven.html">What the bench proved, and where &#8594;</a></footer>
 <script src="diag.js"></script>
 </body></html>

@@ -27,9 +27,9 @@
   </div>
 </div>
 <h2 class="blockttl">Then</h2>
-<p class="plain">Pages 10-15 break the messages open: which fields and which enums sit in each one.
-Pages 16-17 say how any of it was shown to be true.</p>
-<h2 class="blockttl">Three things worth knowing first</h2><ul class="notes"><li><b>Two MAVLink systems, not one.</b> A <em>system</em> id names a device on the bus and a <em>component</em> id names a subsystem inside it, so the payload is its own device here: <code>sys 2 comp 190</code>, while the Client belongs to the flight system, <code>sys 1</code>. That is what lets several payload managers share one link and still be addressed individually.</li><li>The split is this firmware's configuration, not a protocol rule - the protocol only asks that a Payload Manager be addressable by system and component. Nothing in the patterns depends on the number 2.</li><li>The device polls its link and advances its ladder on a <b>100 ms tick</b>, so about <b>10 Hz per Function</b> is the ceiling on whatever rate a Client installs.</li></ul>
+<p class="plain">Pages 10-15 open each message and list the fields and enums it carries.
+Pages 16-17 say how the bench proved each pattern.</p>
+<h2 class="blockttl">Three things worth knowing first</h2><ul class="notes"><li><b>Two MAVLink systems, not one.</b> A <em>system</em> id names a device on the bus. A <em>component</em> id names a subsystem inside that device. So the payload is its own device here, <code>sys 2 comp 190</code>, and the Client belongs to the flight system, <code>sys 1</code>. That is why several payload managers can share one link and each one keeps its own address.</li><li>The split is this firmware's configuration, not a protocol rule - the protocol only asks that a Payload Manager be addressable by system and component. Nothing in the patterns depends on the number 2.</li><li>The device polls its link and advances its ladder on a <b>100 ms tick</b>. That puts the ceiling on any rate a Client installs at about <b>10 Hz per Function</b>.</li></ul>
 
 </main>
 <footer class="nav"><a href="index.html">&#8592; Contents</a><span class="count">0 / 17</span><a href="01-query.html">One-shot query &#8594;</a></footer>
