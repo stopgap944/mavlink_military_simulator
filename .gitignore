@@ -7,6 +7,7 @@ build/
 .cache/
 .claude/
 src.zip
-python_client/
+python_client/*
+!python_client/client_sim.py
 __pycache__/
 deps/generated/
