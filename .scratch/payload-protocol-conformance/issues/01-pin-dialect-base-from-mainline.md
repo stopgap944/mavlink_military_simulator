@@ -12,7 +12,9 @@ not vendored).
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done — implemented and merged in e8f0016 (the base swap itself landed earlier in 699c89c);
+both pins named in the ICD and Events/Component-Information recorded as expressible and
+unimplemented; only the wire-surface capture stays open
 
 - [x] The standard half is resolved from mainline definitions by pinned commit and file hash, and the generation step fails loudly when the checkout is not at the pin, the way the military half already does
       — `scripts/generate_dialect.sh` `PINNED_MAVLINK_COMMIT`/`PINNED_MAVLINK_BLOB` verified through
@@ -32,8 +34,16 @@ not vendored).
       `test_payload_manager.c::test_timesync_request_is_answered_on_the_report_clock` gained two assertions
       for it rather than losing one.
 - [ ] One Bench link capture shows the same wire surface as before the swap: heartbeat, Function enumeration, a state report, the Safe separation countdown
-- [ ] The interface control document's pinned-dialect section names both halves and both pins
-- [ ] Events and Component Metadata recorded as now expressible and deliberately unimplemented
+      deferred — the post-pass bench runs were never run; flashing this board needs a physical button press. See .scratch/payload-protocol-conformance/bench-capture-conformance.md.
+- [x] The interface control document's pinned-dialect section names both halves and both pins
+      — ICD §1 "Dialect pin and header generation", docs/interface-control-document.md:32, the table
+      at :38 naming both repos, both commits (`6375c34`, `4e2d89b8`) and both definition blobs;
+      landed in e8f0016.
+- [x] Events and Component Metadata recorded as now expressible and deliberately unimplemented
+      — ICD §14 note "Now expressible, deliberately unimplemented",
+      docs/interface-control-document.md:771 (the seven messages by id, and why none is emitted),
+      plus the "Events, current event sequence, event bindings" row of the deliberately-not-sent
+      table above it; landed in e8f0016.
 
 ## Comments
 
@@ -42,7 +52,9 @@ moved the two definition repositories to `deps/` as submodules, moved the genera
 `deps/generated/include/mavlink/v2.0`, moved the module to `lib/payload_manager/`, and switched the standard
 half from an installed pymavlink copy to pinned mainline. pymavlink now supplies only the generator.
 
-What is left here is the two document items and the capture. The capture criterion needs one adjustment the
+What was left here was the two document items and the capture; e8f0016 landed the documents, so only the
+capture stays open. The capture criterion needs one adjustment the
 spec did not anticipate: the wire surface is not byte-identical across the swap, because `TIMESYNC` grew two
-fields. A Client that parsed `TIMESYNC` positionally has to be told.
+fields. A Client that parsed `TIMESYNC` positionally has to be told — e8f0016 says so in ICD §14
+("What taking the standard half from mainline did to the wire surface").
 
