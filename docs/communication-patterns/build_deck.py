@@ -1,77 +1,109 @@
 #!/usr/bin/env python3
-"""Emit the paginated communication-patterns deck."""
-import os
+"""Emit the paginated communication-patterns deck.
 
-OUT = "/Users/user/Documents/evan_projects/teensy_mavlink/docs/communication-patterns"
+Run:  python3 docs/communication-patterns/build_deck.py
+Field and enum tables are read from the pinned dialect, not typed by hand, so a
+dialect bump moves the tables instead of falsifying them.
+"""
+import os
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+MIL = os.path.join(ROOT, "deps", "mavlink-military", "military.xml")
+COMMON = os.path.join(ROOT, "deps", "mavlink", "message_definitions", "v1.0", "common.xml")
+
 W, XC, XM = 1000, 210, 790
 Y0, DY = 64, 96
 
-PAGES = [
-    ("index", "cover", "Payload Manager &#8646; Client",
-     "How the two components talk on one serial link",
-     "cover"),
-    ("01-query", "query", "One-shot query",
-     "Ask once, get the report once, get an acknowledgement either way",
-     "query"),
-    ("02-stream", "stream", "Stream rule",
-     "Ask once, get it forever, until you take it away",
-     "stream"),
-    ("03-capacity", "capacity", "Link capacity",
-     "When the schedule will not fit, a rule is suspended - and someone says so",
-     "capacity"),
-    ("04-operation", "operation", "Operation",
-     "Do something to a Function, then follow it to an end",
-     "operation"),
-    ("05-results", "operation", "The results a Client must handle",
-     "Every ending an operation can reach, and what each one obliges you to do",
-     "table"),
-    ("06-cancel", "cancel", "Cancellation",
-     "Take back a request that is still running - if that Function allows it",
-     "cancel"),
-    ("07-unsolicited", "stream", "Reports the Client never asked for",
-     "The device re-notes what changed, and says who changed it",
-     "push"),
-    ("08-time", "clock", "Time, and which epoch means what",
-     "Two epoch counters that are easy to confuse, and one probe that tells them apart",
-     "clock"),
-    ("09-silence", "clock", "The deliberate silences",
-     "Requests that are answered with nothing - and the ones that must not be",
-     "table"),
-    ("10-evidence", "clock", "What the bench proved",
-     "Every pattern above, and the capture that witnesses it",
-     "table"),
-]
+SPINE = ["observation_time_usec", "instance_epoch", "report_sequence", "valid_for_msec",
+         "time_uncertainty_usec", "original_system_id", "original_component_id", "time_basis"]
 
-NAV_ORDER = [p[0] for p in PAGES]
+
+def load(path):
+    if not os.path.exists(path):
+        return {}, {}
+    root = ET.parse(path).getroot()
+    msgs = {}
+    for m in root.findall(".//message"):
+        msgs[m.get("name")] = (m.get("id"), [(f.get("name"), f.get("type"), f.get("enum"))
+                                             for f in m.findall("field")])
+    enums = {}
+    for e in root.findall(".//enum"):
+        vals = []
+        for ent in e.findall("entry"):
+            nm = ent.get("name")
+            pre = e.get("name") + "_"
+            vals.append((nm[len(pre):] if nm.startswith(pre) else nm, ent.get("value")))
+        enums[e.get("name")] = vals
+    return msgs, enums
+
+
+MSGS, ENUMS = load(MIL)
+CMSGS, CENUMS = load(COMMON)
+for k, v in CMSGS.items():
+    MSGS.setdefault(k, v)
+
+
+def anatomy(name, show=None, hide=(), note_for=None, keep=()):
+    """A field grid for one message, straight from the dialect."""
+    if name not in MSGS:
+        return f'<p class="warn">{name}: not found in the pinned dialect.</p>'
+    mid, fields = MSGS[name]
+    rows = []
+    pick = show if show is not None else [f[0] for f in fields]
+    for fname, ftype, enum in fields:
+        if fname not in pick or fname in hide:
+            continue
+        if enum:
+            n = len(ENUMS.get(enum, []))
+            short = enum[8:] if enum.startswith("PAYLOAD_") and not keep else enum
+            ecell = (f'<span class="chip">{short}' + (f"<em>{n}</em>" if n else "") + "</span>")
+            if note_for and enum in note_for:
+                ecell += f'<span class="xref">{note_for[enum]}</span>'
+        else:
+            ecell = '<span class="chip none"></span>'
+        rows.append(f'<div class="arow"><code>{fname}</code><i>{ftype}</i>{ecell}</div>')
+    half = -(-len(rows) // 2)
+    return (f'<h2 class="blockttl">{name} <span class="id">id {mid} &middot; '
+            f'{len(rows)} of {len(fields)} fields shown</span></h2>'
+            '<div class="ahead"><span>Field</span><span>On the wire</span><span>Enum carried</span></div>'
+            '<div class="anatgrid">' + "".join(rows) + "</div>")
+
+
+def enum_list(*names):
+    out = []
+    for n in names:
+        vals = ENUMS.get(n, [])
+        chips = " ".join(f'<span class="chip">{v}<i>{val}</i></span>' for v, val in vals)
+        out.append(f'<div class="enumrow"><h3><code>{n}</code>'
+                   f'<span class="cnt">{len(vals)} values</span></h3><div class="chips">{chips}</div></div>')
+    return '<div class="enums">' + "".join(out) + "</div>"
 
 
 def seq_svg(items):
-    """items: list of ('msg', dir, label, sub) or ('note', side, [lines])."""
-    rows = []
-    y = Y0
+    rows, y = [], Y0
     for kind, a, b, c in items:
         if kind == "note":
-            side_x = XC if a == "c" else XM
-            anchor = "start" if a == "c" else "end"
-            tx = side_x - 16 if a == "m" else side_x + 16
             for i, line in enumerate(b):
-                rows.append(
-                    f'<text class="note" x="{tx}" y="{y + i * 17}" text-anchor="{anchor}">{line}</text>')
+                anchor = "start" if a == "c" else "end"
+                tx = XC + 16 if a == "c" else XM - 16
+                rows.append(f'<text class="note" x="{tx}" y="{y + i * 17}" '
+                            f'text-anchor="{anchor}">{line}</text>')
             y += DY
             continue
         x1, x2 = (XC, XM) if a == "r" else (XM, XC)
-        head = "url(#arr)"  # orient="auto" turns the same head round
         mid = (XC + XM) / 2
-        sub = f'<text class="sub" x="{mid}" y="{y + 20}" text-anchor="middle">{c}</text>' if c else ""
-        rows.append(
-            f'<line class="wire" x1="{x1}" y1="{y}" x2="{x2}" y2="{y}" marker-end="{head}"/>'
-            f'<text class="msglbl" x="{mid}" y="{y - 12}" text-anchor="middle">{b}</text>{sub}')
+        sub = (f'<text class="sub" x="{mid}" y="{y + 20}" text-anchor="middle">{c}</text>'
+               if c else "")
+        rows.append(f'<line class="wire" x1="{x1}" y1="{y}" x2="{x2}" y2="{y}" '
+                    f'marker-end="url(#arr)"/>'
+                    f'<text class="msglbl" x="{mid}" y="{y - 12}" text-anchor="middle">{b}</text>{sub}')
         y += DY
     h = y + 12
     return f'''<svg class="seq" viewBox="0 0 {W} {h}" role="img">
-  <defs>
-    <marker id="arr" markerWidth="9" markerHeight="9" refX="8.5" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z"/></marker>
-  </defs>
+  <defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8.5" refY="4.5" orient="auto">
+  <path d="M0,0 L9,4.5 L0,9 z"/></marker></defs>
   <line class="lifeline" x1="{XC}" y1="34" x2="{XC}" y2="{h - 8}"/>
   <line class="lifeline" x1="{XM}" y1="34" x2="{XM}" y2="{h - 8}"/>
   <text class="lane c" x="{XC}" y="20" text-anchor="middle">Client</text>
@@ -80,68 +112,85 @@ def seq_svg(items):
 </svg>'''
 
 
-def page(slug, kicker, title, lead, body_html, tone, idx):
-    prev = NAV_ORDER[idx - 1] if idx > 0 else None
-    nxt = NAV_ORDER[idx + 1] if idx < len(NAV_ORDER) - 1 else None
-    links = []
-    links.append(f'<a href="{"index.html" if prev is None else prev + ".html"}">&#8592; {"Contents" if prev is None else prev_title(prev)}</a>')
-    links.append(f'<a href="{nxt + ".html"}" class="{"hide" if nxt is None else ""}">{next_title(nxt)} &#8594;</a>' if nxt else '<span class="hide">.</span>')
-    return f'''<!DOCTYPE html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} - Payload Manager and Client</title>
-<link rel="stylesheet" href="patterns.css">
-</head><body class="tone-{tone}">
-<main class="page">
-  <p class="kicker"><span class="num">{idx:02d}</span>{kicker}</p>
-  <h1>{title}</h1>
-  <p class="lead">{lead}</p>
-  {body_html}
-</main>
-<footer class="nav">
-  {links[0]}
-  <span class="count">{idx} / {len(NAV_ORDER) - 1}</span>
-  {links[1]}
-</footer>
-<script src="diag.js"></script>
-</body></html>
-'''
-
-
-def prev_title(slug):
-    return dict((p[0], p[2]) for p in PAGES)[slug]
-
-
-next_title = prev_title
-
-
-# ------------------------------------------------------------------ content
 def bullets(*items, title=None):
     h = f'<h2 class="blockttl">{title}</h2>' if title else ""
     return h + '<ul class="notes">' + "".join(f"<li>{i}</li>" for i in items) + "</ul>"
 
 
 def table(head, rows, cols=None):
-    cg = f'<colgroup>{"".join(f"<col style=\'width:{w}\'>" for w in cols)}</colgroup>' if cols else ""
+    cg = (f'<colgroup>{"".join(f"<col style=\'width:{w}\'>" for w in cols)}</colgroup>'
+          if cols else "")
     return ('<table class="data">' + cg + "<thead><tr>" +
             "".join(f"<th>{h}</th>" for h in head) + "</tr></thead><tbody>" +
             "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows) +
             "</tbody></table>")
 
 
+def param_table(rows):
+    return ('<table class="data params"><colgroup><col style="width:9%"><col style="width:34%">'
+            '<col style="width:34%"><col style="width:23%"></colgroup><thead><tr>'
+            '<th>Param</th><th>REQUEST_MESSAGE <span class="id">512</span></th>'
+            '<th>SET_MESSAGE_INTERVAL <span class="id">511</span></th><th>Note</th></tr></thead><tbody>'
+            + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+            + "</tbody></table>")
+
+# ------------------------------------------------------------------- pages
+PAGES = [
+    ("index", "cover", "Payload Manager &#8646; Client",
+     "How the two components talk on one serial link", "cover"),
+    ("01-query", "flow", "One-shot query",
+     "Ask for one report of one named message, and get an acknowledgement either way", "query"),
+    ("02-stream", "flow", "Stream rule",
+     "Ask once, get it forever, until you take it away", "stream"),
+    ("03-capacity", "flow", "Link capacity",
+     "When the schedule will not fit, a rule is suspended - and someone says so", "capacity"),
+    ("04-operation", "flow", "Operation",
+     "Do something to a Function, then follow it to an end", "operation"),
+    ("05-results", "flow", "The results a Client must handle",
+     "The eight endings this device answers with, and what each one obliges you to do", "operation"),
+    ("06-cancel", "flow", "Cancellation",
+     "Take back a request that is still running - if that Function allows it", "cancel"),
+    ("07-unsolicited", "flow", "Reports the Client never asked for",
+     "The device re-notes what changed, and says who changed it", "stream"),
+    ("08-time", "flow", "Time, and which epoch means what",
+     "Two epoch counters that are easy to confuse, and one probe that tells them apart", "clock"),
+    ("09-silence", "flow", "The deliberate silences",
+     "Requests answered with nothing - and the ones that must not be", "clock"),
+    ("10-command", "anatomy", "What sits in a command's seven parameters",
+     "The two commands that set up every report, and the acknowledgement that answers them", "query"),
+    ("11-op-request", "anatomy", "What a Client sends to act on a Function",
+     "The operation request, and the cancellation that follows one", "operation"),
+    ("12-op-status", "anatomy", "The one message that answers an operation",
+     "Twenty-nine fields, in the five groups a Client reads them in", "operation"),
+    ("13-state", "anatomy", "PAYLOAD_STATE, the report a Client lives on",
+     "Eighteen fields, six of them enums, one per question a status panel asks", "stream"),
+    ("14-reports", "anatomy", "The other four reports",
+     "One shared spine, then only what each message adds", "stream"),
+    ("15-enums", "anatomy", "The enum values behind those fields",
+     "What the numbers actually mean, for the six a Client reads constantly", "clock"),
+    ("16-method", "evidence", "How the bench proves anything",
+     "What a capture is, what a claim is, and what a line in a log tells you", "clock"),
+    ("17-proven", "evidence", "What has been proven, and where",
+     "Every pattern in this deck, and the capture that witnesses it", "clock"),
+]
+SLUGS = [p[0] for p in PAGES]
+TITLES = {p[0]: p[2] for p in PAGES}
+TONE = {"cover": "cover", "query": "query", "stream": "stream", "capacity": "capacity",
+        "operation": "operation", "cancel": "cancel", "clock": "clock", "table": "clock"}
+
 BODIES = {}
 
 BODIES["index"] = f'''
 <div class="map">
-  <div class="mapcol"><h2 class="blockttl">The Client asks</h2>
+  <div class="mapcol"><h2 class="blockttl">The Client asks <span class="id">pages 1-9</span></h2>
     <ol class="shapes">
       <li><a href="01-query.html"><b>One-shot query</b><span>one report, then an ACK</span></a></li>
-      <li><a href="02-stream.html"><b>Stream rule</b><span>set an interval, or take it away</span></a></li>
+      <li><a href="02-stream.html"><b>Stream rule</b><span>set an interval, or remove it</span></a></li>
       <li><a href="04-operation.html"><b>Operation</b><span>ARM, ACTIVATE, DEACTIVATE, DISARM</span></a></li>
       <li><a href="06-cancel.html"><b>Cancellation</b><span>take back a running request</span></a></li>
     </ol>
   </div>
-  <div class="mapcol"><h2 class="blockttl">The Manager sends</h2>
+  <div class="mapcol"><h2 class="blockttl">The Manager sends <span class="id">pages 3, 7, 8</span></h2>
     <ol class="shapes">
       <li><a href="07-unsolicited.html"><b>Reports</b><span>scheduled, or pushed when something changes</span></a></li>
       <li><a href="03-capacity.html"><b>Status texts</b><span>a rule suspended, a rule resumed</span></a></li>
@@ -149,21 +198,40 @@ BODIES["index"] = f'''
     </ol>
   </div>
 </div>
-{bullets("Device is <code>sys 2 comp 190</code>; the Client is <code>sys 1</code>.",
-         "The device polls its link and runs its ladder on a <b>100 ms tick</b>, so about <b>10 Hz per Function</b> is the ceiling on whatever rate a Client installs.",
-         "Read the ten pages in order, or jump to the one you need - each carries one idea.",
-         title="Two facts worth knowing first")}
+<h2 class="blockttl">Then</h2>
+<p class="plain">Pages 10-15 break the messages open: which fields and which enums sit in each one.
+Pages 16-17 say how any of it was shown to be true.</p>
+{bullets(
+    "<b>Two MAVLink systems, not one.</b> A <em>system</em> id names a device on the bus and a "
+    "<em>component</em> id names a subsystem inside it, so the payload is its own device here: "
+    "<code>sys 2 comp 190</code>, while the Client belongs to the flight system, <code>sys 1</code>. "
+    "That is what lets several payload managers share one link and still be addressed individually.",
+    "The split is this firmware's configuration, not a protocol rule - the protocol only asks that a "
+    "Payload Manager be addressable by system and component. Nothing in the patterns depends on the number 2.",
+    "The device polls its link and advances its ladder on a <b>100 ms tick</b>, so about "
+    "<b>10 Hz per Function</b> is the ceiling on whatever rate a Client installs.",
+    title="Three things worth knowing first")}
 '''
 
 BODIES["01-query"] = seq_svg([
-    ("msg", "r", "MAV_CMD_REQUEST_MESSAGE", "command 512"),
-    ("msg", "l", "PAYLOAD_STATE", "one frame per matching record"),
-    ("msg", "l", "COMMAND_ACK", "ACCEPTED, or the refusal"),
+    ("msg", "r", "MAV_CMD_REQUEST_MESSAGE", "command 512 &middot; the message wanted sits in parameter 1"),
+    ("msg", "l", "PAYLOAD_STATE", "the message that was named &middot; one frame per matching record"),
+    ("msg", "l", "COMMAND_ACK", "confirms the request was accepted &mdash; not that a report was delivered"),
 ]) + bullets(
-    "Selectors sit in fixed parameters: <b>1</b> message id, <b>2</b> payload, <b>3</b> function, <b>4</b> record. Parameters <b>5</b> and <b>6</b> must be <b>zero</b>, and <b>7</b> is the response target, also zero.",
-    "A spare left at <code>NaN</code> is a malformed parameter, not a zero: the answer is <code>DENIED</code> and no report at all.",
-    "A selector that names nothing is <code>FAILED</code>. <code>PAYLOAD_CATALOGUE_STATUS</code> is the one exception - it carries its correlation key in parameters 4 and 5.",
-    "One-shot replies are drawn only from the spare capacity the schedule leaves over, never from the reserve.",
+    "<b>Any one reportable message can be asked for</b>: <code>PAYLOAD_STATE</code>, "
+    "<code>PAYLOAD_INFO</code>, <code>PAYLOAD_RESOURCE</code>, <code>PAYLOAD_INHIBIT</code>, "
+    "<code>PAYLOAD_MEASUREMENT</code>, <code>PAYLOAD_CATALOGUE_STATUS</code>. The operation messages are "
+    "never queried - they belong to a request, not to a schedule.",
+    "<b>Why the report arrives first:</b> the Manager produces the report as it handles the command and "
+    "sends the acknowledgement afterwards. The order carries no contract - an accepted command confirms "
+    "only the request or the rule, never the delivery of a report - so key on the report's own fields, "
+    "and do not treat the ACK as the last frame of a batch.",
+    "Selectors sit in fixed parameters: <b>1</b> message id, <b>2</b> payload, <b>3</b> function, "
+    "<b>4</b> record. Parameters <b>5</b> and <b>6</b> must be <b>zero</b>, and <b>7</b> is the response "
+    "target, also zero. A spare left at <code>NaN</code> is malformed, not zero: the answer is "
+    "<code>DENIED</code> with no report at all.",
+    "A selector naming nothing is <code>FAILED</code>. <code>PAYLOAD_CATALOGUE_STATUS</code> is the "
+    "exception - it carries its correlation key in parameters 4 and 5.",
 )
 
 BODIES["02-stream"] = seq_svg([
@@ -173,21 +241,27 @@ BODIES["02-stream"] = seq_svg([
     ("msg", "l", "PAYLOAD_STATE", "&hellip;"),
 ]) + bullets(
     "<code>-1</code> removes the rule; <code>0</code> restores the configured default interval for that message.",
-    "Rules belong to the <b>output path</b>, not to the Client that installed them - everyone on that path receives them, so a stream is neither a private subscription nor access control.",
+    "Rules belong to the <b>output path</b>, not to the Client that installed them - everyone on that path "
+    "receives them, so a stream is neither a private subscription nor access control.",
     "Overlapping rules on one Function collapse to a single schedule. They do not each keep their own copy.",
-    "An install that will not fit inside the link budget is refused outright and changes nothing. The existing schedule is never quietly trimmed to make room.",
+    "An install that will not fit inside the link budget is refused outright and changes nothing. The "
+    "existing schedule is never quietly trimmed to make room.",
 )
 
 BODIES["03-capacity"] = seq_svg([
     ("msg", "r", "MAV_CMD_SET_MESSAGE_INTERVAL", "the install that tips the budget over"),
     ("msg", "l", "COMMAND_ACK", "ACCEPTED"),
     ("msg", "l", "STATUSTEXT", 'WARNING &middot; "payload stream rule suspended"'),
-    ("msg", "r", "MAV_CMD_SET_MESSAGE_INTERVAL", "-1: make room"),
+    ("msg", "r", "MAV_CMD_SET_MESSAGE_INTERVAL", "-1: make room again"),
     ("msg", "l", "STATUSTEXT", 'INFO &middot; "payload stream rule resumed"'),
 ]) + bullets(
-    "These two notices are the <b>only</b> status texts the Manager emits, and they are rate-limited to one a second so a rule flapping across the bound cannot flood the link.",
-    "A status text carries <b>no correlation key</b>: capacity belongs to the output path, and the notice can arrive in the same batch as the <code>COMMAND_ACK</code> of the command that tipped it over.",
-    "On the bench the suspended Function went dark for <b>3.508 s</b> while the other two kept their schedule, then came back at its configured default.",
+    "These two notices are the <b>only</b> status texts the Manager emits, rate-limited to one a second so "
+    "a rule flapping across the bound cannot flood the link.",
+    "A status text carries <b>no correlation key</b>: capacity belongs to the output path, and the notice "
+    "can arrive in the same batch as the <code>COMMAND_ACK</code> of the command that tipped it over.",
+    "On the bench the suspended Function went dark for <b>3.508 s</b> while the other two kept their "
+    "schedule, then returned at its configured default.",
+    "One-shot replies are drawn only from the spare capacity the schedule leaves over, never from the reserve.",
 )
 
 BODIES["04-operation"] = seq_svg([
@@ -196,9 +270,12 @@ BODIES["04-operation"] = seq_svg([
     ("msg", "l", "STATUS", "EXECUTING &mdash; on a later tick"),
     ("msg", "l", "STATUS", "COMPLETED / FAILED / REJECTED, with a result"),
 ]) + bullets(
-    "Correlated by the key <b>requester sys/comp, session_id, request_id, operation</b>. Nothing else identifies a request.",
-    "Operation status messages are <b>never queried and never streamed</b>: they belong to the request that caused them.",
-    "<code>instance_epoch</code> says which instance the Client meant; <b>0 is stale</b> and is refused <code>STALE_INSTANCE</code>, except for a generic stop. And logic that waits for <code>ACCEPTED</code> hangs on a Function whose row declares no duration - there the ladder starts at <code>EXECUTING</code>.",
+    "Correlated by the key <b>requester sys/comp, session_id, request_id, operation</b>. Nothing else "
+    "identifies a request - and no <code>COMMAND_ACK</code> is ever sent for one of these.",
+    "<code>instance_epoch</code> says which instance the Client meant; <b>0 is stale</b> and is refused "
+    "<code>STALE_INSTANCE</code>, except for a generic stop, which is the recovery command.",
+    "Logic that waits for <code>ACCEPTED</code> hangs forever on a Function whose row declares no "
+    "duration: there the ladder starts at <code>EXECUTING</code>.",
 )
 
 BODIES["05-results"] = table(
@@ -206,22 +283,32 @@ BODIES["05-results"] = table(
     [["<code>SUCCESS</code>", "the act did what was asked", "carry on"],
      ["<code>FAULT</code>", "a fault ended the Activation", "read the fault record; the Function is not safe"],
      ["<code>STALE_INSTANCE</code>", "the epoch named is not the current one", "re-adopt the epoch from the answer, then retry"],
-     ["<code>INVALID_TARGET</code>", "payload or function named as 0, or does not exist", "fix the selector; this is a bug in the request"],
-     ["<code>WRONG_STATE</code>", "the Function is not in a state that takes the operation", "wait or disarm; do not retry blindly"],
-     ["<code>UNSUPPORTED</code>", "unknown operation, the epoch probe, or a Function that cannot be cancelled", "handle as refusal, not as an error to retry"],
-     ["<code>TEMPORARILY_REJECTED</code>", "no room in record space, or the link budget will not fit", "back off and retry later"],
-     ["<code>DENIED</code>", "not authorised, or a malformed parameter", "stop; retrying will not help"]],
-    cols=["22%", "40%", "38%"])
+     ["<code>INVALID_TARGET</code>", "payload or function named as 0, or does not exist", "fix the request; retrying will not help"],
+     ["<code>WRONG_STATE</code>", "the Function is not in a state that takes the operation", "wait, or disarm first"],
+     ["<code>UNSUPPORTED</code>", "unknown operation, the epoch probe, or a Function that cannot be cancelled", "treat as a refusal, not a retry"],
+     ["<code>TEMPORARILY_REJECTED</code>", "no room in record space, or the link budget will not fit", "back off and try later"],
+     ["<code>DENIED</code>", "not authorised, or a malformed command parameter", "stop"]],
+    cols=["24%", "40%", "36%"]) + bullets(
+    "The enum holds 22 values; these eight are what this device answers an operation with. The others "
+    "belong to machinery these three Functions do not exercise - <code>CANCELLED</code> and "
+    "<code>EXPIRED</code> to a cancellation (page 06), <code>PREEMPTED</code>, <code>DUPLICATE</code>, "
+    "<code>INHIBITED</code> and <code>UNAVAILABLE</code> to arbitration and Safe windows.",
+    "An unrecognised value is not an error: treat it as \"the device ended it somehow\", read the stage, "
+    "and let a human look at the number.",
+)
 
 BODIES["06-cancel"] = seq_svg([
     ("msg", "r", "PAYLOAD_OPERATION_CANCEL", "naming the request, with its own request_time"),
     ("msg", "l", "STATUS", "CANCELLING &mdash; while the device puts it out"),
     ("msg", "l", "STATUS", "CANCELLED &mdash; never COMPLETED for that key"),
 ]) + bullets(
-    "A Function whose <code>cancel_response_usec</code> is zero declares itself <b>not cancellable</b>. It answers <code>UNSUPPORTED</code> at the run's current stage, and the run then carries on to its own outcome.",
-    "A cancel that arrives too late answers <code>EXPIRED</code> - the window is the cancel's own lifetime, not the request's.",
+    "A Function whose <code>cancel_response_usec</code> is zero declares itself <b>not cancellable</b>: it "
+    "answers <code>UNSUPPORTED</code> at the run's current stage, and the run carries on to its own outcome.",
+    "A cancel that arrives too late answers <code>EXPIRED</code> - the window is the cancel's own lifetime, "
+    "not the request's.",
     "A cancel naming a request that never existed gets <b>no status at all</b>.",
-    "On the shipped rows only one Function declares a cancel window, so <code>UNSUPPORTED</code> is the common answer, not the rare one.",
+    "On the shipped rows only one Function declares a cancel window, so <code>UNSUPPORTED</code> is the "
+    "common answer here, not the rare one.",
 )
 
 BODIES["07-unsolicited"] = seq_svg([
@@ -230,10 +317,14 @@ BODIES["07-unsolicited"] = seq_svg([
     ("msg", "l", "PAYLOAD_RESOURCE", "the pool moves: remaining, capacity, state"),
     ("msg", "l", "PAYLOAD_MEASUREMENT", "a countdown or a reading"),
 ]) + bullets(
-    "Every report carries <code>change_source</code> - <code>REQUEST</code>, <code>FUNCTION</code> or <code>POLICY</code> - so a Client can tell its own doing from the device's.",
-    "A self-activating Function changes state with <b>no request at all</b> and names itself as the cause: <code>change_source=FUNCTION</code>, requester <code>0/0</code>.",
-    "Deduplicate per-Function copies on <code>report_sequence</code>. A gap is a dropped frame; a restart of the sequence is a new Instance.",
-    "A report can arrive <b>before</b> the <code>COMMAND_ACK</code> of the command that caused it. That is not a deviation: the command-level ACK neither acknowledges nor delimits reports.",
+    "Every report carries <code>change_source</code> - <code>REQUEST</code>, <code>FUNCTION</code> or "
+    "<code>POLICY</code> - so a Client can tell its own doing from the device's.",
+    "A self-activating Function changes state with <b>no request at all</b> and names itself as the cause: "
+    "<code>change_source=FUNCTION</code>, requester <code>0/0</code>.",
+    "Deduplicate per-Function copies on <code>report_sequence</code>. A gap is a dropped frame; a restart "
+    "of the sequence is a new Instance.",
+    "A report can arrive <b>before</b> the <code>COMMAND_ACK</code> of the command that caused it. The "
+    "command-level ACK neither acknowledges nor delimits reports, so neither order is a deviation.",
 )
 
 BODIES["08-time"] = seq_svg([
@@ -242,33 +333,191 @@ BODIES["08-time"] = seq_svg([
     ("msg", "r", "OPERATION_REQUEST", "operation NONE, epoch 0 &mdash; the probe"),
     ("msg", "l", "STATUS", "REJECTED / UNSUPPORTED, carrying current_instance_epoch"),
 ]) + bullets(
-    "<b>Two epochs, easily confused.</b> <code>instance_epoch</code> belongs to the payload and to operations. <code>manager_epoch</code> belongs to the stream rules.",
-    "The probe is a <b>refusal by design</b>. It is never a success, and it is never stale - a Client with no epoch at all can bootstrap from it.",
-    "A resend of the probe replays that recorded refusal, with the epoch recorded at the time - so a long-lived Client must probe with a <b>fresh request id</b>, not reuse one.",
-    "<code>HEARTBEAT</code> runs both ways at 1 Hz; the device reports link loss through DTR on its own 100 ms poll.",
+    "<b>Two epochs, easily confused.</b> <code>instance_epoch</code> belongs to the payload and to "
+    "operations. <code>manager_epoch</code> belongs to the stream rules.",
+    "The probe is a <b>refusal by design</b>: never a success, and never stale, so a Client with no epoch "
+    "at all can bootstrap from it.",
+    "A resend of the probe replays that recorded refusal, epoch included - so a long-lived Client must "
+    "probe with a <b>fresh request id</b> rather than reusing one.",
+    "<code>HEARTBEAT</code> runs both ways at 1 Hz, and the device reports link loss through DTR on its own "
+    "100 ms poll.",
 )
 
 BODIES["09-silence"] = table(
     ["A request that&hellip;", "Gets", "Because"],
     [["names a different <code>target_system</code> or <code>target_component</code>", "<b>nothing at all</b>", "a router forwards this dialect as a broadcast; it was not for this Manager"],
      ["has a requester id or <code>session_id</code> of 0", "<b>nothing at all</b>", "no status could be matched back to it"],
-     ["names a payload or Function that does not exist", "<code>REJECTED</code> + <code>INVALID_TARGET</code>", "answerable, so the Client must be told rather than left waiting"],
+     ["names a payload or Function that does not exist", "<code>REJECTED</code> + <code>INVALID_TARGET</code>", "answerable, so the Client is told rather than left waiting"],
      ["carries NaN in a spare parameter", "<code>DENIED</code>, no report", "the table fixes those parameters at zero; NaN is allowed only for parameter 6 of an interval command"],
      ["asks for <code>COMPONENT_METADATA</code>", "<code>UNSUPPORTED</code>", "no catalogue or metadata is published here, so a Client must not wait for one"]],
-    cols=["34%", "24%", "42%"])
+    cols=["32%", "24%", "44%"])
 
-BODIES["10-evidence"] = table(
+BODIES["10-command"] = param_table([
+    ["<b>1</b>", "<code>message id</code>", "<code>message id</code>", "which report is being talked about"],
+    ["<b>2</b>", "<code>payload_id</code>", "<code>interval</code>", "an interval is a rate in microseconds"],
+    ["<b>3</b>", "<code>function_id</code>", "<code>payload_id</code>", "<code>0</code> selects every entry at that level"],
+    ["<b>4</b>", "<code>record selector</code>", "<code>function_id</code>", "resource id, inhibit id or measurement id"],
+    ["<b>5</b>", "<code>0</code>", "<code>record selector</code>", "a query's spares must be zero"],
+    ["<b>6</b>", "<code>0</code>", "<code>0</code> <em>or</em> <code>NaN</code>", "NaN is legal only here"],
+    ["<b>7</b>", "<code>0</code>", "<code>0</code>", "response target, where used"],
+]) + bullets(
+    "Selectors are exact whole numbers from 0 to 65534, 65535 reserved, and <code>0</code> at a level means "
+    "every current entry there. <code>instance_epoch</code> is <b>not</b> a selector: a query always takes "
+    "the current instance, and a Client sets aside a reply whose epoch differs.",
+    "The <code>COMMAND_ACK</code> repeats the command and a result, but <b>not the selectors</b> - so keep "
+    "at most one of each command outstanding to the same Manager, or an ACK is ambiguous.",
+    "<code>PAYLOAD_CATALOGUE_STATUS</code> borrows parameters 4 and 5 for its correlation key, so those two "
+    "are not policed as a record selector and a spare.",
+)
+
+BODIES["11-op-request"] = (
+    anatomy("PAYLOAD_OPERATION_REQUEST", hide=["input"])
+    + bullets("<b>The key</b> is <code>requester_system_id</code> + <code>requester_component_id</code> + "
+              "<code>session_id</code> + <code>request_id</code>, together with the operation. A resend "
+              "under that key replays what was recorded instead of firing twice.",
+              "<code>operation</code> is the enum that decides everything else on this page; its values are "
+              "on page 15.",
+              "<code>input</code> is a further <code>uint8_t[64]</code>, present for the profile and generic "
+              "operations and empty for ARM, ACTIVATE, DEACTIVATE and DISARM.")
+    + anatomy("PAYLOAD_OPERATION_CANCEL")
+)
+
+BODIES["12-op-status"] = anatomy(
+    "PAYLOAD_OPERATION_STATUS",
+    show=["request_id", "session_id", "requester_system_id", "requester_component_id",
+          "responder_system_id", "responder_component_id",
+          "operation", "payload_id", "function_id", "requested_instance_epoch",
+          "current_instance_epoch", "stage", "result", "result_time_usec", "time_basis",
+          "progress_pct", "cancel_time_usec", "preempting_system_id", "preempting_component_id",
+          "preempting_change_source"],
+    note_for={"PAYLOAD_OPERATION": "values on p15",
+              "PAYLOAD_OPERATION_STAGE": "values on p15",
+              "PAYLOAD_OPERATION_RESULT": "page 05",
+              "PAYLOAD_CHANGE_SOURCE": "values on p15",
+              "PAYLOAD_TIME_BASIS": "page 08"}) + bullets(
+    "<b>Correlation</b> - <code>request_id</code>, <code>session_id</code> and the two requester pairs: this "
+    "is how a status finds its request, and the reason no <code>COMMAND_ACK</code> is sent for an operation.",
+    "<b>The answer</b> is <code>stage</code> plus <code>result</code>, stamped with "
+    "<code>result_time_usec</code>. A replay of a lost status carries that same recorded time, not the "
+    "time of the resend.",
+    "<b>Two epochs</b>, both here: <code>requested_instance_epoch</code> is what the Client named, "
+    "<code>current_instance_epoch</code> is what the device is on. A <code>STALE_INSTANCE</code> refusal is "
+    "read by comparing them.",
+    "<b>Preemption</b> names the request that displaced this one, when there was one, and who caused it.",
+    "The full message also carries <code>output</code> (<code>uint8_t[64]</code>), the profile fields and a "
+    "<code>descriptor_revision</code>; they are omitted here to keep the page to one screen.",
+)
+
+BODIES["13-state"] = anatomy("PAYLOAD_STATE", note_for={
+    "PAYLOAD_AVAILABILITY": "values on p15", "PAYLOAD_ACTIVATION_STATE": "values on p15",
+    "PAYLOAD_HEALTH": "values on p15", "PAYLOAD_DATA_QUALITY": "values on p15",
+    "PAYLOAD_CHANGE_SOURCE": "values on p15", "PAYLOAD_SELF_ACTIVATION": "values on p15",
+    "PAYLOAD_TIME_BASIS": "page 08"}) + bullets(
+    "One field per question a status panel asks: is it <b>present</b>, is it <b>armed</b>, is it "
+    "<b>healthy</b>, is the reading <b>trustworthy</b>, what <b>changed</b> it, and does it act <b>on its "
+    "own</b>.",
+    "<code>valid_for_msec</code> is how long the report may be relied on: age it yourself, and remember "
+    "that stale is not a state - it is a statement about the report.",
+    "<code>report_sequence</code> is the deduplication key per Function and message. A restarted sequence "
+    "means a new Instance.",
+    "<code>observation_time_usec</code> is on the device's clock. Map it to host time with "
+    "<code>TIMESYNC</code> before comparing it to anything local.",
+)
+
+BODIES["14-reports"] = (
+    '<h2 class="blockttl">Shared spine <span class="id">on PAYLOAD_STATE, RESOURCE, INHIBIT and '
+    'MEASUREMENT</span></h2>'
+    + table(["Field", "What it is for"],
+            [["<code>observation_time_usec</code>", "when the device observed this, on its own clock"],
+             ["<code>instance_epoch</code>", "which instance of the payload this belongs to"],
+             ["<code>report_sequence</code>", "deduplication, and the tell for a new Instance"],
+             ["<code>valid_for_msec</code>", "how long the report may be relied on"],
+             ["<code>time_uncertainty_usec</code>", "how sure the device is of its own clock"],
+             ["<code>time_basis</code>", "which clock the timestamp is on"],
+             ["<code>original_system_id</code> / <code>original_component_id</code>",
+              "who really produced it, once a gateway has forwarded it"]])
+    + '<h2 class="blockttl">Then what each one adds</h2>'
+    + table(["Message", "Adds", "Enums carried"],
+            [["<code>PAYLOAD_INFO</code>", "labels, category, function type, capability flags, "
+              "<code>activation_pattern</code>, <code>descriptor_revision</code>",
+              "<code>PAYLOAD_ACTIVATION_PATTERN</code>, <code>PAYLOAD_CATEGORY</code>, "
+              "<code>PAYLOAD_FUNCTION_TYPE</code>, <code>PAYLOAD_CAPABILITY_FLAGS</code>"],
+             ["<code>PAYLOAD_RESOURCE</code>", "<code>resource_id</code>, <code>remaining_count</code>, "
+              "<code>capacity</code>, <code>replenishment_epoch</code>", "<code>PAYLOAD_RESOURCE_STATE</code>"],
+             ["<code>PAYLOAD_INHIBIT</code>", "<code>inhibit_id</code>, <code>measurement_id</code>, "
+              "the measurement's role, and the reason source", "<code>PAYLOAD_INHIBIT_STATE</code>, "
+              "<code>PAYLOAD_INHIBIT_REASON</code>, <code>PAYLOAD_INHIBIT_MEASUREMENT_ROLE</code>"],
+             ["<code>PAYLOAD_MEASUREMENT</code>", "<code>measurement_id</code>, <code>value</code>, "
+              "<code>uncertainty</code> and a valid range", "<code>PAYLOAD_MEASUREMENT_KIND</code>, "
+              "<code>PAYLOAD_MEASUREMENT_VALIDITY</code>, <code>PAYLOAD_MEASUREMENT_FLAGS</code>"]],
+            cols=["24%", "40%", "36%"])
+    + bullets("<code>PAYLOAD_INFO</code> has no <code>report_sequence</code> and no "
+              "<code>valid_for_msec</code>: it describes a Function rather than observing it, and comes "
+              "round again whenever the descriptor changes.",
+              "Pages 11-15 are generated from the pinned dialect by <code>build_deck.py</code>, so a dialect "
+              "bump moves them instead of falsifying them.")
+)
+
+BODIES["15-enums"] = enum_list("PAYLOAD_OPERATION", "PAYLOAD_OPERATION_STAGE",
+                               "PAYLOAD_ACTIVATION_STATE", "PAYLOAD_AVAILABILITY",
+                               "PAYLOAD_HEALTH", "PAYLOAD_CHANGE_SOURCE") + bullets(
+    "<code>PAYLOAD_OPERATION_RESULT</code> is the largest of these and has its own page - page 05.",
+    "Every one of them has an <code>UNKNOWN</code> zero value. Treat <code>UNKNOWN</code> as \"not "
+    "reported\", never as a state or an answer.",
+    "Values are the ones in the pinned dialect, <code>deps/mavlink-military/military.xml</code>; generate "
+    "your own names from the same pin rather than copying this page.",
+)
+
+BODIES["16-method"] = bullets(
+    "<b>The harness is an ordinary Client.</b> A small Python program on the same serial link, building "
+    "frames by hand and checking every CRC against the generated headers. Nothing about it is privileged, "
+    "so anything it sees, a real Client can see.",
+    "<b>A claim is a wire observation, not a unit test.</b> Each step sends frames, listens for a bounded "
+    "window, then asserts what actually arrived. If the frame never showed up, the claim fails - a green "
+    "run means the frames were seen, not that some code path executed.",
+    "<b>So \"13 / 13\" means:</b> thirteen things were asserted about the wire, and thirteen were seen. "
+    "It is not a coverage figure.",
+    "<b>Each run names the image it ran on</b>, because three firmware builds were used: the plain "
+    "post-pass dropper row, a fault-capable build, and a short-capacity build. The bomb row was captured "
+    "too, since it is the reference row that had to come out unchanged.",
+    "<b>Read a log like this:</b>",
+    title="") + '''<pre class="log">   [ 48.883] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=2 req=65877445 ...
+     PASS  grant-to-completion matches the row's activation_duration_usec (2.0 s)
+             -> device clock 2.002 s, host arrival 2.002 s (100 ms device tick)
+
+   [  9.267] STATUSTEXT                 sev=4 'payload stream rule suspended'
+     PASS  suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended'</pre>''' + bullets(
+    "The bracketed number is seconds from the start of the capture; the message kind and its decoded "
+    "fields follow. A <code>PASS</code> line names what was asserted and prints the evidence it used.",
+    "<b>Exit code 0 means every labelled claim was seen.</b> Logs, build commands and the failed attempts "
+    "sit in <code>.scratch/payload-protocol-conformance/</code>.",
+    "<b>What the bench cannot reach</b>, and the 24 host suites carry instead: one CDC path with one Client "
+    "cannot drive the multi-path and record-space cases, so those stay host-side.",
+)
+
+BODIES["17-proven"] = table(
     ["Pattern", "Capture", "Claims"],
-    [["Query, stream rules, probe, epochs, resend replay, TIMESYNC naming its requester", "<code>dropper-runA</code>, <code>bomb-surface-runB2</code>", "34 / 34 &nbsp; 19 / 19"],
-     ["<code>ACCEPTED</code> then <code>EXECUTING</code> then <code>COMPLETED</code>; grant-to-completion matching the row; CONTINUOUS holding ACTIVE on renewal alone; INDEFINITE repeating", "<code>dropper-runA</code>", "34 / 34"],
-     ["<code>CANCELLING</code> then <code>CANCELLED</code>, never <code>COMPLETED</code>", "<code>bomb-cancel-runB</code>", "8 / 8"],
-     ["Suspension and resumption, the Function dark between the two status texts", "<code>suspend-runC</code>, <code>suspend-runD</code>", "13 / 13 both"],
-     ["A fault ending a run: <code>FAILED</code>, <code>health=FAULT</code>, and the Fail-safe Instance restart", "<code>fault-runK</code>", "9 / 9"],
-     ["The silences, and <code>INVALID_TARGET</code>", "every capture above", "witnessed on three images"]],
-    cols=["50%", "30%", "20%"]) + bullets(
-        "Logs and build commands live in <code>.scratch/payload-protocol-conformance/</code>, with the failed attempts and what each one actually caused.",
-        "The board needs a press of the program button to enter the bootloader and a second press to start the app afterwards - the command-line loader cannot soft-reboot on macOS.",
-    )
+    [["One-shot query, stream rules, the probe, epoch refusals, resend replay, <code>TIMESYNC</code> naming its requester",
+      "<code>dropper-runA</code>, <code>bomb-surface-runB2</code>", "34 / 34 &nbsp;&middot;&nbsp; 19 / 19"],
+     ["<code>ACCEPTED</code> then <code>EXECUTING</code> then <code>COMPLETED</code>; grant-to-completion matching the row; CONTINUOUS holding ACTIVE on renewal alone; INDEFINITE repeating",
+      "<code>dropper-runA</code>", "34 / 34"],
+     ["<code>CANCELLING</code> then <code>CANCELLED</code>, never <code>COMPLETED</code>",
+      "<code>bomb-cancel-runB</code>", "8 / 8"],
+     ["Suspension and resumption, the Function dark between the two status texts",
+      "<code>suspend-runC</code>, <code>suspend-runD</code>", "13 / 13 both"],
+     ["A fault ending a run: <code>FAILED</code>, <code>health=FAULT</code>, and the Fail-safe Instance restart",
+      "<code>fault-runK</code>", "9 / 9"],
+     ["The silences, and <code>INVALID_TARGET</code>", "every capture above", "three images"]],
+    cols=["52%", "28%", "20%"]) + bullets(
+    "Nothing in this deck rests on a host suite alone. The vocabulary on pages 1-9 - every stage, every "
+    "result named here, both status texts - was watched arriving on the wire.",
+    "The captures also caught the harness and one real Client making mistakes the device correctly "
+    "refused: <code>NaN</code> in a spare parameter, and a reused request id replaying a stale recorded "
+    "epoch. Both are recorded with the runs, because they are the reason three green suites were not "
+    "enough.",
+    "Full write-up: <code>.scratch/payload-protocol-conformance/bench-capture-conformance.md</code>, "
+    "including what each failed attempt was actually caused by.",
+)
 
 
 CSS = """/* Communication patterns - one idea per page. */
@@ -286,11 +535,15 @@ body{font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica
   display:flex;flex-direction:column;justify-content:center}
 .kicker{margin:0 0 10px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);
   display:flex;align-items:center;gap:10px}
-.kicker .num{font-family:var(--mono);font-size:12px;background:var(--tone,#334155);color:#fff;
+.kicker .num{font-family:var(--mono);font-size:12.5px;background:var(--tone,#334155);color:#fff;
   padding:3px 7px;border-radius:4px;letter-spacing:.04em}
 h1{margin:0 0 8px;font-size:34px;line-height:1.15;letter-spacing:-.018em;font-weight:650}
-.lead{margin:0 0 30px;font-size:19px;color:var(--soft);max-width:60ch}
-h2.blockttl{margin:34px 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);font-weight:600}
+.lead{margin:0 0 30px;font-size:19px;color:var(--soft);max-width:62ch}
+h2.blockttl{margin:30px 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--soft);font-weight:600}
+h2.blockttl:first-child{margin-top:4px}
+.id{text-transform:none;letter-spacing:0;font-family:var(--mono);font-size:12px;color:#8a94a2}
+.plain{margin:6px 0 0;max-width:66ch;color:var(--soft)}
 .seq{display:block;width:100%;height:auto;margin:6px 0 4px}
 .lifeline{stroke:#c8d1dc;stroke-width:1;stroke-dasharray:3 5}
 .lane{font-family:-apple-system,system-ui,sans-serif;font-size:13px;letter-spacing:.12em;
@@ -301,83 +554,130 @@ marker path{fill:var(--tone,var(--clock))}
 .msglbl{font-family:var(--mono);font-size:15px;fill:var(--ink)}
 .sub{font-family:-apple-system,system-ui,sans-serif;font-size:13.5px;fill:var(--soft)}
 .note{font-size:13px;fill:var(--soft)}
-ul.notes{margin:26px 0 0;padding:0 0 0 20px;max-width:74ch}
-ul.notes li{margin:0 0 14px}
+ul.notes{margin:24px 0 0;padding:0 0 0 20px;max-width:76ch}
+ul.notes li{margin:0 0 13px}
 ul.notes li::marker{color:var(--tone,var(--clock))}
-code{font-family:var(--mono);font-size:.9em;background:#eef1f6;padding:1px 5px;border-radius:3px}
+code{font-family:var(--mono);font-size:.88em;background:#eef1f6;padding:1px 5px;border-radius:3px}
 b{font-weight:650}
-table.data{width:100%;border-collapse:collapse;margin-top:6px;font-size:16px}
-table.data th{text-align:left;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--soft);font-weight:600;font-size:12px;padding:0 14px 11px 0;border-bottom:1.5px solid var(--tone,var(--clock))}
-table.data td{padding:16px 14px 16px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+table.data{width:100%;border-collapse:collapse;margin-top:4px;font-size:16px}
+table.data th{text-align:left;font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--soft);font-weight:600;padding:0 14px 11px 0;border-bottom:1.5px solid var(--tone,var(--clock))}
+table.data td{padding:14px 14px 14px 0;border-bottom:1px solid var(--rule);vertical-align:top}
 table.data tr:last-child td{border-bottom:none}
-.map{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-top:10px}
-ol.shapes{list-style:none;margin:0;padding:0;counter-reset:s}
-ol.shapes li{margin:0 0 12px}
+.ahead,.arow{display:grid;grid-template-columns:minmax(0,1.55fr) auto minmax(0,1fr);
+  align-items:baseline;gap:4px 10px}
+.ahead{margin:14px 0 2px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--soft);font-weight:600}
+.ahead span+span{text-align:left}
+.anatgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 44px}
+.arow{padding:6px 0;border-bottom:1px solid var(--rule);min-width:0}
+.arow code{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.arow i{font-style:normal;font-family:var(--mono);font-size:12px;color:#98a2b0}
+.arow .chip{max-width:100%;overflow-wrap:anywhere}
+.chip{font-family:var(--mono);font-size:12px;background:#fff;border:1px solid var(--rule);
+  border-radius:5px;padding:3px 7px;color:var(--ink);display:inline-block}
+.chip em{font-style:normal;color:#9aa4b1;margin-left:6px}
+.chip.none{border:none;background:none;padding:0}
+.chip.none::after{content:"\\2014";color:#a9b2bf}
+.xref{font-size:12px;color:var(--soft);margin-left:6px}
+table.params td:first-child{font-family:var(--mono);color:var(--soft)}
+.enums{margin-top:4px}
+.enumrow{margin:0 0 20px}
+.enumrow h3{margin:0 0 7px;font-size:15px;font-weight:650}
+.enumrow h3 .cnt{font-family:var(--mono);font-size:12px;color:#8a94a2;margin-left:8px;font-weight:400}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--mono);font-size:12.5px;background:#fff;border:1px solid var(--rule);
+  border-radius:5px;padding:4px 8px;color:var(--ink)}
+.chip i{font-style:normal;font-size:12px;color:#9aa4b1;margin-left:5px}
+pre.log{font-family:var(--mono);font-size:12.5px;line-height:1.75;background:#fff;border:1px solid var(--rule);
+  border-left:3px solid var(--tone,var(--clock));border-radius:8px;padding:14px 16px;overflow-x:auto;margin:6px 0 0}
+.map{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:6px}
+ol.shapes{list-style:none;margin:0;padding:0}
+ol.shapes li{margin:0 0 11px}
 ol.shapes a{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit;
   background:#fff;border:1px solid var(--rule);border-left:3px solid var(--tone,var(--clock));
   border-radius:8px;padding:13px 16px}
-ol.shapes a:hover{border-color:var(--tone,var(--clock));background:#fff}
 ol.shapes b{font-size:17.5px}
 ol.shapes span{font-size:14px;color:var(--soft)}
+.warn{color:var(--cancel)}
 footer.nav{max-width:940px;margin:0 auto;padding:0 32px 40px;display:flex;align-items:center;
   justify-content:space-between;font-size:14.5px}
 footer.nav a{color:var(--tone,var(--clock));text-decoration:none;font-weight:600}
 footer.nav a:hover{text-decoration:underline}
-footer.nav .count{color:var(--soft);font-family:var(--mono);font-size:12.5px}
+footer.nav .count{color:var(--soft);font-family:var(--mono);font-size:13px}
 footer.nav .hide{visibility:hidden}
 #diag{display:none}
-@media (max-width:820px){.map{grid-template-columns:1fr}h1{font-size:31px}.page{padding-top:44px}}
+@media (max-width:820px){.map{grid-template-columns:1fr}h1{font-size:29px}.page{padding-top:40px}}
 @media print{.page{min-height:0;padding:0}footer.nav{display:none}body{background:#fff}}
 """
 
 DIAG = """(function () {
-  // Layout self-check: this deck is reviewed by measurement, not by eye.
+  // This deck is reviewed by measurement, not by eye: no model in the loop here takes image input.
   function rects(sel) {
     return Array.prototype.map.call(document.querySelectorAll(sel), function (el) {
       var r = el.getBoundingClientRect();
-      return { el: el, r: r, t: (el.textContent || '').trim().slice(0, 34) };
+      return { r: r, t: (el.textContent || '').trim().slice(0, 30) };
     });
   }
   function hits(a, b) {
     return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
   }
-  var labels = rects('svg text'), wires = rects('svg line.wire'), bad = [], i, j;
-  for (i = 0; i < labels.length; i++) {
-    for (j = i + 1; j < labels.length; j++) {
-      if (hits(labels[i].r, labels[j].r)) bad.push('text+text:' + labels[i].t + ' / ' + labels[j].t);
-    }
+  var labels = rects('svg text'), wires = rects('svg line.wire'), cells = rects('td'), bad = [], i, j;
+  function pair(list) {
+    for (i = 0; i < list.length; i++)
+      for (j = i + 1; j < list.length; j++)
+        if (hits(list[i].r, list[j].r)) bad.push(list[i].t + ' / ' + list[j].t);
+  }
+  pair(labels); pair(cells);
+  for (i = 0; i < labels.length; i++)
     for (j = 0; j < wires.length; j++) {
       var w = wires[j].r;
-      if (hits(labels[i].r, {left: w.left, right: w.right, top: w.top - 3, bottom: w.bottom + 3})) {
-        bad.push('text+wire:' + labels[i].t);
-      }
+      if (hits(labels[i].r, {left: w.left, right: w.right, top: w.top - 3, bottom: w.bottom + 3}))
+        bad.push('on-wire:' + labels[i].t);
     }
-  }
-  var tiny = [];
+  var tiny = 0;
   Array.prototype.forEach.call(document.querySelectorAll('body *'), function (el) {
-    if (!el.textContent || !el.textContent.trim()) return;
-    if (el.children.length) return;
-    var fs = parseFloat(getComputedStyle(el).fontSize);
-    if (fs < 12) tiny.push(el.tagName + ':' + fs);
+    if (!el.children.length && el.textContent && el.textContent.trim() &&
+        parseFloat(getComputedStyle(el).fontSize) < 12) tiny++;
   });
   var over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  var h = Math.round(document.querySelector('.page').getBoundingClientRect().height);
   document.title = 'DIAG ' + location.pathname.split('/').pop() +
-    ' | collisions=' + bad.length + (bad.length ? ' [' + bad.slice(0, 4).join(' ;; ') + ']' : '') +
-    ' | overflow=' + over + ' | tiny=' + tiny.length +
-    ' | h=' + Math.round(document.querySelector('.page').getBoundingClientRect().height);
+    ' | collisions=' + bad.length + (bad.length ? ' [' + bad.slice(0, 3).join(' ;; ') + ']' : '') +
+    ' | overflow=' + over + ' | tiny=' + tiny + ' | h=' + h;
 })();
 """
 
-TONE = {"cover": "cover", "query": "query", "stream": "stream", "capacity": "capacity",
-        "operation": "operation", "cancel": "cancel", "clock": "clock", "push": "stream",
-        "table": "clock"}
 
-os.makedirs(OUT, exist_ok=True)
-open(os.path.join(OUT, "patterns.css"), "w").write(CSS)
-open(os.path.join(OUT, "diag.js"), "w").write(DIAG)
-for i, (slug, kicker, title, lead, tone) in enumerate(PAGES):
-    body = BODIES[slug]
-    open(os.path.join(OUT, slug + ".html"), "w").write(
-        page(slug, kicker.upper(), title, lead, body, TONE[tone], i))
-print("wrote", len(PAGES), "pages to", OUT)
+def page(idx):
+    slug, kicker, title, lead, tone = PAGES[idx]
+    prev = SLUGS[idx - 1] if idx > 0 else None
+    nxt = SLUGS[idx + 1] if idx < len(SLUGS) - 1 else None
+    back = (f'<a href="index.html">&#8592; Contents</a>' if prev is None
+            else f'<a href="{prev}.html">&#8592; {TITLES[prev]}</a>')
+    fwd = f'<a href="{nxt}.html">{TITLES[nxt]} &#8594;</a>' if nxt else '<span class="hide">.</span>'
+    return f'''<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} - Payload Manager and Client</title>
+<link rel="stylesheet" href="patterns.css">
+</head><body class="tone-{TONE[tone]}">
+<main class="page">
+  <p class="kicker"><span class="num">{idx:02d}</span>{kicker}</p>
+  <h1>{title}</h1>
+  <p class="lead">{lead}</p>
+  {BODIES[slug]}
+</main>
+<footer class="nav">{back}<span class="count">{idx} / {len(SLUGS) - 1}</span>{fwd}</footer>
+<script src="diag.js"></script>
+</body></html>
+'''
+
+
+if __name__ == "__main__":
+    open(os.path.join(HERE, "patterns.css"), "w").write(CSS)
+    open(os.path.join(HERE, "diag.js"), "w").write(DIAG)
+    for i in range(len(PAGES)):
+        open(os.path.join(HERE, PAGES[i][0] + ".html"), "w").write(page(i))
+    print(f"wrote {len(PAGES)} pages; dialect read from "
+          f"{'military.xml' if MSGS else 'MISSING - tables will warn'}")

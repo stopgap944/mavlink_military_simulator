@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What sits in a command's seven parameters - Payload Manager and Client</title>
+<link rel="stylesheet" href="patterns.css">
+</head><body class="tone-query">
+<main class="page">
+  <p class="kicker"><span class="num">10</span>anatomy</p>
+  <h1>What sits in a command's seven parameters</h1>
+  <p class="lead">The two commands that set up every report, and the acknowledgement that answers them</p>
+  <table class="data params"><colgroup><col style="width:9%"><col style="width:34%"><col style="width:34%"><col style="width:23%"></colgroup><thead><tr><th>Param</th><th>REQUEST_MESSAGE <span class="id">512</span></th><th>SET_MESSAGE_INTERVAL <span class="id">511</span></th><th>Note</th></tr></thead><tbody><tr><td><b>1</b></td><td><code>message id</code></td><td><code>message id</code></td><td>which report is being talked about</td></tr><tr><td><b>2</b></td><td><code>payload_id</code></td><td><code>interval</code></td><td>an interval is a rate in microseconds</td></tr><tr><td><b>3</b></td><td><code>function_id</code></td><td><code>payload_id</code></td><td><code>0</code> selects every entry at that level</td></tr><tr><td><b>4</b></td><td><code>record selector</code></td><td><code>function_id</code></td><td>resource id, inhibit id or measurement id</td></tr><tr><td><b>5</b></td><td><code>0</code></td><td><code>record selector</code></td><td>a query's spares must be zero</td></tr><tr><td><b>6</b></td><td><code>0</code></td><td><code>0</code> <em>or</em> <code>NaN</code></td><td>NaN is legal only here</td></tr><tr><td><b>7</b></td><td><code>0</code></td><td><code>0</code></td><td>response target, where used</td></tr></tbody></table><ul class="notes"><li>Selectors are exact whole numbers from 0 to 65534, 65535 reserved, and <code>0</code> at a level means every current entry there. <code>instance_epoch</code> is <b>not</b> a selector: a query always takes the current instance, and a Client sets aside a reply whose epoch differs.</li><li>The <code>COMMAND_ACK</code> repeats the command and a result, but <b>not the selectors</b> - so keep at most one of each command outstanding to the same Manager, or an ACK is ambiguous.</li><li><code>PAYLOAD_CATALOGUE_STATUS</code> borrows parameters 4 and 5 for its correlation key, so those two are not policed as a record selector and a spare.</li></ul>
+</main>
+<footer class="nav"><a href="09-silence.html">&#8592; The deliberate silences</a><span class="count">10 / 17</span><a href="11-op-request.html">What a Client sends to act on a Function &#8594;</a></footer>
+<script src="diag.js"></script>
+</body></html>

@@ -5,20 +5,20 @@
 <link rel="stylesheet" href="patterns.css">
 </head><body class="tone-cover">
 <main class="page">
-  <p class="kicker"><span class="num">00</span>COVER</p>
+  <p class="kicker"><span class="num">00</span>cover</p>
   <h1>Payload Manager &#8646; Client</h1>
   <p class="lead">How the two components talk on one serial link</p>
   
 <div class="map">
-  <div class="mapcol"><h2 class="blockttl">The Client asks</h2>
+  <div class="mapcol"><h2 class="blockttl">The Client asks <span class="id">pages 1-9</span></h2>
     <ol class="shapes">
       <li><a href="01-query.html"><b>One-shot query</b><span>one report, then an ACK</span></a></li>
-      <li><a href="02-stream.html"><b>Stream rule</b><span>set an interval, or take it away</span></a></li>
+      <li><a href="02-stream.html"><b>Stream rule</b><span>set an interval, or remove it</span></a></li>
       <li><a href="04-operation.html"><b>Operation</b><span>ARM, ACTIVATE, DEACTIVATE, DISARM</span></a></li>
       <li><a href="06-cancel.html"><b>Cancellation</b><span>take back a running request</span></a></li>
     </ol>
   </div>
-  <div class="mapcol"><h2 class="blockttl">The Manager sends</h2>
+  <div class="mapcol"><h2 class="blockttl">The Manager sends <span class="id">pages 3, 7, 8</span></h2>
     <ol class="shapes">
       <li><a href="07-unsolicited.html"><b>Reports</b><span>scheduled, or pushed when something changes</span></a></li>
       <li><a href="03-capacity.html"><b>Status texts</b><span>a rule suspended, a rule resumed</span></a></li>
@@ -26,13 +26,12 @@
     </ol>
   </div>
 </div>
-<h2 class="blockttl">Two facts worth knowing first</h2><ul class="notes"><li>Device is <code>sys 2 comp 190</code>; the Client is <code>sys 1</code>.</li><li>The device polls its link and runs its ladder on a <b>100 ms tick</b>, so about <b>10 Hz per Function</b> is the ceiling on whatever rate a Client installs.</li><li>Read the ten pages in order, or jump to the one you need - each carries one idea.</li></ul>
+<h2 class="blockttl">Then</h2>
+<p class="plain">Pages 10-15 break the messages open: which fields and which enums sit in each one.
+Pages 16-17 say how any of it was shown to be true.</p>
+<h2 class="blockttl">Three things worth knowing first</h2><ul class="notes"><li><b>Two MAVLink systems, not one.</b> A <em>system</em> id names a device on the bus and a <em>component</em> id names a subsystem inside it, so the payload is its own device here: <code>sys 2 comp 190</code>, while the Client belongs to the flight system, <code>sys 1</code>. That is what lets several payload managers share one link and still be addressed individually.</li><li>The split is this firmware's configuration, not a protocol rule - the protocol only asks that a Payload Manager be addressable by system and component. Nothing in the patterns depends on the number 2.</li><li>The device polls its link and advances its ladder on a <b>100 ms tick</b>, so about <b>10 Hz per Function</b> is the ceiling on whatever rate a Client installs.</li></ul>
 
 </main>
-<footer class="nav">
-  <a href="index.html">&#8592; Contents</a>
-  <span class="count">0 / 10</span>
-  <a href="01-query.html" class="">One-shot query &#8594;</a>
-</footer>
+<footer class="nav"><a href="index.html">&#8592; Contents</a><span class="count">0 / 17</span><a href="01-query.html">One-shot query &#8594;</a></footer>
 <script src="diag.js"></script>
 </body></html>

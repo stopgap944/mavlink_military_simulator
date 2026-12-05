@@ -1038,15 +1038,19 @@ each record one copy per interval; `FAILED`, `DENIED` and `TEMPORARILY_REJECTED`
 as what a `COMMAND_ACK` actually carries; the self-activating `proximity` acting
 5.005 s after its arm with `change_source=FUNCTION`; and `TIMESYNC` naming its
 requester, at 17 and 18 bytes — the message set of the bomb row is what the
-prior capture recorded for it, no kind added and none missing. Two claims still
-rest on the host suites alone: `STATUSTEXT` appeared in none of the three runs —
-the over-budget case arrived as the refusal on the install, and the schedule
-never went short of capacity, so suspension and resumption with their
-rate-limited texts remain `stream_capacity` evidence, not wire evidence — and an
-Activation ended `FAILED` + `FAULT` by a fault landing inside its interval,
-because all three captures ran with the fault profile off. **A green
-`make test` was the half of the gate; with these three logs it is the whole of
-it** — run A and run B came back green against the tip images.
+prior capture recorded for it, no kind added and none missing. The last two
+claims that rested on the host suites alone have since been witnessed on the
+wire: the capacity pair on the short-capacity build (`suspend-runC` and
+`suspend-runD`, 13 claims and no failures each — the `WARNING` riding the install's
+own `COMMAND_ACK`, the Function dark 3.508 s while the other two kept their
+schedule, the `INFO` riding the removal's), and an Activation ended `FAILED` +
+`FAULT` on the fault-capable build (`fault-runK`, 9 claims and no failures —
+`FAILED`/`FAULT` 0.501 s after the grant, `health=FAULT` on the Function's own
+report, the fault record `state=FAULT reason=HEALTH`, and the Instance epoch moving
+83 to 84 across the Fail-safe restart). **A green `make test` was the half of the
+gate; with these five logs it is the whole of it.** What the host suites carry that
+the bench cannot is not vocabulary but reach: one CDC path with one Client cannot
+drive the multi-path and record-space branches of §7 and §8.
 
 The only hardware work that sentence carried is therefore done. The two
 observations still waiting — the `STATUSTEXT` notices and the fault-ended
