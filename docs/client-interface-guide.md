@@ -12,8 +12,11 @@ wins.
 
 **Diagrams.** The upstream sequence diagrams live under
 `docs/user/Message Handling Flow Examples/generic_payload_sequences_svg/`. To keep the references
-short, `<svg>/` below means that directory. §14 maps all forty-five of them against what this device
-actually does, so nobody has to guess whether a diagram they have read applies.
+short, `<svg>/` below means that directory. The contract's §19 maps all forty-five of them
+against what this device actually does, so nobody has to guess whether a diagram they have read
+applies; §14 here is what that map means for a client. Read the map knowing what the contract
+knows: the diagrams are illustrations, so an `ACCEPTED` stage and an acknowledgement arriving
+before its report are things the diagrams drew, not things the protocol demands.
 
 **What to read next.** `GLOSSARY.md` for the vocabulary, which the contract and this guide use
 exactly: Payload Manager, Payload, Function, Mode, Client, Activation, Replenishment, Instance,
@@ -129,10 +132,16 @@ Dropper image:
 PAYLOAD_INFO  pl=12 fn=1 type=502   caps=511  pat=51 ep=1 plabel='dropper' flabel='release'
 ```
 
+That line was captured before the conformance pass. The dropper row answers **three**
+`PAYLOAD_INFO` records now: `release` (type 502, caps 511, pat 51), `marker-light` (type 800
+`ILLUMINATION`, caps 412, pat 85 `CONTINUOUS`) and `grapple` (type 500 `CARGO_GRIPPER`, caps 408,
+pat 60 `INDEFINITE`). Enumerate rather than assume a Function count.
+
 Read `caps` as `PAYLOAD_CAPABILITY_FLAGS` and `pat` as `PAYLOAD_ACTIVATION_PATTERN` — and read that
 field carefully, because it decides your whole interaction model (§5). `pat=15` is `SINGLE`,
 `pat=51` is `MULTIPLE`. Note `1023` on the bomb's proximity Function: that is the `511` base plus
-`SELF_ACTIVATING`.
+`SELF_ACTIVATING`, and that Function now acts on its own about five seconds after it is armed,
+without a request (§10).
 
 Which payload is on the board is a **compile-time** choice — bomb 11, firearm 10, dropper 12 — so a
 client must discover rather than assume, and a reflash changes the answer.
@@ -163,8 +172,18 @@ one pool. Confirmed with a direct pull against the device rather than in the sav
 it: `record=2` answers the link-loss record, a never-raised record answers nothing (§7).
 
 **The report arrives before the `COMMAND_ACK`.** Do not treat the acknowledgement as the answer to a
-pull: it follows the report it was acknowledging. `result=0` is `ACCEPTED` and means "installed" or
-"will answer", not "budgeted" (§8).
+pull: it follows the report it was acknowledging. That order is not a quirk to design around — an
+accepted command "confirms only the request or rule, not the delivery of any report", so the
+acknowledgement neither acknowledges nor delimits reports and either order is legal. Read the
+reports, then the ack. `result=0` is `ACCEPTED`, meaning the whole command was validated and
+carried out; it is no longer the only answer a well-formed command can get (§8).
+
+**Two refusals to expect.** A query naming a Payload, Function or record that does not exist
+answers `FAILED` and sends nothing. A selector or interval that is fractional, non-finite,
+reserved or out of range, an unused parameter left at anything but zero, or a Response target
+(parameter 7) left at anything but zero, answers `DENIED` and sends nothing. A wildcard that
+matches nothing is still `ACCEPTED` and still answers nothing, which is what keeps the legitimate
+empty answer apart from a mistake. A selector left at NaN is still read as the wildcard.
 
 ## 5. The activation pattern decides everything
 
@@ -191,13 +210,18 @@ Three client rules follow, and all are traps if you guess:
 - **A `MULTIPLE` Function returns to `ARMED` after an activation, not to `COMPLETED`** — verified on
   the firearm, `act=ACTIVATING` then `act=ARMED` inside one activation. **The exception is the spend
   that empties the pool**: that run ends `COMPLETED`, and the Function is then spent. So a client
-  watching only for `ARMED` will think a last-round activation failed to finish.
+  watching only for `ARMED` will think a last-round activation failed to finish. The clause offers
+  both readings at exhaustion and this device takes `COMPLETED` (contract §10); which reading each
+  row takes is stated there row by row.
 - `SINGLE` Functions do end `COMPLETED`, every time, with the pool at zero behind them.
 
-The reachable activation states on this device are `DISARMED`, `ARMED`, `ACTIVATING` (for one tick)
-and `COMPLETED`. The diagrams also use `ARMING` and `INACTIVE` — this device **never reports them**,
-because arming and firing are simulated as instantaneous. That is a documented deviation, not a
-race you lost.
+The states this device reports are `DISARMED`, `ARMED`, `ACTIVATING` and `COMPLETED`, plus `ACTIVE`
+and `DEACTIVATING` on the dropper's marker-light, whose `CONTINUOUS` run takes 2 s to strike and
+1.5 s to go out. On the bomb and the firearm `ACTIVATING` lasts one tick, because those rows
+declare no activation duration, so `COMPLETED` follows on the next tick. The diagrams also use
+`ARMING` and `INACTIVE`, and this device **never reports either**: arming is simulated as
+instantaneous, and `INACTIVE` is the resting state of a Function that cannot be armed, which none
+of these is. That is a documented reading, not a race you lost.
 
 ## 6. Operations
 
@@ -205,40 +229,82 @@ Send `PAYLOAD_OPERATION_REQUEST`; **the answer is `PAYLOAD_OPERATION_STATUS`, ne
 `COMMAND_ACK`.** Correlate on the keys the protocol defines: requester (system, component), session
 id, request id. Consequences:
 
-- A resend on a lossy link is safe: a repeat on the same key is answered as a `DUPLICATE` and does
-  not re-run the operation. That is the mechanism behind `<svg>/36-lost-final-status.svg` and
-  `<svg>/26-two-clients-with-the-same-request-id.svg`, where requester identity makes two clients'
-  identical ids distinct.
+- A resend on a lossy link is safe: a repeat on the same requester (system, component), session
+  id and request id is answered **from the record** and does not re-run the operation — the final
+  stage, result and recorded `result_time_usec` of a request that has finished, or the current
+  stage of one still running. That is the whole point of `<svg>/36-lost-final-status.svg`: the
+  Client that missed `COMPLETED` finds out whether the Unit was spent, and ages the answer from
+  the time the manager first produced it. `UNKNOWN` + `DUPLICATE` is no longer the universal
+  answer: it is kept for a repeat whose other fields differ, and for a key the device still
+  recognises but whose outcome it has aged out of its records.
+  `<svg>/26-two-clients-with-the-same-request-id.svg` still holds — requester identity makes two
+  clients' identical ids distinct.
+- A repeat under a recorded key whose `descriptor_revision` or `profile_version` differs from the
+  recorded request is not replayed: it is refused `PROFILE_MISMATCH` under its own status key.
+- **Name the Instance you adopted.** A request whose `instance_epoch` is 0 or is not the current
+  epoch is refused `REJECTED` + `STALE_INSTANCE`, and the refusal executes nothing, so an epoch-0
+  `ACTIVATE` spends no Unit. The status names `current_instance_epoch`, which is how you adopt
+  without a second round trip. Two requests are not refused that way: the probe, which is how you
+  learn the epoch in the first place, and a generic stop — a recovery `DISARM` stamped with epoch
+  0 still makes the Function safe.
 - An arm already satisfied, arriving under a **fresh** key, is accepted rather than reported as a
   duplicate.
-- The probe — operation `NONE` — asks for no change and answers the current Instance. It stands
-  outside the gates: it answers `COMPLETED` + `SUCCESS` even under a Fail-safe.
-- `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
+- The probe — operation `NONE` — asks for no change and answers the current Instance. Its answer
+  is a refusal by design: `REJECTED` + `UNSUPPORTED`, because the protocol rejects `NONE` rather
+  than completing it. **Do not read success or failure from a probe**; read
+  `current_instance_epoch`. It still stands outside the gates, so it answers the same way under a
+  Fail-safe, and it never spends, changes or opens anything.
+- `PAYLOAD_OPERATION_CANCEL` is accepted and answered. Naming a live run of a Function that
+  declares a cancellation bound, it is answered `CANCELLING` while the device has not decided,
+  `CANCEL_REFUSED` at the bound if it still has not, and `CANCELLED` when the decision lands —
+  and a decision after the bound still takes effect and is reported. Naming a Function that
+  declares no bound, it is answered with the run's current stage and `UNSUPPORTED`, and the run
+  carries on. Only the bomb's `command-detonate` declares a bound, so expect `UNSUPPORTED` from
+  every other Function.
 
-**The stage vocabulary is smaller than the diagrams suggest, and this is the trap most likely to
-cost a client a timeout.** The dialect defines `RECEIVED`, `ACCEPTED`, `EXECUTING`, `COMPLETED`,
-`REJECTED`, `FAILED`, `CANCELLING`, `CANCELLED`. This device emits **`EXECUTING`, `COMPLETED`,
-`REJECTED` and `CANCELLED`, and never `RECEIVED`, `ACCEPTED`, `FAILED` or `CANCELLING`**. The one
-other stage you may see is `UNKNOWN`, which is not a stage the device chose but the field left unset
-— a duplicate is answered `UNKNOWN` + `DUPLICATE`, with no output fields. What a successful
-activation actually looks like on the wire:
+**One stage is never used, and that is the trap most likely to cost a client a timeout.** The
+dialect defines `RECEIVED`, `ACCEPTED`, `EXECUTING`, `COMPLETED`, `REJECTED`, `FAILED`,
+`CANCELLING`, `CANCELLED`. This device emits every one of them **except `RECEIVED`**: `ACCEPTED`
+at the grant of a run whose Function declares an activation duration, `EXECUTING` while it
+occupies that interval, `FAILED` when a fault or a lost Instance ends it, `CANCELLING` while a
+cancellation is still undecided. What has not changed is the trap. On a Function with no declared
+duration — the bomb's two Functions and both firearm Modes — the grant answers `EXECUTING`
+directly, so **waiting for `ACCEPTED` on those rows waits forever**, and `ACCEPTED` is never
+required of any device: the sequence diagrams drew it, the protocol does not demand it. The one
+other stage you may see is `UNKNOWN`, which is not a stage the device chose but the field left
+unset — a repeat whose outcome the device no longer holds is answered `UNKNOWN` + `DUPLICATE`,
+with no output fields. What a successful activation looks like depends on the row:
 
 ```
+no duration declared (bomb both Functions, firearm both Modes)
 PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=2 req=1015090717
 PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=2 req=1015090717
+
+duration declared (dropper marker-light, dropper grapple)
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=ACCEPTED   result=UNKNOWN      fn=3 req=1015090717
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=3 req=1015090717
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=3 req=1015090717
 ```
 
-If you are waiting for `ACCEPTED` before you consider the device moving, you will wait forever. Do
-not read `result=UNKNOWN` alongside `EXECUTING` as an error either — the result field carries nothing
-until the stage says so. And do not confuse the `COMMAND_ACK` `result=ACCEPTED` (a command was
-accepted) with an operation stage: different message, different vocabulary.
+The second block is proven at the seam and has not been captured yet (§15). Do not read
+`result=UNKNOWN` alongside `EXECUTING` or `ACCEPTED` as an error either — the result field carries
+nothing until the stage says so. And do not confuse the `COMMAND_ACK` `result=ACCEPTED` (a command
+was accepted) with an operation stage: different message, different vocabulary.
 
-The refusal results, all of them, with what causes each: `INHIBITED` (an inhibit record holds —
+The refusal results, all of them, with what causes each: `STALE_INSTANCE` (the epoch named is 0
+or is not current — the status names the current one), `INHIBITED` (an inhibit record holds —
 §7), `WRONG_STATE` (a precondition: activating while disarmed, or activating a spent Function),
-`UNSUPPORTED` (an operation the addressed Function does not advertise), `PREEMPTED` (a stop arrived
-while an activation was running), `DUPLICATE` (§6 above). The gate order is fixed: capability, then
-the fault gate, then the inhibit gate (`ARM` only), then the activation precondition. So a fault
-reads `INHIBITED` rather than `WRONG_STATE`, and an unarmed activation reads `WRONG_STATE`.
+`UNSUPPORTED` (an operation the addressed Function does not advertise, the probe, and a cancel of
+a Function that declares no bound), `PROFILE_MISMATCH` (a repeat whose descriptor fields differ
+from the recorded request), `PREEMPTED` (a stop arrived while an activation was running),
+`CANCEL_REFUSED` (a cancel whose device decision had not arrived by the declared bound), `EXPIRED`
+(a cancel that is not fresh: its own `valid_for_msec` lifetime has run out since its
+`request_time_usec`, or its time fields cannot be fresh at all) and `DUPLICATE` (a key still
+recognised whose outcome is gone). A final stage names its reason too: `FAILED` carries `FAULT` when a fault ended
+the run and `STALE_INSTANCE` when the Instance went away beneath an accepted request. The gate
+order is fixed: the epoch check, then capability, then the fault gate, then the inhibit gate
+(`ARM` only), then the activation precondition, and the first check that fails is the answer. So a
+fault reads `INHIBITED` rather than `WRONG_STATE`, and an unarmed activation reads `WRONG_STATE`.
 
 ## 7. Inhibit records, and the countdown that lies at zero
 
@@ -285,7 +351,9 @@ PAYLOAD_INHIBIT           fn=1 iid=1 seq=3 mid=0 role=NONE state=CLEAR reason=LO
 And because that arm never took effect, every later activation of that Mode answered `WRONG_STATE` —
 a confusing downstream symptom of an inhibit refusal a moment earlier. So: **to change Modes, wait
 for a fresh `CLEAR`, then arm.** The gate applies to `ARM` only; an already-armed Function keeps
-firing through a held window, which is what lets full-auto run six activations in a row.
+firing through a held window, which is what lets full-auto run six activations in a row. That the
+gate is keyed to arming is a permitted reading rather than a shortcut: which operations a record
+prevents is a catalogue field, and no catalogue is published (contract §10).
 
 ## 8. Stream rules
 
@@ -295,15 +363,29 @@ interval `-1`, returned to default with `0`. Streamable: `PAYLOAD_INFO`, `PAYLOA
 `PAYLOAD_OPERATION_*` messages are never streamed and no rule applies to them — operation status
 answers a request and nothing else.
 
-Where the device departs from `<svg>/04-overlapping-streams.svg`, `<svg>/05-…` and
-`<svg>/06-stream-limits.svg`, always deliberately:
+`<svg>/04-overlapping-streams.svg`, `<svg>/05-…` and `<svg>/06-stream-limits.svg` describe this
+device now, with our numbers:
 
-- Overlapping wildcard rules **each keep their own schedule**; there is no per-record match
-  resolution picking one shortest interval.
-- A **full** rule table evicts the first entry and still answers `ACCEPTED`. `ACCEPTED` means
-  "installed", not "budgeted" — `FAILED` and `TEMPORARILY_REJECTED` are never computed, and link
-  capacity is never budgeted, so the `STATUSTEXT` the diagrams show a suspended rule producing is
-  not sent.
+- Overlapping rules resolve **per record**: the shortest matching interval wins and the record is
+  emitted once per period with one `report_sequence`. A wildcard plus a single-Function rule no
+  longer doubles the rate, and a rule fully shadowed by a shorter one over the same records
+  schedules nothing of its own.
+- The Bench link has a periodic budget of 200 frames per second, and a wildcard is charged at an
+  inventory of four records of each type. An install the schedule cannot take is refused
+  `TEMPORARILY_REJECTED` and **changes nothing**: the rules you had already installed stay, and
+  the refused one schedules nothing. A full eight-entry rule table refuses the same way instead
+  of quietly evicting an entry you installed earlier.
+- A rule is suspended whole when the schedule stops fitting, and resumes only when its whole
+  reservation fits again. Each suspension and each resumption sends a `STATUSTEXT` — `WARNING`
+  for suspended, `INFO` for resumed — at most one per second, so watch for it rather than
+  inferring capacity pressure from missing reports. Renewals are outside all of this (§9):
+  suspending or removing a rule never stops them.
+- A one-shot query is answered out of the budget the schedule leaves spare, never the reserve.
+  If its replies would not fit inside the two-second reply window the answer is
+  `TEMPORARILY_REJECTED` and nothing at all is sent.
+- **The board ticks every 100 ms, so about 10 Hz per Function is the ceiling** on any interval
+  you install. A 50 Hz rule is accepted or refused on its budget and then delivers about 10 Hz:
+  measure the rate you get before you design around the rate you asked for.
 
 ## 9. Keeping state current, and reading its age
 
@@ -356,6 +438,11 @@ the fault record being active, not to the Fail-safe class**: while any fault is 
 operation but the probe is refused, `RESET` included. The fault record carries `role=NONE` and counts
 nothing down.
 
+A fault landing inside a running Activation ends it: that request reports `FAILED` + `FAULT`
+instead of `COMPLETED`, the Unit it spent at the grant stays spent, and the state report that
+follows names the Function itself as the cause of the change, with requester pair `0/0`. A fault
+that lands between runs fabricates no failure.
+
 The captures show the self-clearing shape — `HEALTH` with `DEGRADED`. The `FAULT` variant is what the
 firmware reports for a held fault; it was not on the wire in these runs.
 
@@ -387,9 +474,13 @@ A **physical power pull** behaves the same way and the store survives it: `mepoc
 restart at 1. A Client that had adopted a high epoch must treat a reflashed bench board as a fresh
 manager, not as a regression. And per the epoch rules, a Client adopts a *lower* value only on
 evidence the Instance is live — `<svg>/23-restart-during-a-request.svg` and
-`<svg>/27-payload-replaced-during-a-request.svg` are the upstream shape of that, and note that where
-diagram 25 refuses a stale-epoch probe, **this device answers stale-epoch requests rather than
-refusing them**.
+`<svg>/27-payload-replaced-during-a-request.svg` are the upstream shape of that. Those diagrams, and
+diagram 25's probe, refuse a stale-epoch request, **which is now what this device does too**:
+`REJECTED` with `STALE_INSTANCE`, epoch 0 included, naming `current_instance_epoch` back so the
+Client can adopt. The refusal executes nothing, so an epoch-0 `ACTIVATE` spends no Unit; the one
+request that is never refused that way is a generic stop, which acts on the current Instance
+whatever epoch it carries. A request the old Instance had already accepted ends `FAILED` +
+`STALE_INSTANCE` and is never carried out on the replacement.
 
 Do not compare the MAVLink packet `seq` across replays of a fault run: per the contract it counts per
 channel for the life of the process, so it survives an instance-only restart but a real reboot starts
@@ -432,48 +523,28 @@ named in the contract, not carried on the wire — recognise them from the docum
 `EXTENDED_SYS_STATE`, which `<svg>/44-recovery-parachute-through-two-flights.svg` leans on, is not
 sent either.
 
-## 14. Diagram map: all forty-five, against what this device does
+## 14. Diagrams, for a client
 
-**Matches, with our identifiers** — the flow is what this device does; proof named:
+The map of all forty-five upstream diagrams against this device is §19 of the contract, kept
+there rather than copied here. What a client needs out of it:
 
-| Diagram | What it shows | Proof here |
-| --- | --- | --- |
-| `<svg>/19-arming-lockout-countdown.svg` | LOCKOUT record carrying a remaining-time measurement; countdown reaches zero while the record is still `ACTIVE` | bomb run streamed the window 27.49→23.49 s under a rule and refused an `ARM` while it held; the `CLEAR`-then-`ARM`-accepted pair is firearm run B |
-| `<svg>/04-overlapping-streams.svg` | the diagram's own note is "one schedule each" per Function, which is exactly this device | seam: the rule table keys on (message, payload, function, record) with no per-record resolution |
-| `<svg>/05-removing-a-rule-after-its-target-is-gone.svg` | a rule installs even when its selectors match no Function; removal answers `ACCEPTED` | seam: rule installation and removal by identical entry, `-1` to remove, `0` for default |
-| `<svg>/07-rules-reinstalled-after-a-restart.svg` | manager epoch moves, so the rules may be gone | a real `sys_reboot` seen as a 2.82 s link gap with `mepoch` 8→9. The reboot was produced by the fault profile; the `FAULT`-class report itself was not on the wire |
-| `<svg>/25-instance-monotonic-time-basis.svg` | the TIMESYNC estimate, the instance-monotonic basis, the probe answering the current Instance | the echo is captured: `tc1=0` asked, `tc1=4660 ts1=1784683000000` answered; the probe answers `COMPLETED`/`SUCCESS` everywhere |
-| `<svg>/26-two-clients-with-the-same-request-id.svg` | requester identity makes two clients' identical ids distinct requests | proven at the seam (the duplicate key includes the requester); the bench used one requester, so the wire shows one |
-
-**Matches in shape, with named differences:**
-
-| Diagram | The difference |
-| --- | --- |
-| `<svg>/01-discovery.svg` | no `COMPONENT_METADATA`; the catalogue answers `UNAVAILABLE` with a zero digest, so use the `PAYLOAD_INFO` fallback |
-| `<svg>/13-multiple-use-operation.svg` | never reports `ARMING`; never uses the `RECEIVED`/`ACCEPTED` stages (§6); and at exhaustion the diagram keeps the Function `ARMED` while this device ends that run `COMPLETED` |
-| `<svg>/17-single-use-activation-interrupted.svg` | no `FAILED`/`FAULT` stage-result pair, because a simulated activation ends on the next tick; and after replenishment the diagram reports `INACTIVE`, where this device lifts `COMPLETED` back to `DISARMED` |
-| `<svg>/18-request-refused-by-an-inhibition.svg` | the diagram refuses an **`ACTIVATE`** under `reason=DEVICE_INTERLOCK`; this device gates **`ARM` only** on a held record and never emits that reason. The refusal shape itself is exactly what the firearm run captured |
-| `<svg>/10-monitoring.svg` | the diagram keeps `availability=AVAILABLE` with `health=DEGRADED` and streams a 500 ms measurement; this device reports `avail=UNAVAILABLE` throughout a fault |
-| `<svg>/11-non-safe-state-kept-current.svg` | the suspended-rule `STATUSTEXT` is never sent here, because link capacity is not budgeted (§8) |
-| `<svg>/06-stream-limits.svg` | `TEMPORARILY_REJECTED` and the capacity `STATUSTEXT` are never computed; a full table evicts the first entry and still answers `ACCEPTED` |
-| `<svg>/23-restart-during-a-request.svg`, `<svg>/27-payload-replaced-during-a-request.svg`, diagram 25's probe | the diagrams refuse a stale-epoch request; **this device answers stale-epoch requests rather than refusing them** (the contract leaves `STALE_INSTANCE` open) |
-| `<svg>/36-lost-final-status.svg` | the replay is recognised, but the answer here is stage `UNKNOWN` + result `DUPLICATE` with no output fields, not the recorded `COMPLETED` with output; and the diagram's request is a `PROFILE` action, which this device answers `UNSUPPORTED` |
-| `<svg>/31-shared-resource-exhausted.svg` | **not the payload pool** — it is `STORAGE_INFORMATION` and a profile action, neither of which this device emits. For pool exhaustion use diagram 13 |
-
-
-**Not implemented here** — a client must not wait for any of these: `<svg>/02-…` and
-`<svg>/03-…` (router and gateway: this is one manager, no trust list); `<svg>/08-…` and
-`<svg>/09-…` (wildcard query sizing, which presumes catalogue capacity budgeting);
-`<svg>/12-payload-event.svg` (events absent); `<svg>/14-…` and `<svg>/15-…` (`INDEFINITE` and
-`CONTINUOUS` patterns — no row uses them); `<svg>/16-…` (`SELF_ACTIVATING` is advertised on the
-bomb's proximity Function but never exercised — activation here is requested); `<svg>/20-…`,
-`<svg>/21-…`, `<svg>/38-…` through `<svg>/42-…` (multi-client pre-emption and the cancellation
-nuances; generic cancel is accepted and answered, but nothing here runs long enough to need them);
-`<svg>/22-request-from-a-station-not-in-control.svg` (no control arbitration);
-`<svg>/24-stop-without-a-return-path.svg`; `<svg>/28-…`, `<svg>/29-…`, `<svg>/30-…`,
-`<svg>/32-…`–`<svg>/35-…`, `<svg>/37-…`, `<svg>/43-…` (typed profile actions, properties, bound
-services, relays — off the connector); `<svg>/44-…` (needs `EXTENDED_SYS_STATE`);
-`<svg>/45-disarming-a-store-armed-through-esad.svg` (ESAD is below the connector).
+- **The `ACCEPTED` stage is a drawing, not a promise.** The diagrams show it; the protocol does
+  not require it. Logic that waits for `ACCEPTED` hangs on a Function that declares no activation
+  duration (§6).
+- **A report arriving before its `COMMAND_ACK` is not a deviation**, and never was: the
+  acknowledgement confirms the command, not the delivery of a report (§4).
+- **These moved onto the match list with the conformance pass**: overlapping streams, stream
+  limits and the too-large query, because a record now has one schedule and an over-budget install
+  is refused; the `CONTINUOUS`, `INDEFINITE` and activate-without-a-request diagrams, because the
+  dropper's marker-light and grapple and the bomb's proximity run those patterns; the restart and
+  payload-replaced diagrams, because a stale-epoch request is refused; and lost final status,
+  because a resend now returns the recorded outcome.
+- **Still not here, so never wait for them**: routers and gateways, events, control arbitration,
+  and everything typed-profile — actions, properties, bound services, relays. The *Shared Resource
+  Exhausted* diagram is typed-profile as well: it draws `STORAGE_INFORMATION`, and the carrier for
+  a shared pool of Units on this device is `PAYLOAD_RESOURCE` (§5).
+- The wire-visible halves of the newer rows wait on the two post-pass captures (§15 and contract
+  §17). Proof named against the host suites is in the contract's map.
 
 ## 15. A worked session, end to end
 
@@ -482,6 +553,17 @@ lockout) and `bench-capture-firearm-runB.log` (the drain), which exercises the p
 exhaustion and the refusal vocabulary in one pass. Note the drain log does **not** start at a full
 magazine: Run A had already spent one unit, and with faults off nothing reboots the device between
 runs, so a client must read the pool rather than assume capacity.
+
+**This transcript is a pre-pass capture, and it stays one.** Replacing it from a post-pass run is
+the part of the conformance pass that did not land: the two bench runs written up in
+`.scratch/payload-protocol-conformance/bench-capture-conformance.md` — run A on the dropper row,
+run B on the bomb row booted twice — were not run, because flashing this board needs a press of
+the program button and nobody was at the machine. Nothing below has been adapted or invented to
+fill the gap, so read it as the shape of a session on the device *before* the pass: a post-pass
+`ACTIVATE` of a Function that declares an activation duration opens with `ACCEPTED` rather than
+`EXECUTING` (§6), and the answers a Client has to handle are wider than this one session shows
+(§6, §8). Until those two runs come back green, the pass's wire-visible claims rest on the host
+suites and on nothing else, and a green `make test` is the half of the gate, not the gate.
 
 ```
 open port, drain the backlog burst
@@ -503,7 +585,9 @@ DISARM fn 2                                         -> COMPLETED / SUCCESS
 The reusable harness that produced these lines — `bench_capture.py` and its siblings under
 `.scratch/generic-payload-manager/` — is standard library only, hand-parses v2 frames and validates
 every CRC against the generated headers. It is a working reference for the byte-level details this
-guide summarises.
+guide summarises. The post-pass scripts are `bench_capture_base.py` and its three run scripts under
+`.scratch/payload-protocol-conformance/`; they read the durations out of the payload table, so a
+changed duration moves what they expect instead of falsifying the claim.
 
 ## 16. The checklist
 
@@ -511,11 +595,22 @@ guide summarises.
 2. Assert DTR, then drain the backlog burst before measuring any rate.
 3. Discover with `PAYLOAD_INFO`; ignore the zero manifest digest.
 4. Read `activation_pattern` before designing anything else.
-5. Expect `EXECUTING` and `COMPLETED`; never wait for `ACCEPTED`.
+5. Expect `EXECUTING` and `COMPLETED`; never wait for `ACCEPTED`. It appears only on a Function
+   that declares an activation duration, and the bomb and firearm Functions declare none.
 6. Deduplicate per-Function copies on `report_sequence`.
 7. Never treat a countdown of zero as ready — wait for `CLEAR`.
 8. Wait for `CLEAR` before arming a different Mode.
 9. Age reports by `valid_for_msec`; stale is not a state.
 10. Watch `manager_epoch` for your rules and `instance_epoch` for the Payload; a restarted
     `report_sequence` means a new Instance.
-11. If signing is on, sign everything: silence, not an error, is what an unsigned frame gets.
+11. Name the epoch you adopted. Epoch 0 is stale: a request carrying it is refused
+    `STALE_INSTANCE` and executes nothing, and only a generic stop is exempt.
+12. A resend returns the recorded stage, result and time — not a `DUPLICATE` — so a lost final
+    status is recoverable. Read the replay before you retry anything.
+13. If signing is on, sign everything: silence, not an error, is what an unsigned frame gets.
+14. Measure the rate you get, not the rate you installed: the board's 100 ms poll caps one
+    Function at about 10 Hz.
+15. Read the probe as `REJECTED` + `UNSUPPORTED` and take `current_instance_epoch` from it — not
+    success or failure.
+16. Watch for the capacity `STATUSTEXT` (`WARNING` when a rule is suspended, `INFO` when it
+    resumes) rather than inferring capacity pressure from gaps in a stream.
