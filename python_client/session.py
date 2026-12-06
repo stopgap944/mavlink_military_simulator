@@ -35,6 +35,10 @@ WAIT = None
 # captures use for the same tally.
 CENSUS_HEADER = "message kinds seen (count):"
 
+# The outbound heartbeat cadence: HEARTBEAT runs both ways at 1 Hz, the
+# device's half for its link-up view, this half for peers and gateways.
+HEARTBEAT_INTERVAL_USEC = 1_000_000
+
 # The reports that name a Payload and carry an Instance epoch: the two
 # readings re-discovery watches.
 DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
@@ -443,9 +447,16 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 census.note(kind)
                 handle(msg, answered)
 
-    send(mav_out.heartbeat_encode(mav.MAV_TYPE_QUADROTOR,
-                                  mav.MAV_AUTOPILOT_GENERIC, 0, 0,
-                                  mav.MAV_STATE_ACTIVE))
+    def beat():
+        return mav_out.heartbeat_encode(mav.MAV_TYPE_QUADROTOR,
+                                        mav.MAV_AUTOPILOT_GENERIC, 0, 0,
+                                        mav.MAV_STATE_ACTIVE)
+
+    # The greeting beat opens the run; the loop keeps it at one hertz from
+    # then on, timed on the injected clock - HEARTBEAT runs both ways at
+    # 1 Hz (pattern deck 08-time), and this half exists for real peers.
+    send(beat())
+    last_beat = [clock()]
     # Whatever is already buffered greeted us on its own: PAYLOAD_INFO in
     # this drain is unsolicited, the rung-two evidence.
     pump()
@@ -664,6 +675,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         # the press redraw, which shows the key that was just read.
         if clock_sync.due(clock()):
             ask_timesync(Timesync.INTERVAL)
+        # The heartbeat rides the step too - the loop's own timeout is its
+        # clock - so a held-open run never goes silent to a real peer.
+        now = clock()
+        if now - last_beat[0] >= HEARTBEAT_INTERVAL_USEC:
+            send(beat())
+            last_beat[0] = now
         if observe is not None and observe(key, sent, exchanges) is False:
             exit_status = 1
             break
