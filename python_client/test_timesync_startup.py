@@ -130,6 +130,11 @@ class AnAnswerThatIsNotOurs(unittest.TestCase):
         self.assertEqual(clock_rows(metrics), [])
         self.assertIn("no TIMESYNC answer came back", out)
 
+    def test_an_answer_that_echoes_nothing_asked_is_not_read_as_an_answer(self):
+        _, out, metrics = burst_run(answers=((99, 2_000, 6_001_000),))
+        self.assertEqual(clock_rows(metrics), [])
+        self.assertIn("no TIMESYNC answer came back", out)
+
 
 if __name__ == "__main__":
     unittest.main()
