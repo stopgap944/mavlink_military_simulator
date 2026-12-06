@@ -45,6 +45,30 @@ _Outcome = namedtuple(
     defaults=(None, 0, None, None))
 
 
+_PendingItem = namedtuple("PendingItem", ("acknowledged", "label"))
+
+
+class PendingCommands:
+    """The commands awaiting their COMMAND_ACK, in a queue per command
+    number. Each item carries the command it waits on and the label that
+    says what it is: a discovery request names itself, a Stream rule names
+    the report kind - the message id the rule is about.
+    """
+
+    def __init__(self):
+        self._queues = {}
+
+    def queue(self, command, label):
+        queue = self._queues.setdefault(command, [])
+        queue.append(_PendingItem(command, label))
+
+    def take(self, command):
+        """The oldest pending item acknowledging that command, or None when
+        nothing asked for it."""
+        queue = self._queues.get(command)
+        return queue.pop(0) if queue else None
+
+
 class SessionResult(_Outcome):
     """What a run produced, as far as the session seam shows it."""
 
@@ -206,11 +230,18 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         sent.append(bytes(frame))
         recorder.event("tx", msg, frame, key=key)
 
-    # COMMAND_ACK answers only the command, so the pending request labels
-    # stand in FIFO order - the order requests were sent is the order their
-    # acknowledgements arrive.
-    pending = []
+    # COMMAND_ACK answers only the command number, so pending items stand
+    # in a queue per command: an acknowledgement is attributed to the oldest
+    # request of its own command, and a late acknowledgement of one command
+    # is never read as another command's. A Stream rule's pending item
+    # remembers the kind, which is the message id the rule names.
+    pending = PendingCommands()
     metadata_state = "silent"
+
+    def queue_rule(kind):
+        """A Stream rule command is on the wire; hold its kind until the
+        acknowledgement naming MAV_CMD_SET_MESSAGE_INTERVAL comes back."""
+        pending.queue(mav.MAV_CMD_SET_MESSAGE_INTERVAL, kind)
 
     def note_stream_ack(kind, result):
         """One Stream rule command answered. A rule the device cannot
@@ -264,18 +295,21 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 recorder.metric(clock_sync.estimate_row())
         elif kind == "PAYLOAD_OPERATION_STATUS":
             report_status(log, interface, exchanges, msg, requester, clock)
-        elif kind == "COMMAND_ACK" and pending:
-            label = pending.pop(0)
-            result = _ACK_RESULT.get(msg.result, msg.result)
-            if label == "component metadata" and result not in (
-                    "ACCEPTED", "IN_PROGRESS"):
-                # The device deliberately has no component-metadata row:
-                # a refusal is the expected answer, reported as such.
-                metadata_state = "refused"
-                log.write("component metadata: refused, COMMAND_ACK "
-                          "result=%s (tolerated, not fatal)\n" % result)
-            elif isinstance(label, tuple) and label[0] == "stream rule":
-                note_stream_ack(label[1], result)
+        elif kind == "COMMAND_ACK":
+            item = pending.take(msg.command)
+            if item is not None:
+                result = _ACK_RESULT.get(msg.result, msg.result)
+                if item.acknowledged == mav.MAV_CMD_REQUEST_MESSAGE:
+                    if item.label == "component metadata" and result not in (
+                            "ACCEPTED", "IN_PROGRESS"):
+                        # The device deliberately has no component-metadata
+                        # row: a refusal is the expected answer, reported.
+                        metadata_state = "refused"
+                        log.write("component metadata: refused, COMMAND_ACK "
+                                  "result=%s (tolerated, not fatal)\n"
+                                  % result)
+                elif item.acknowledged == mav.MAV_CMD_SET_MESSAGE_INTERVAL:
+                    note_stream_ack(item.label, result)
 
     # Re-discovery. The catalogue is rebuilt from the wire when the device
     # changes under the Client: a Payload the catalogue never saw answers, an
@@ -356,7 +390,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("manager epoch moved %d -> %d - reinstalling %d Stream "
                   "rules\n" % (previous, epoch, len(rules.installed)))
         for rule in rules.reinstall_list():
-            pending.append(("stream rule", rule.kind))
+            queue_rule(rule.kind)
             send(rule_command(rule, target()))
 
     def pump(answered=False):
@@ -389,7 +423,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     # catalogue status, then PAYLOAD_INFO for all Functions. Every spare
     # goes out as zero: a NaN spare is refused with MAV_RESULT_DENIED.
     def request_message(msg_id, label):
-        pending.append(label)
+        pending.queue(mav.MAV_CMD_REQUEST_MESSAGE, label)
         return mav_out.command_long_encode(
             0, 0, mav.MAV_CMD_REQUEST_MESSAGE, 0,
             float(msg_id), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -449,7 +483,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("set state Stream rule to %d Hz  interval %d us\n"
                   % (rate, interval))
         rule = rules.install("PAYLOAD_STATE", interval)
-        pending.append(("stream rule", "PAYLOAD_STATE"))
+        queue_rule("PAYLOAD_STATE")
         send(rule_command(rule, target()), key=key)
 
     def press_report_toggle(key, kind):
@@ -465,13 +499,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                       % (kind, DEVICE_TICK_USEC))
             rule = rules.install(kind, DEVICE_TICK_USEC)
             interface.set_region(REGION_TITLES[kind], report_region(kind))
-            pending.append(("stream rule", kind))
+            queue_rule(kind)
             send(rule_command(rule, target()), key=key)
             return
         log.write("remove Stream rule %s  interval -1\n" % kind)
         rules.remove(kind)
         interface.remove_region(REGION_TITLES[kind])
-        pending.append(("stream rule", kind))
+        queue_rule(kind)
         send(removal_command(existing, target()), key=key)
 
     def press_rediscover(key):
