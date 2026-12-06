@@ -189,3 +189,60 @@ def printed_before(log, msg_type, occurrence=1):
                    if kind == "printed")
 
 
+class RecordingTerminal:
+    """A terminal that records every move and write the renderer asks for,
+    so the cells it was asked to rewrite are observable without parsing
+    escape codes. The events list is the external trace; the grid is the
+    screen those events leave behind.
+    """
+
+    def __init__(self, width=200, height=200):
+        self.width = width
+        self.height = height
+        self.events = []
+        self._grid = [[" "] * width for _ in range(height)]
+        self._row = 0
+        self._col = 0
+
+    def clear(self):
+        self.events.append(("clear",))
+        self._grid = [[" "] * self.width for _ in range(self.height)]
+        self._row = self._col = 0
+
+    def move(self, row, col):
+        self.events.append(("move", row, col))
+        self._row = row
+        self._col = col
+
+    def write(self, text):
+        self.events.append(("write", text))
+        for char in text:
+            if 0 <= self._row < self.height and 0 <= self._col < self.width:
+                self._grid[self._row][self._col] = char
+            self._col += 1
+
+    def rows(self):
+        return ["".join(row) for row in self._grid]
+
+    def text(self):
+        return "\n".join(row.rstrip() for row in self.rows()).rstrip("\n")
+
+    def text_at(self, index):
+        """The screen the events up to the given index left behind, without
+        disturbing the live grid."""
+        grid = [[" "] * self.width for _ in range(self.height)]
+        row = col = 0
+        for event in self.events[:index]:
+            if event[0] == "clear":
+                grid = [[" "] * self.width for _ in range(self.height)]
+                row = col = 0
+            elif event[0] == "move":
+                row, col = event[1], event[2]
+            else:
+                for char in event[1]:
+                    if 0 <= row < self.height and 0 <= col < self.width:
+                        grid[row][col] = char
+                    col += 1
+        return "\n".join("".join(r).rstrip() for r in grid).rstrip("\n")
+
+

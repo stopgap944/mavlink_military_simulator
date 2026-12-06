@@ -10,6 +10,7 @@ import mavlink_military as mav
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
+from iface import NullInterface, REPORT_KINDS, ViewState
 from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
@@ -52,10 +53,11 @@ def _ms(usec):
     return "%.1f" % (usec / 1000.0)
 
 
-def report_status(out, exchanges, msg, requester, clock):
+def report_status(out, interface, exchanges, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
-    it on the host clock, and print it. A status naming another requester, or
-    a request this Client never sent, is recorded and left alone.
+    it on the host clock, print it, and hand the line to the exchange log.
+    A status naming another requester, or a request this Client never sent,
+    is recorded and left alone.
 
     The acknowledgement and the stage reports are printed as two different
     things on purpose: the first status under a key is the acknowledgement the
@@ -66,6 +68,12 @@ def report_status(out, exchanges, msg, requester, clock):
                                (msg.requester_system_id,
                                 msg.requester_component_id))
     if exchange is None:
+        interface.note_log(
+            "unmatched status: request %d %s %s from requester "
+            "sys %d comp %d" % (
+                msg.request_id, ops.stage_name(msg.stage),
+                ops.result_name(msg.result), msg.requester_system_id,
+                msg.requester_component_id))
         return
     note = exchanges.note_status(exchange, clock(), msg.stage, msg.result,
                                  msg.current_instance_epoch)
@@ -74,25 +82,26 @@ def report_status(out, exchanges, msg, requester, clock):
     if note.owner is not None:
         reads = ("refusal caused by this Client: " if note.owner == "client"
                  else "refusal owed by the device: ")
-        out.write("%s%s %s %s" % (reads, heading, note.stage, note.result))
+        line = "%s%s %s %s" % (reads, heading, note.stage, note.result)
         if note.result == "STALE_INSTANCE" \
                 and note.current_instance_epoch is not None:
-            out.write(" - the request named epoch %d, the Instance is epoch %d"
-                      % (note.exchange.instance_epoch,
-                         note.current_instance_epoch))
-        out.write("\n")
+            line += (" - the request named epoch %d, the Instance is epoch %d"
+                     % (note.exchange.instance_epoch,
+                        note.current_instance_epoch))
     elif note.ack:
-        out.write("acknowledgement %s: %s  command to acknowledgement %s "
-                  "ms host-side\n" % (heading, note.stage,
-                                      _ms(note.command_to_usec)))
+        line = ("acknowledgement %s: %s  command to acknowledgement %s "
+                "ms host-side" % (heading, note.stage,
+                                  _ms(note.command_to_usec)))
     elif note.first_report:
-        out.write("stage report %s: %s  command to first stage report %s "
-                  "ms host-side\n" % (heading, note.stage,
-                                      _ms(note.command_to_usec)))
+        line = ("stage report %s: %s  command to first stage report %s "
+                "ms host-side" % (heading, note.stage,
+                                  _ms(note.command_to_usec)))
     else:
-        out.write("stage report %s: %s  stage to stage %s ms host-side since "
-                  "%s\n" % (heading, note.stage, _ms(note.since_prev_usec),
-                            note.previous_stage))
+        line = ("stage report %s: %s  stage to stage %s ms host-side since "
+                "%s" % (heading, note.stage, _ms(note.since_prev_usec),
+                        note.previous_stage))
+    out.write(line + "\n")
+    interface.note_log(line)
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
@@ -106,6 +115,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     """
     clock = clock or realtime_usec
     out = out or sys.stdout
+    interface = interface if interface is not None else NullInterface()
     recorder = Recorder(run_dir, clock)
     mav_out = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     parser = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
@@ -134,6 +144,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def handle(msg, answered):
         nonlocal metadata_state
         kind = msg.get_type()
+        if (kind == "HEARTBEAT" and (msg.get_srcSystem(),
+                                     msg.get_srcComponent()) == device[0]):
+            interface.note_device_heartbeat(clock())
+        elif kind in REPORT_KINDS:
+            interface.note_report(
+                kind, clock(),
+                row=(msg.payload_id, msg.function_id)
+                if kind == "PAYLOAD_STATE" else None)
         if kind == "PAYLOAD_INFO":
             catalogue.note_info(msg, answered=answered)
         elif kind == "PAYLOAD_STATE":
@@ -143,7 +161,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         elif kind == "COMPONENT_METADATA":
             metadata_state = "answered"
         elif kind == "PAYLOAD_OPERATION_STATUS":
-            report_status(out, exchanges, msg, requester, clock)
+            report_status(out, interface, exchanges, msg, requester, clock)
         elif kind == "COMMAND_ACK" and pending:
             label = pending.pop(0)
             result = _ACK_RESULT.get(msg.result, msg.result)
@@ -209,6 +227,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         "function_count": len(catalogue.rows),
     })
 
+    def views():
+        return ViewState(catalogue, controls, exchanges, device[0])
+
+    # The first draw always happens: the screen goes up before the first
+    # key, whether or not any key ever comes.
+    interface.tick(views(), force=True)
+
     def target():
         return device[0] or (0, 0)
 
@@ -224,8 +249,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             epoch = catalogue.rows[row].instance_epoch or 0
         exchange = exchanges.begin(operation, payload_id, row[1], epoch,
                                    clock(), ops.SESSION_ID, requester)
-        out.write("send %s payload %d function %d epoch %d request %d\n" % (
-            operation, payload_id, row[1], epoch, exchange.request_id))
+        line = "send %s payload %d function %d epoch %d request %d" % (
+            operation, payload_id, row[1], epoch, exchange.request_id)
+        out.write(line + "\n")
+        interface.note_log(line)
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
@@ -247,8 +274,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         if exchange is None:
             out.write("CANCEL: no request running\n")
             return
-        out.write("send CANCEL payload %d function %d request %d\n" % (
-            exchange.payload_id, exchange.function_id, exchange.request_id))
+        line = "send CANCEL payload %d function %d request %d" % (
+            exchange.payload_id, exchange.function_id, exchange.request_id)
+        out.write(line + "\n")
+        interface.note_log(line)
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
                                   clock(), exchange.session_id), key=key)
@@ -257,6 +286,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     for key in keys:
         if key is WAIT:
             pump()
+            interface.tick(views())
         else:
             action = lookup(key)
             if action is None:
@@ -280,10 +310,19 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 press_cancel(key)
             elif action.kind in ("stale-epoch", "impossible-target"):
                 press_deliberate(key, action.kind)
+            elif action.kind == "freeze":
+                if interface.toggle_freeze():
+                    out.write("display frozen - the recording keeps "
+                              "running\n")
+                else:
+                    out.write("display running again\n")
             elif action.kind == "report-toggle":
                 out.write("report-kind toggle -%s is reserved, not assigned "
                           "yet\n" % action.operand)
             pump()
+            # A press always shows: the operator sees the effect of the key
+            # at once, whatever the report rate is doing to the coalescer.
+            interface.tick(views(), force=True)
         if observe is not None and observe(key, sent, exchanges) is False:
             exit_status = 1
             break
