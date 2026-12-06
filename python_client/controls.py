@@ -50,9 +50,6 @@ class Controls:
                                             payloads[self.payload_cursor])))
         return True
 
-    def row_of(self, payload_id, function_id):
-        return (payload_id, function_id) in self.catalogue.rows
-
     def remember_operation(self, row, operation):
         self.last_operation[row] = operation
 
