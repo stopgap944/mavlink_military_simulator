@@ -17,7 +17,10 @@ Region = namedtuple("Region", ("title", "lines", "fill"))
 
 
 def region(title, lines=(), fill=False):
-    return Region(title, list(lines), fill)
+    """One region for the layout: its title, its lines, and whether it
+    absorbs the rows left over. `lines` may also be a callable the renderer
+    re-reads against the model on every draw."""
+    return Region(title, lines if callable(lines) else list(lines), fill)
 
 
 class Screen:

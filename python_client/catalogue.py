@@ -111,6 +111,17 @@ class Catalogue:
     def note_catalogue_status(self, msg):
         self.catalogue_state = msg.catalogue_state
 
+    def reset(self):
+        """Clear the rows and the counters ahead of a rebuild from the wire,
+        so a payload that has been swapped for another does not leave its
+        rows behind."""
+        self.rows = {}
+        self.rung = None
+        self.descriptor_revision = UNKNOWN
+        self.catalogue_state = None
+        self._answered = 0
+        self._unsolicited = 0
+
     def resolve_rung(self):
         if self._answered:
             self.rung = 1

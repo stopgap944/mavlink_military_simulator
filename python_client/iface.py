@@ -18,9 +18,11 @@ from collections import namedtuple
 
 from operations import refusal_owner
 from screen import changed_cells, layout_regions, region
+from staleness import CURRENT, NEVER, classify
 
 ViewState = namedtuple("ViewState", ("catalogue", "controls", "exchanges",
-                                     "device"))
+                                     "device", "rules", "cadence"),
+                       defaults=(None, None))
 
 # The device tick is 100 ms, so no panel value can move faster than this.
 COALESCE_USEC = 100_000
@@ -29,14 +31,22 @@ COALESCE_USEC = 100_000
 # not as a slow device.
 LINK_DOWN_USEC = 3_000_000
 
-# Report kinds whose delivered rate the stream-rates region tracks.
+# Report kinds whose delivered rate the stream-rates region tracks: one row
+# each, whether or not a Stream rule is on it now, so the region keeps its
+# height and the regions below it never move when a rule goes on or off.
 RATE_KINDS = ("PAYLOAD_STATE", "PAYLOAD_RESOURCE", "PAYLOAD_INHIBIT",
               "PAYLOAD_MEASUREMENT")
 
+# The device's own bound on what any installed rate can deliver, stated once
+# a rule is on and so has something to mislead about.
+TICK_NOTE = "the device tick caps one Function at about 10 Hz"
+
 # The report messages the session notes for the panels: everything
-# streamable, whatever the rate region ends up showing.
-REPORT_KINDS = frozenset(RATE_KINDS) | {"PAYLOAD_INFO",
-                                        "PAYLOAD_CATALOGUE_STATUS"}
+# streamable, whatever the rate region ends up showing. PAYLOAD_INFO is a
+# report like any other but has no rate row of its own: it carries no
+# validity period and describes the catalogue rather than a Function.
+REPORT_KINDS = (frozenset(RATE_KINDS) | {"PAYLOAD_INFO",
+                                         "PAYLOAD_CATALOGUE_STATUS"})
 
 DEFAULT_LOG_CAPACITY = 200
 
@@ -47,7 +57,7 @@ class NullInterface:
     def note_log(self, line):
         pass
 
-    def note_report(self, kind, when_usec, row=None):
+    def note_report(self, kind, when_usec, row=None, valid_usec=None):
         pass
 
     def note_device_heartbeat(self, when_usec):
@@ -99,9 +109,9 @@ def _runs(cells):
 
 
 class Panels:
-    """The fixed-region renderer: five regions of its own, plus any a
-    report-kind toggle sets, with the exchange log absorbing the rows left
-    over so adding a region shrinks the log and moves nothing above it."""
+    """The fixed-region renderer: five regions of its own, plus one per
+    report-kind toggle, with the exchange log absorbing the rows left over so
+    adding a region shrinks the log and moves nothing above it."""
 
     def __init__(self, terminal, clock, width=80, height=24,
                  log_capacity=DEFAULT_LOG_CAPACITY):
@@ -119,8 +129,7 @@ class Panels:
         self._frozen = False
         self._last_draw = None
         self._last_beat = None
-        self._reports = {}
-        self._state_seen = {}
+        self._seen = {}
 
     # Notes: the model keeps moving while a frozen screen does not.
 
@@ -128,22 +137,34 @@ class Panels:
         self._log.append(line)
         del self._log[:-self._log_capacity]
 
-    def note_report(self, kind, when_usec, row=None):
-        seen = self._reports.setdefault(kind, {"n": 0, "first": when_usec,
-                                               "last": when_usec})
-        seen["n"] += 1
-        seen["first"] = min(seen["first"], when_usec)
-        seen["last"] = max(seen["last"], when_usec)
+    def note_report(self, kind, when_usec, row=None, valid_usec=None):
+        """Record one report for the panels: when the last of each kind
+        arrived at each Function row, and the validity period it carried with
+        it, which is what the staleness rule reads first."""
         if row is not None:
-            self._state_seen[row] = when_usec
+            self._seen[(kind, row)] = (when_usec, valid_usec)
 
     def note_device_heartbeat(self, when_usec):
         self._last_beat = when_usec
+
+    def last_report(self, kind, row):
+        """The (when_usec, valid_usec) of the last report of that kind at that
+        row, or None when none ever arrived."""
+        return self._seen.get((kind, row))
+
+    def rows_for(self, kind):
+        """The Function rows that report kind has arrived at, in the order it
+        first arrived."""
+        return [row for seen_kind, row in self._seen if seen_kind == kind]
 
     # Regions. The list is what the layout reads: a report-kind toggle
     # sets or removes one and nothing else knows about it.
 
     def set_region(self, title, lines):
+        """Add or replace a region. `lines` is the lines themselves, or a
+        callable of (panels, view) the renderer re-reads on every draw, so a
+        report region tracks what arrived instead of freezing at the moment
+        the toggle installed it."""
         for index, spec in enumerate(self._extra):
             if spec.title == title:
                 self._extra[index] = region(title, lines)
@@ -204,14 +225,18 @@ class Panels:
 
     def _regions(self, view, now):
         log = region("exchange log", self._log, fill=True)
+        extra = [region(spec.title,
+                        _lines(spec.lines, self, view, now), spec.fill)
+                 for spec in self._extra]
         if view is None:
-            return [region("device panel", _device_lines(self, None, now)),
-                    log]
+            return ([region("device panel",
+                            _device_lines(self, None, now))]
+                    + extra + [log])
         return [region("device panel", _device_lines(self, view, now)),
                 region("Functions", _function_lines(self, view, now)),
                 region("last exchange", _exchange_lines(view)),
-                region("stream rates", _rate_lines(self))
-                ] + list(self._extra) + [log]
+                region("stream rates", _rate_lines(view))
+                ] + extra + [log]
 
 
 def _rows_of(regions, height):
@@ -245,6 +270,29 @@ def _device_lines(panels, view, now):
             % (address, age / 1e6, frozen)]
 
 
+def _lines(lines, panels, view, now):
+    """A region's lines, re-read from the model when the region was set with
+    a callable."""
+    return list(lines(panels, view, now)) if callable(lines) else list(lines)
+
+
+def report_region(kind):
+    """One report kind's own region: every Function row that kind has arrived
+    at, with the age of the last one and the same stale mark the Function
+    table reads, so switching a kind on adds an area instead of scrolling
+    what the operator was reading."""
+    def lines(panels, view, now):
+        rows = panels.rows_for(kind)
+        if not rows:
+            return ["awaiting %s" % kind]
+        return ["payload %d function %d  %s"
+                % (row[0], row[1],
+                   _seen_text(panels.last_report(kind, row), now,
+                              _installed(view, kind), label=None))
+                for row in rows]
+    return lines
+
+
 def _function_lines(panels, view, now):
     rows = view.controls.rows()
     if not rows:
@@ -254,14 +302,42 @@ def _function_lines(panels, view, now):
     for position, key in enumerate(rows, start=1):
         row = view.catalogue.rows[key]
         cursor = ">" if key == selected else " "
-        if key in panels._state_seen:
-            seen = "state %.1f s ago" % ((now - panels._state_seen[key]) / 1e6)
-        else:
-            seen = "never reported"
         lines.append("%s%d payload %d function %d  %s  %s"
                      % (cursor, position, key[0], key[1],
-                        row.display_label(), seen))
+                        row.display_label(),
+                        _seen_text(
+                            panels.last_report("PAYLOAD_STATE", key), now,
+                            _installed(view, "PAYLOAD_STATE"))))
     return lines
+
+
+def _seen_text(last, now, installed_interval_usec, label="state"):
+    """The three states one row reads, worded so each looks different from
+    the others: it never reported, it is current, and it is stale past the
+    limit that bound it - the report's own validity period, or twice the
+    installed interval when the report carried none."""
+    state = classify(None if last is None else last[0], now,
+                     None if last is None else last[1],
+                     installed_interval_usec)
+    if state.state == NEVER:
+        return NEVER
+    if state.state == CURRENT:
+        return ("%s " % label if label else "") + "%.1f s ago" % (
+            state.age_usec / 1e6)
+    return "STALE %.1f s ago past %s %s" % (
+        state.age_usec / 1e6, _seconds(state.limit_usec), state.limit_source)
+
+
+def _installed(view, kind):
+    """The interval of the Stream rule installed on that report kind, or None
+    when there is none - the second staleness reading has nothing to work on
+    until a rule is on."""
+    return None if view is None or view.rules is None \
+        else view.rules.interval_usec(kind)
+
+
+def _seconds(usec):
+    return "%g s" % (usec / 1e6)
 
 
 def _exchange_lines(view):
@@ -298,19 +374,38 @@ def _exchange_lines(view):
     return lines + [""] * (3 - len(lines))
 
 
-def _rate_lines(panels):
-    lines = ["Stream rules: none installed"]
-    for kind in RATE_KINDS:
-        seen = panels._reports.get(kind)
-        if seen is None:
-            continue
-        span = seen["last"] - seen["first"]
-        if seen["n"] >= 2 and span > 0:
-            rate = (seen["n"] - 1) * 1e6 / span
-            lines.append("%s  delivered %.1f Hz  n=%d"
-                         % (kind, rate, seen["n"]))
-        else:
-            lines.append("%s  delivered unknown  n=%d" % (kind, seen["n"]))
-    if len(lines) == 1:
-        lines.append("no reports arriving")
+def _rate_lines(view):
+    """One row per tracked kind - installed rate beside delivered rate and
+    jitter - and, once a rule is on, the device's own bound on both. The kind
+    rows are always the same count, so a rule going on or off moves only the
+    exchange log below."""
+    rules = view.rules
+    lines = [_rate_line(kind, view) for kind in RATE_KINDS]
+    if rules is not None and rules.installed:
+        lines.append(TICK_NOTE)
     return lines
+
+
+def _rate_line(kind, view):
+    rules, cadence = view.rules, view.cadence
+    installed = None if rules is None else rules.hertz(kind)
+    reading = cadence.reading(kind) if cadence is not None else None
+    delivered = None if reading is None else reading.delivered_hz
+    jitter = None if reading is None else reading.jitter_usec
+    return "%s  %s  %s  %s  n=%d" % (
+        kind,
+        "installed %s" % _hertz(installed, "%g Hz") if installed
+        else "no rule",
+        "delivered %s" % _hertz(delivered, "%.1f Hz") if delivered
+        else "delivered -",
+        "jitter %s" % _milliseconds(jitter) if jitter is not None
+        else "jitter -",
+        0 if reading is None else reading.count)
+
+
+def _hertz(value, spec):
+    return spec % value
+
+
+def _milliseconds(usec):
+    return "%.1f ms" % (usec / 1000.0)

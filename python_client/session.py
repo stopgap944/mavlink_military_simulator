@@ -7,15 +7,18 @@ import sys
 from collections import namedtuple
 
 import mavlink_military as mav
+from cadence import Cadence
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
-from iface import NullInterface, REPORT_KINDS, ViewState
+from iface import NullInterface, REPORT_KINDS, ViewState, report_region
 from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
+from streams import (DEVICE_TICK_USEC, REGION_TITLES, StreamRules,
+                     interval_usec, next_rate, removal_command, rule_command)
 from timesync import Timesync, describe_estimate
 
 DEFAULT_SYS_ID = 1
@@ -25,6 +28,10 @@ DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight comput
 # batch. The fake link separates batches with the same idle marker it uses on
 # the wire; a live link reads on its own, so only scripted runs need it.
 WAIT = None
+
+# The reports that name a Payload and carry an Instance epoch: the two
+# readings re-discovery watches.
+DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
 
 SessionResult = namedtuple(
     "SessionResult", ("exit_status", "sent", "run_dir", "catalogue"))
@@ -52,6 +59,21 @@ def _announce_selection(out, controls):
 
 def _ms(usec):
     return "%.1f" % (usec / 1000.0)
+
+
+def report_row(msg):
+    """The Function row a report names, or None when the message does not
+    name one - PAYLOAD_CATALOGUE_STATUS reports the manager, not a
+    Function."""
+    payload_id = getattr(msg, "payload_id", 0)
+    return (payload_id, msg.function_id) if payload_id else None
+
+
+def report_valid_usec(msg):
+    """The validity period a report carried with it, in microseconds, or None
+    when the message has no such field at all - PAYLOAD_INFO never does."""
+    msec = getattr(msg, "valid_for_msec", None)
+    return msec * 1000 if msec else None
 
 
 def report_status(out, interface, exchanges, msg, requester, clock):
@@ -124,6 +146,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     sent = []
     warned_kinds = set()
     exchanges = Exchanges()
+    rules = StreamRules()
+    cadence = Cadence()
     requester = (sys_id, comp_id)
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
@@ -143,23 +167,50 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     pending = []
     metadata_state = "silent"
 
+    def note_stream_ack(kind, result):
+        """One Stream rule command answered. A rule the device cannot
+        schedule - the bench budget is 200 frames per second and the rule
+        table holds eight - is refused and changes nothing on the device, so
+        the Client's own record goes back where it was and the panel follows
+        the device instead of claiming a rule that never went on."""
+        if result in ("ACCEPTED", "IN_PROGRESS"):
+            return
+        rules.refuse(kind)
+        out.write("Stream rule %s refused: %s - nothing changed on the "
+                  "device\n" % (kind, result))
+        title = REGION_TITLES.get(kind)
+        if title is None:
+            return  # the Function table shows the state rule row by row
+        if rules.installed.get(kind) is None:
+            interface.remove_region(title)
+        else:
+            interface.set_region(title, report_region(kind))
+
     def handle(msg, answered):
         nonlocal metadata_state
         kind = msg.get_type()
+        now = clock()
         if (kind == "HEARTBEAT" and (msg.get_srcSystem(),
                                      msg.get_srcComponent()) == device[0]):
-            interface.note_device_heartbeat(clock())
+            interface.note_device_heartbeat(now)
         elif kind in REPORT_KINDS:
-            interface.note_report(
-                kind, clock(),
-                row=(msg.payload_id, msg.function_id)
-                if kind == "PAYLOAD_STATE" else None)
+            cadence.note(kind, now)
+            interface.note_report(kind, now, row=report_row(msg),
+                                  valid_usec=report_valid_usec(msg))
+        if watching and kind in DISCOVERY_WATCH_KINDS:
+            watch_for_change(msg)
         if kind == "PAYLOAD_INFO":
-            catalogue.note_info(msg, answered=answered)
+            # A report arriving while a re-discovery is in flight answers it,
+            # except the frame that triggered the re-discovery itself.
+            catalogue.note_info(
+                msg, answered=answered or (
+                    rediscovery is not None
+                    and id(msg) != rediscovery["trigger"]))
         elif kind == "PAYLOAD_STATE":
             catalogue.note_state(msg)
         elif kind == "PAYLOAD_CATALOGUE_STATUS":
             catalogue.note_catalogue_status(msg)
+            note_manager_epoch(msg)
         elif kind == "COMPONENT_METADATA":
             metadata_state = "answered"
         elif kind == "TIMESYNC":
@@ -178,11 +229,96 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 metadata_state = "refused"
                 out.write("component metadata: refused, COMMAND_ACK "
                           "result=%s (tolerated, not fatal)\n" % result)
+            elif isinstance(label, tuple) and label[0] == "stream rule":
+                note_stream_ack(label[1], result)
+
+    # Re-discovery. The catalogue is rebuilt from the wire when the device
+    # changes under the Client: a Payload the catalogue never saw answers, an
+    # Instance epoch moves, or the operator asks after plugging a different
+    # payload in. The chain asked again is the half the Client can act on -
+    # catalogue status, which carries the manager epoch, then PAYLOAD_INFO for
+    # every Function, which is the authority on the rows.
+    rediscovery = None
+    watching = False
+    seen_payloads = set()
+    last_epoch = {}
+
+    def request_discovery(cause, reads, key=None, trigger=None):
+        nonlocal rediscovery
+        out.write("re-discovery: %s\n" % reads)
+        catalogue.reset()
+        rediscovery = {"cause": cause, "answered": False, "batches": 0,
+                       "trigger": id(trigger) if trigger is not None else 0}
+        send(request_message(mav.MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS,
+                             "catalogue status"), key=key)
+        send(request_message(mav.MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             "payload info"), key=key)
+
+    def finish_rediscovery():
+        """The answers a re-discovery asked for have come back, or a second
+        batch has gone by with nothing in it: say what the rebuilt catalogue
+        landed on, and record it."""
+        nonlocal rediscovery
+        if rediscovery is None:
+            return
+        rediscovery["batches"] += 1
+        if not (rediscovery["answered"] or rediscovery["batches"] >= 2):
+            return
+        cause = rediscovery["cause"]
+        rediscovery = None
+        catalogue.resolve_rung()
+        controls.clamp()
+        catalogue.print(out)
+        _announce_selection(out, controls)
+        recorder.metric({"metric": "re-discovery", "cause": cause,
+                         "rung": catalogue.rung,
+                         "function_count": len(catalogue.rows)})
+
+    def watch_for_change(msg):
+        """The two readings that rebuild the catalogue on their own, checked
+        against what the Client held before the frame was folded in."""
+        nonlocal rediscovery
+        payload_id = msg.payload_id
+        row = (payload_id, msg.function_id)
+        epoch = msg.instance_epoch
+        previous_epoch = last_epoch.get(row)
+        last_epoch[row] = epoch or previous_epoch
+        if rediscovery is not None:
+            return
+        if previous_epoch and epoch and epoch != previous_epoch:
+            request_discovery(
+                "instance-epoch",
+                "payload %d function %d Instance epoch moved %d -> %d"
+                % (payload_id, msg.function_id, previous_epoch, epoch),
+                trigger=msg)
+        elif payload_id not in seen_payloads:
+            seen_payloads.add(payload_id)
+            request_discovery("unseen-payload",
+                              "payload %d answered and is not in the "
+                              "catalogue" % payload_id, trigger=msg)
+
+    # The manager epoch moves when the reporting manager restarts and not on
+    # an instance-only restart, and a manager restart clears the device's
+    # Stream rules, so the Client puts the ones it wants back on.
+    manager_epoch = [None]
+
+    def note_manager_epoch(msg):
+        epoch = msg.manager_epoch
+        previous = manager_epoch[0]
+        manager_epoch[0] = epoch or previous
+        if not epoch or previous is None or epoch == previous:
+            return
+        out.write("manager epoch moved %d -> %d - reinstalling %d Stream "
+                  "rules\n" % (previous, epoch, len(rules.installed)))
+        for rule in rules.reinstall_list():
+            pending.append(("stream rule", rule.kind))
+            send(rule_command(rule, target()))
 
     def pump(answered=False):
         while True:
             chunk = link.read()
             if chunk is None:
+                finish_rediscovery()
                 return
             for msg in parser.parse_buffer(bytes(chunk)) or []:
                 kind = msg.get_type()
@@ -220,6 +356,11 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     pump(answered=True)
 
     catalogue.resolve_rung()
+    seen_payloads.update(payload_id for payload_id, _function
+                         in catalogue.rows)
+    last_epoch.update({(row.payload_id, row.function_id): row.instance_epoch
+                       for row in catalogue.rows.values()})
+    watching = True
     catalogue.print(out)
     controls = Controls(catalogue)
     _announce_selection(out, controls)
@@ -234,7 +375,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     })
 
     def views():
-        return ViewState(catalogue, controls, exchanges, device[0])
+        return ViewState(catalogue, controls, exchanges, device[0], rules,
+                         cadence)
 
     # The first draw always happens: the screen goes up before the first
     # key, whether or not any key ever comes.
@@ -251,6 +393,46 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         request = clock_sync.request(target(), clock(), Timesync.KEY)
         out.write("send TIMESYNC request marker %d\n" % request.ts1)
         send(request, key=key)
+
+    def press_state_rate(key):
+        """Print the rung of the rate ladder about to go out, then put one
+        Stream rule on the wire. The ladder is why there is no numeric entry:
+        one press, one rule, no line editor."""
+        rate = next_rate(rules.hertz("PAYLOAD_STATE"))
+        interval = interval_usec(rate)
+        out.write("set state Stream rule to %d Hz  interval %d us\n"
+                  % (rate, interval))
+        rule = rules.install("PAYLOAD_STATE", interval)
+        pending.append(("stream rule", "PAYLOAD_STATE"))
+        send(rule_command(rule, target()), key=key)
+
+    def press_report_toggle(key, kind):
+        """Print the kind and its interval, then install or remove that
+        kind's own Stream rule and add or remove its own region. Nothing else
+        moves: the exchange log absorbs the rows."""
+        if kind is None:
+            out.write("report-kind toggle %s is not assigned\n" % key)
+            return
+        existing = rules.installed.get(kind)
+        if existing is None:
+            out.write("send Stream rule %s  interval %d us\n"
+                      % (kind, DEVICE_TICK_USEC))
+            rule = rules.install(kind, DEVICE_TICK_USEC)
+            interface.set_region(REGION_TITLES[kind], report_region(kind))
+            pending.append(("stream rule", kind))
+            send(rule_command(rule, target()), key=key)
+            return
+        out.write("remove Stream rule %s  interval -1\n" % kind)
+        rules.remove(kind)
+        interface.remove_region(REGION_TITLES[kind])
+        pending.append(("stream rule", kind))
+        send(removal_command(existing, target()), key=key)
+
+    def press_rediscover(key):
+        """Rebuild the catalogue from the wire after a different payload has
+        been plugged in."""
+        request_discovery("key", "asked by hand - rebuilding the catalogue "
+                                 "from the wire", key=key)
 
     def press_operation(key, operation, payload_id=None, epoch=None):
         """Print what is about to go out, then put one request on the wire."""
@@ -340,9 +522,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                     out.write("display running again\n")
             elif action.kind == "timesync":
                 press_timesync(key)
+            elif action.kind == "state-rate":
+                press_state_rate(key)
+            elif action.kind == "re-discover":
+                press_rediscover(key)
             elif action.kind == "report-toggle":
-                out.write("report-kind toggle -%s is reserved, not assigned "
-                          "yet\n" % action.operand)
+                press_report_toggle(key, action.operand)
             pump()
             # A press always shows: the operator sees the effect of the key
             # at once, whatever the report rate is doing to the coalescer.
@@ -358,9 +543,11 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     for row in exchanges.rows():
         recorder.metric(row)
-    cadence = clock_sync.cadence_row()
-    if cadence is not None:
-        recorder.metric(cadence)
+    for kind in cadence.kinds():
+        recorder.metric(cadence.row(kind, rules.interval_usec(kind)))
+    cadence_row = clock_sync.cadence_row()
+    if cadence_row is not None:
+        recorder.metric(cadence_row)
     if clock_sync.estimate is None:
         out.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():

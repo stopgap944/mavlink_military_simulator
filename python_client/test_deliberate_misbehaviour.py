@@ -101,12 +101,10 @@ class KeyLegend(unittest.TestCase):
         self.assertIn("z", self.legend)
         self.assertIn("n", self.legend)
 
-    def test_the_dash_space_stays_reserved_and_unclaimed(self):
-        self.assertIn("reserved", self.legend)
+    def test_the_dash_space_belongs_to_the_report_kind_toggles(self):
+        for key in ("-i", "-r", "-n", "-m"):
+            self.assertIn(key, self.legend)
         self.assertEqual(lookup("-s").kind, "report-toggle")
-        self.assertTrue(all(not line.strip().startswith("-")
-                            for line in self.legend.splitlines()
-                            if "reserved" not in line))
 
     def test_the_legend_is_printed_for_a_run(self):
         _, out = run_session(one_function(), ())

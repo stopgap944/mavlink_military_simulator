@@ -53,6 +53,17 @@ class Controls:
     def remember_operation(self, row, operation):
         self.last_operation[row] = operation
 
+    def clamp(self):
+        """Hold the selection inside the table after the rows changed
+        underneath it - a rebuild can leave the table shorter or empty."""
+        rows = self.rows()
+        if not rows:
+            self.index = 0
+            self.payload_cursor = 0
+            return
+        self.index = min(self.index, len(rows) - 1)
+        self.payload_cursor = self._payload_position(self.selected()[0])
+
     def last_ops(self, row):
         return self.last_operation.get(row)
 

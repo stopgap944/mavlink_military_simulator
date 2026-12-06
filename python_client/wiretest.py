@@ -43,16 +43,75 @@ def payload_info(payload_id=12, function_id=1, function_type=502,
 
 
 def payload_state(payload_id, function_id, instance_epoch=1,
-                  report_sequence=1):
+                  report_sequence=1, valid_for_msec=1000):
     return mav.MAVLink_payload_state_message(
         observation_time_usec=1000, instance_epoch=instance_epoch,
-        report_sequence=report_sequence, valid_for_msec=1000,
-        time_uncertainty_usec=0, payload_id=payload_id,
-        function_id=function_id, original_system_id=DEV_SYS,
+        report_sequence=report_sequence,
+        valid_for_msec=valid_for_msec, time_uncertainty_usec=0,
+        payload_id=payload_id, function_id=function_id,
+        original_system_id=DEV_SYS,
         original_component_id=DEV_COMP, time_basis=51, availability=0,
         activation_state=0, health=0, data_quality=0, change_source=0,
         change_requester_system_id=0, change_requester_component_id=0,
         self_activation=0)
+
+
+def payload_resource(payload_id, function_id, instance_epoch=1,
+                     resource_id=1, remaining_count=8, capacity=8,
+                     valid_for_msec=1000, report_sequence=1):
+    return mav.MAVLink_payload_resource_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        report_sequence=report_sequence, valid_for_msec=valid_for_msec,
+        time_uncertainty_usec=0, replenishment_epoch=1,
+        remaining_count=remaining_count, capacity=capacity,
+        payload_id=payload_id, function_id=function_id,
+        resource_id=resource_id, original_system_id=DEV_SYS,
+        original_component_id=DEV_COMP, time_basis=51, resource_state=0)
+
+
+def payload_inhibit(payload_id, function_id, instance_epoch=1, inhibit_id=1,
+                    valid_for_msec=1000, report_sequence=1):
+    return mav.MAVLink_payload_inhibit_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        report_sequence=report_sequence, valid_for_msec=valid_for_msec,
+        time_uncertainty_usec=0, payload_id=payload_id,
+        function_id=function_id, inhibit_id=inhibit_id, measurement_id=0,
+        original_system_id=DEV_SYS, original_component_id=DEV_COMP,
+        reason_source_component_id=0, time_basis=51, inhibit_state=0,
+        inhibit_reason=0, measurement_role=0)
+
+
+def payload_measurement(payload_id, function_id, instance_epoch=1,
+                        measurement_id=1, value=0.0, valid_for_msec=1000,
+                        report_sequence=1, measurement_kind=1):
+    return mav.MAVLink_payload_measurement_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        value=value, report_sequence=report_sequence,
+        valid_for_msec=valid_for_msec, time_uncertainty_usec=0,
+        measurement_flags=0, payload_id=payload_id, function_id=function_id,
+        measurement_id=measurement_id, original_system_id=DEV_SYS,
+        original_component_id=DEV_COMP, time_basis=51,
+        measurement_kind=measurement_kind, measurement_validity=0, health=0,
+        uncertainty=0.0, valid_minimum=0.0, valid_maximum=0.0)
+
+
+def payload_catalogue_status(manager_epoch=1, catalogue_state=None,
+                             payload_count=1, function_count=3,
+                             report_sequence=1):
+    """A PAYLOAD_CATALOGUE_STATUS as this device answers one: the catalogue
+    is deliberately absent, so it reads UNAVAILABLE with the counts still
+    honest, and manager_epoch carries the manager's restart identity."""
+    return mav.MAVLink_payload_catalogue_status_message(
+        manager_epoch=manager_epoch, observation_time_usec=1000,
+        catalogue_revision=0, catalogue_file_crc=0,
+        report_sequence=report_sequence, request_id=0, session_id=0,
+        payload_count=payload_count, function_count=function_count,
+        original_system_id=DEV_SYS, original_component_id=DEV_COMP,
+        requester_system_id=1, requester_component_id=0,
+        catalogue_state=mav.PAYLOAD_CATALOGUE_STATE_UNAVAILABLE
+        if catalogue_state is None else catalogue_state,
+        time_basis=51, definition_manifest_sha256=[0] * 32,
+        target_system=1, target_component=0)
 
 
 def command_ack(command, result):
