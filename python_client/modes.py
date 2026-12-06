@@ -114,18 +114,43 @@ def startup(link, out, clock=None, run_dir=None,
     return result
 
 
+def watches_resize(keys, interface, size_reader):
+    """Check the terminal size before each key is handled and tell the
+    interface when it moved, so the step's own draw is the one re-layout
+    and full redraw. A per-loop read rather than a signal handler: the
+    key reader's short timeout already bounds the delay, and nothing from
+    outside the run reaches into it."""
+    last = size_reader()
+    for key in keys:
+        size = size_reader()
+        if size != last:
+            interface.resize(size[0], size[1])
+            last = size
+        yield key
+
+
 def interactive(link, out, keys=None, clock=None, run_dir=None,
                 sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-                interface=None):
+                interface=None, size_reader=None):
     """Hold the session open for an operator: draw the interface, send one
     thing per key press, and keep pumping the Bench link in between so a
     report lands while nobody is pressing anything.
+
+    The terminal size is watched between keys when the run owns the key
+    source - or when the caller brings a size reader of its own - so a
+    resize costs one re-layout and one full redraw, story 25's criterion.
     """
     clock = clock or realtime_usec
+    interface = drawing(out, clock, interface)
+    if keys is None:
+        keys = TerminalKeys()
+        if size_reader is None:
+            size_reader = terminal_size
+    if size_reader is not None:
+        keys = watches_resize(keys, interface, size_reader)
     return session.run(
-        link=link, keys=TerminalKeys() if keys is None else keys,
-        clock=clock, out=out, run_dir=run_dir, sys_id=sys_id,
-        comp_id=comp_id, interface=drawing(out, clock, interface),
+        link=link, keys=keys, clock=clock, out=out, run_dir=run_dir,
+        sys_id=sys_id, comp_id=comp_id, interface=interface,
         commentary=out)
 
 
