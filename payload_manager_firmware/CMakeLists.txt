@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(teensy_mavlink)
 
-# The application sits beside python_client/ at the repository root, and the
+# The application sits beside client_simulator/ at the repository root, and the
 # dialect is generated once for both of them into deps/ up there.
 get_filename_component(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
 set(DIALECT_INCLUDE_DIR ${REPO_ROOT}/deps/generated/include/mavlink/v2.0)

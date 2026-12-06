@@ -2,7 +2,7 @@
 Client was started from.
 
 A relative default wrote the records beside the working directory, so a run
-started from `python_client/` grew a second `docs/evidence/client-sim` inside
+started from `client_simulator/` grew a second `docs/evidence/client-sim` inside
 the client and none of it got committed as evidence.
 """
 import os

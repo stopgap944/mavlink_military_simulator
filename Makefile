@@ -1,7 +1,7 @@
 # Build entry point for teensy_mavlink.
 #
 # Two applications sit side by side at the root: payload_manager_firmware (the
-# Zephyr image for the device) and python_client (the Bench Client). deps,
+# Zephyr image for the device) and client_simulator (the Bench Client). deps,
 # docs and scripts are shared by both - the dialect is generated once and
 # reaches the C headers and the Python module from the same pinned definitions.
 #
@@ -22,7 +22,7 @@
 # Override the client simulator interpreter with PYCLIENT_PYTHON=<dir>.
 
 PYMAVLINK_PYTHON ?= /opt/homebrew/Caskroom/miniconda/base/bin/python
-PYCLIENT_PYTHON  ?= $(CURDIR)/python_client/.client_venv/bin/python
+PYCLIENT_PYTHON  ?= $(CURDIR)/client_simulator/.client_venv/bin/python
 WEST             ?= $(HOME)/zephyrproject/.venv/bin/west
 export ZEPHYR_BASE              ?= $(HOME)/zephyrproject/zephyr
 export ZEPHYR_TOOLCHAIN_VARIANT ?= zephyr
@@ -31,7 +31,7 @@ export ZEPHYR_SDK_INSTALL_DIR   ?= $(HOME)/zephyr-sdk-1.0.1
 BUILD_ROOT ?= $(CURDIR)/build
 FW_DIR       ?= payload_manager_firmware
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
-PYTHON_DIALECT_FLAG := python_client/src/bench_client/mavlink_military.py
+PYTHON_DIALECT_FLAG := client_simulator/src/bench_client/mavlink_military.py
 
 .PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 nucleo boards clean
 
@@ -49,12 +49,12 @@ test: $(DIALECT_FLAG)
 	cmake --build $(BUILD_ROOT)/host-test
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
 
-# One venv, pinned by python_client/requirements.txt; the interpreter the
+# One venv, pinned by client_simulator/requirements.txt; the interpreter the
 # suite and the generator both run on. It stays out of the package so the
 # interpreter path a run is quoted with never moves.
 python-deps:
-	python3 -m venv python_client/.client_venv
-	python_client/.client_venv/bin/pip install -r python_client/requirements.txt
+	python3 -m venv client_simulator/.client_venv
+	client_simulator/.client_venv/bin/pip install -r client_simulator/requirements.txt
 
 python-dialect:
 	PYMAVLINK_PYTHON=$(PYCLIENT_PYTHON) ./scripts/generate_python_dialect.sh
@@ -68,10 +68,10 @@ $(PYTHON_DIALECT_FLAG):
 # discovery; the tests are found from tests/ and import the wire helpers
 # beside them.
 python-test: $(PYTHON_DIALECT_FLAG)
-	cd python_client && PYTHONPATH=src $(PYCLIENT_PYTHON) -m unittest discover -s tests
+	cd client_simulator && PYTHONPATH=src $(PYCLIENT_PYTHON) -m unittest discover -s tests
 
 python-run: $(PYTHON_DIALECT_FLAG)
-	cd python_client && PYTHONPATH=src $(PYCLIENT_PYTHON) -m bench_client
+	cd client_simulator && PYTHONPATH=src $(PYCLIENT_PYTHON) -m bench_client
 
 teensy40: $(DIALECT_FLAG)
 	$(WEST) build -b teensy40 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy40 --pristine=always

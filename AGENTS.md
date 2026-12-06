@@ -16,7 +16,7 @@ which part of the system an issue belongs to: `client`, `payload-manager`,
 ### Layout
 
 Two applications sit side by side at the root: `payload_manager_firmware/` (the
-Zephyr image for the device) and `python_client/` (the Bench Client). `deps/`,
+Zephyr image for the device) and `client_simulator/` (the Bench Client). `deps/`,
 `docs/` and `scripts/` are shared - the MAVLink dialect is generated once from
 pinned definitions and reaches the C headers and the Python module alike.
 `make test` runs the host suites, `make teensy40` cross-builds, `make

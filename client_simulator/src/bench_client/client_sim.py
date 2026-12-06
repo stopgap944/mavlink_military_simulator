@@ -36,7 +36,7 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="bench-client",
         description="MAVLink-M Bench Client simulator. Run it as "
-                    "`python -m bench_client` from python_client, or install "
+                    "`python -m bench_client` from client_simulator, or "
                     "the bench-client script.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--startup", action="store_true",

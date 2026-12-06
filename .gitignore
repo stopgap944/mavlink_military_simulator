@@ -7,9 +7,9 @@ build/
 .cache/
 .claude/
 src.zip
-python_client/.client_venv/
-python_client/docs/
-python_client/src/bench_client/mavlink_military.py
+client_simulator/.client_venv/
+client_simulator/docs/
+client_simulator/src/bench_client/mavlink_military.py
 __pycache__/
 *.egg-info/
 deps/generated/

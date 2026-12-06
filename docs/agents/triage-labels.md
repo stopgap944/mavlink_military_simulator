@@ -22,7 +22,7 @@ read side by side.
 
 | Label              | The side it names | What lives there                                                                 |
 | ------------------ | ----------------- | -------------------------------------------------------------------------------- |
-| `client`           | the Bench Client  | `python_client/` - the package, its tests, its evidence records                  |
+| `client`           | the Bench Client  | `client_simulator/` - the package, its tests, its evidence records                  |
 | `payload-manager`  | the device        | `payload_manager_firmware/` - the Zephyr application, `lib/payload_manager`, the board layer |
 | `documentation`    | the shared docs   | the interface control document, the client guide, `GLOSSARY.md`, `docs/adr/`      |
 

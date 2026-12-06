@@ -4,7 +4,7 @@ Sitting: 2026-12-05/06. Branch `spec/client-sim`, tip `2585ca9` before these
 records.
 Board: Teensy 4.0 on `/dev/cu.usbmodem2101`, device `sys 2 / comp 190`.
 Bench Client identity: `sys 1 / comp 1` (`MAV_COMP_ID_AUTOPILOT1`).
-Suites at this tip: `make test` 24/24, and the `python_client` suite at 402
+Suites at this tip: `make test` 24/24, and the `client_simulator` suite at 402
 tests green (`./.client_venv/bin/python -m unittest`).
 
 The drive is 14 key presses over the three dropper Functions: the state-rate
