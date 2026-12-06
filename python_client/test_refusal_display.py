@@ -1,5 +1,7 @@
 """A refusal on screen carries its reason and reads differently depending on
 who owes it: the Client that sent the request, or the device that judged it.
+An ended run - cancelled, preempted, or a recorded duplicate - is an
+outcome, and reads as neither.
 """
 import io
 import tempfile
@@ -7,8 +9,11 @@ import unittest
 
 import mavlink_military as mav
 import session
+from clock import SteppedClock
+from iface import Panels
 from transport import FakeLink
-from wiretest import (from_device, heartbeat, operation_status, payload_info)
+from wiretest import (RecordingTerminal, from_device, heartbeat,
+                      operation_status, payload_info)
 
 OPERATOR_CAUSED = "caused by this Client"
 DEVICE_OWED = "owed by the device"
@@ -95,6 +100,69 @@ class RefusalReading(unittest.TestCase):
             result=mav.PAYLOAD_OPERATION_RESULT_INHIBITED,
             requester_component_id=9))
         self.assertNotIn("INHIBITED", out)
+
+
+class AnEndedRunIsNotARefusal(unittest.TestCase):
+    """military.xml: stage CANCELLED carries CANCELLED or PREEMPTED, stage
+    UNKNOWN carries UNKNOWN or DUPLICATE, and no other stage carries those
+    results. A stop that ended a run and a repeat the manager already
+    recorded are outcomes, and story 7 is about telling refusals apart -
+    none of the three reads as caused by this Client or owed by the
+    device."""
+
+    def statuses_out(self, stage, result):
+        inbound = [from_device(heartbeat()), None,
+                   from_device(payload_info(payload_id=12, function_id=1,
+                                            function_label=b"release")),
+                   None,
+                   from_device(operation_status(
+                       stage=mav.PAYLOAD_OPERATION_STAGE_ACCEPTED)),
+                   from_device(operation_status(stage=stage, result=result))]
+        link = FakeLink(inbound)
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as run_dir:
+            session.run(link=link, keys=("T", session.WAIT),
+                        clock=lambda: 0, out=out, run_dir=run_dir)
+        return out.getvalue()
+
+    def test_a_cancelled_outcome_reads_as_neither_ones_nor_the_devices(self):
+        out = self.statuses_out(mav.PAYLOAD_OPERATION_STAGE_CANCELLED,
+                                mav.PAYLOAD_OPERATION_RESULT_CANCELLED)
+        self.assertNotIn(OPERATOR_CAUSED, out)
+        self.assertNotIn(DEVICE_OWED, out)
+
+    def test_a_preempted_outcome_reads_as_neither_ones_nor_the_devices(self):
+        out = self.statuses_out(mav.PAYLOAD_OPERATION_STAGE_CANCELLED,
+                                mav.PAYLOAD_OPERATION_RESULT_PREEMPTED)
+        self.assertNotIn(OPERATOR_CAUSED, out)
+        self.assertNotIn(DEVICE_OWED, out)
+
+    def test_a_duplicate_under_unknown_reads_as_no_refusal(self):
+        out = self.statuses_out(mav.PAYLOAD_OPERATION_STAGE_UNKNOWN,
+                                mav.PAYLOAD_OPERATION_RESULT_DUPLICATE)
+        self.assertNotIn(OPERATOR_CAUSED, out)
+        self.assertNotIn(DEVICE_OWED, out)
+
+    def test_a_preempted_run_still_names_its_stage_on_screen(self):
+        terminal = RecordingTerminal()
+        clock = SteppedClock(start=0, step=0)
+        panels = Panels(terminal, clock=clock)
+        inbound = [from_device(heartbeat()), None,
+                   from_device(payload_info(payload_id=12, function_id=1,
+                                            function_label=b"release")),
+                   None,
+                   from_device(operation_status(
+                       stage=mav.PAYLOAD_OPERATION_STAGE_ACCEPTED)),
+                   from_device(operation_status(
+                       stage=mav.PAYLOAD_OPERATION_STAGE_CANCELLED,
+                       result=mav.PAYLOAD_OPERATION_RESULT_PREEMPTED))]
+        with tempfile.TemporaryDirectory() as run_dir:
+            session.run(link=FakeLink(inbound), keys=("T", session.WAIT),
+                        clock=clock, out=io.StringIO(), run_dir=run_dir,
+                        interface=panels)
+        text = terminal.text()
+        self.assertIn("latest stage CANCELLED PREEMPTED", text)
+        self.assertNotIn("refusal owed by the device: CANCELLED", text)
 
 
 if __name__ == "__main__":
