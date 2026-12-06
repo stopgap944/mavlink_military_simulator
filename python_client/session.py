@@ -1,7 +1,8 @@
 """The session seam: a run driven by inbound frames from a link plus a key
 script, with no serial port and no terminal. The observable outputs are the
-frames put on the wire, the event and metrics rows recorded, and the exit
-status. The serial transport and the terminal renderer sit outside it.
+frames put on the wire, the event and metrics rows recorded, what the run
+prints at exit - the census and the run summary - and the exit status. The
+serial transport and the terminal renderer sit outside it.
 """
 import sys
 from collections import namedtuple
@@ -38,13 +39,13 @@ CENSUS_HEADER = "message kinds seen (count):"
 # readings re-discovery watches.
 DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
 
-_Fields = namedtuple(
-    "Fields", ("exit_status", "sent", "run_dir", "catalogue", "census",
-               "frames_in", "device", "timesync"),
-               defaults=(None, 0, None, None))
+_Outcome = namedtuple(
+    "Outcome", ("exit_status", "sent", "run_dir", "catalogue", "census",
+                "frames_in", "device", "timesync"),
+    defaults=(None, 0, None, None))
 
 
-class SessionResult(_Fields):
+class SessionResult(_Outcome):
     """What a run produced, as far as the session seam shows it."""
 
     @property
@@ -52,6 +53,7 @@ class SessionResult(_Fields):
         """No frame at all came back over the Bench link - an unplugged cable,
         not a slow device."""
         return self.frames_in == 0
+
 
 _ACK_RESULT = {
     0: "ACCEPTED",
