@@ -55,6 +55,45 @@ def payload_state(payload_id, function_id, instance_epoch=1,
         self_activation=0)
 
 
+def payload_resource(payload_id, function_id, instance_epoch=1,
+                     resource_id=1, remaining_count=8, capacity=8,
+                     valid_for_msec=1000, report_sequence=1):
+    return mav.MAVLink_payload_resource_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        report_sequence=report_sequence, valid_for_msec=valid_for_msec,
+        time_uncertainty_usec=0, replenishment_epoch=1,
+        remaining_count=remaining_count, capacity=capacity,
+        payload_id=payload_id, function_id=function_id,
+        resource_id=resource_id, original_system_id=DEV_SYS,
+        original_component_id=DEV_COMP, time_basis=51, resource_state=0)
+
+
+def payload_inhibit(payload_id, function_id, instance_epoch=1, inhibit_id=1,
+                    valid_for_msec=1000, report_sequence=1):
+    return mav.MAVLink_payload_inhibit_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        report_sequence=report_sequence, valid_for_msec=valid_for_msec,
+        time_uncertainty_usec=0, payload_id=payload_id,
+        function_id=function_id, inhibit_id=inhibit_id, measurement_id=0,
+        original_system_id=DEV_SYS, original_component_id=DEV_COMP,
+        reason_source_component_id=0, time_basis=51, inhibit_state=0,
+        inhibit_reason=0, measurement_role=0)
+
+
+def payload_measurement(payload_id, function_id, instance_epoch=1,
+                        measurement_id=1, value=0.0, valid_for_msec=1000,
+                        report_sequence=1, measurement_kind=1):
+    return mav.MAVLink_payload_measurement_message(
+        observation_time_usec=1000, instance_epoch=instance_epoch,
+        value=value, report_sequence=report_sequence,
+        valid_for_msec=valid_for_msec, time_uncertainty_usec=0,
+        measurement_flags=0, payload_id=payload_id, function_id=function_id,
+        measurement_id=measurement_id, original_system_id=DEV_SYS,
+        original_component_id=DEV_COMP, time_basis=51,
+        measurement_kind=measurement_kind, measurement_validity=0, health=0,
+        uncertainty=0.0, valid_minimum=0.0, valid_maximum=0.0)
+
+
 def command_ack(command, result):
     return mav.MAVLink_command_ack_message(
         command=command, result=result, progress=0, result_param2=0,

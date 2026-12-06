@@ -7,16 +7,18 @@ import sys
 from collections import namedtuple
 
 import mavlink_military as mav
+from cadence import Cadence
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
-from iface import NullInterface, REPORT_KINDS, ViewState
+from iface import NullInterface, REPORT_KINDS, ViewState, report_region
 from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
-from streams import (StreamRules, interval_usec, next_rate, rule_command)
+from streams import (DEVICE_TICK_USEC, REGION_TITLES, StreamRules,
+                     interval_usec, next_rate, removal_command, rule_command)
 from timesync import Timesync, describe_estimate
 
 DEFAULT_SYS_ID = 1
@@ -53,6 +55,21 @@ def _announce_selection(out, controls):
 
 def _ms(usec):
     return "%.1f" % (usec / 1000.0)
+
+
+def report_row(msg):
+    """The Function row a report names, or None when the message does not
+    name one - PAYLOAD_CATALOGUE_STATUS reports the manager, not a
+    Function."""
+    payload_id = getattr(msg, "payload_id", 0)
+    return (payload_id, msg.function_id) if payload_id else None
+
+
+def report_valid_usec(msg):
+    """The validity period a report carried with it, in microseconds, or None
+    when the message has no such field at all - PAYLOAD_INFO never does."""
+    msec = getattr(msg, "valid_for_msec", None)
+    return msec * 1000 if msec else None
 
 
 def report_status(out, interface, exchanges, msg, requester, clock):
@@ -126,6 +143,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     warned_kinds = set()
     exchanges = Exchanges()
     rules = StreamRules()
+    cadence = Cadence()
     requester = (sys_id, comp_id)
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
@@ -148,14 +166,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def handle(msg, answered):
         nonlocal metadata_state
         kind = msg.get_type()
+        now = clock()
         if (kind == "HEARTBEAT" and (msg.get_srcSystem(),
                                      msg.get_srcComponent()) == device[0]):
-            interface.note_device_heartbeat(clock())
+            interface.note_device_heartbeat(now)
         elif kind in REPORT_KINDS:
-            interface.note_report(
-                kind, clock(),
-                row=(msg.payload_id, msg.function_id)
-                if kind == "PAYLOAD_STATE" else None)
+            cadence.note(kind, now)
+            interface.note_report(kind, now, row=report_row(msg),
+                                  valid_usec=report_valid_usec(msg))
         if kind == "PAYLOAD_INFO":
             catalogue.note_info(msg, answered=answered)
         elif kind == "PAYLOAD_STATE":
@@ -236,7 +254,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     })
 
     def views():
-        return ViewState(catalogue, controls, exchanges, device[0])
+        return ViewState(catalogue, controls, exchanges, device[0], rules,
+                         cadence)
 
     # The first draw always happens: the screen goes up before the first
     # key, whether or not any key ever comes.
@@ -265,6 +284,28 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         rule = rules.install("PAYLOAD_STATE", interval)
         pending.append(("stream rule", "PAYLOAD_STATE"))
         send(rule_command(rule, target()), key=key)
+
+    def press_report_toggle(key, kind):
+        """Print the kind and its interval, then install or remove that
+        kind's own Stream rule and add or remove its own region. Nothing else
+        moves: the exchange log absorbs the rows."""
+        if kind is None:
+            out.write("report-kind toggle %s is not assigned\n" % key)
+            return
+        existing = rules.installed.get(kind)
+        if existing is None:
+            out.write("send Stream rule %s  interval %d us\n"
+                      % (kind, DEVICE_TICK_USEC))
+            rule = rules.install(kind, DEVICE_TICK_USEC)
+            interface.set_region(REGION_TITLES[kind], report_region(kind))
+            pending.append(("stream rule", kind))
+            send(rule_command(rule, target()), key=key)
+            return
+        out.write("remove Stream rule %s  interval -1\n" % kind)
+        rules.remove(kind)
+        interface.remove_region(REGION_TITLES[kind])
+        pending.append(("stream rule", kind))
+        send(removal_command(existing, target()), key=key)
 
     def press_operation(key, operation, payload_id=None, epoch=None):
         """Print what is about to go out, then put one request on the wire."""
@@ -357,8 +398,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             elif action.kind == "state-rate":
                 press_state_rate(key)
             elif action.kind == "report-toggle":
-                out.write("report-kind toggle -%s is reserved, not assigned "
-                          "yet\n" % action.operand)
+                press_report_toggle(key, action.operand)
             pump()
             # A press always shows: the operator sees the effect of the key
             # at once, whatever the report rate is doing to the coalescer.
