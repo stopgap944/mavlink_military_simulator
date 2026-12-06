@@ -65,7 +65,8 @@ class LifecycleKeys(unittest.TestCase):
         self.assertEqual(len(requests), 2)
         for request in requests:
             self.assertEqual((request.requester_system_id,
-                              request.requester_component_id), (1, 0))
+                              request.requester_component_id),
+                         (session.DEFAULT_SYS_ID, session.DEFAULT_COMP_ID))
             self.assertEqual(request.session_id, 1)
         self.assertNotEqual(requests[0].request_id, requests[1].request_id)
 

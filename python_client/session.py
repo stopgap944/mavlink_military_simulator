@@ -24,7 +24,11 @@ from streams import (DEVICE_TICK_USEC, REGION_TITLES, StreamRules,
 from timesync import Timesync, describe_estimate
 
 DEFAULT_SYS_ID = 1
-DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight computer
+# MAV_COMP_ID_AUTOPILOT1, standing in for the flight computer. Not 0: the
+# interface control document, step 3, answers a requester key carrying a 0
+# with no status at all, so a Client naming itself 0 is indistinguishable
+# from a request that never arrived.
+DEFAULT_COMP_ID = mav.MAV_COMP_ID_AUTOPILOT1
 
 # A key script step that presses nothing and lets the link deliver the next
 # batch. The fake link separates batches with the same idle marker it uses on

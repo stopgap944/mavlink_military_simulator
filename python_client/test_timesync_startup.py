@@ -34,7 +34,7 @@ ANSWERS = (
 )
 
 
-def burst_run(answers=ANSWERS, target=(1, 0), keys=(session.WAIT,)):
+def burst_run(answers=ANSWERS, target=None, keys=(session.WAIT,)):
     inbound = [from_device(heartbeat()), None,
                from_device(payload_info(payload_id=12, function_id=1,
                                         function_label=b"release")), None]

@@ -25,7 +25,7 @@ def clocked_inbound(replies, target):
     return inbound
 
 
-def startup_run(replies=((1, 6_000_000), (2, 6_001_000)), target=(1, 0),
+def startup_run(replies=((1, 6_000_000), (2, 6_001_000)), target=None,
                 inbound=None):
     """replies are the marker each answer echoes - a burst marker this Client
     really asked for, or some other number - and the device clock it carries.

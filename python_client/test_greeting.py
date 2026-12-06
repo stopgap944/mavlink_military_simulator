@@ -32,7 +32,8 @@ class Greeting(unittest.TestCase):
         self.assertEqual(frames[0].get_type(), "HEARTBEAT")
         self.assertEqual(result.sent[0][0], 0xFD)
         self.assertEqual((frames[0].get_srcSystem(),
-                          frames[0].get_srcComponent()), (1, 0))
+                          frames[0].get_srcComponent()),
+                         (session.DEFAULT_SYS_ID, session.DEFAULT_COMP_ID))
 
 
 if __name__ == "__main__":

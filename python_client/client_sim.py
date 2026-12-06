@@ -87,6 +87,16 @@ def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
     if args.check:
         return 1 if selfcheck.run(out, run_dir=args.run_dir) else 0
 
+    if args.sys == 0 or args.comp == 0:
+        # The interface control document, step 3: a requester key carrying a 0
+        # gets no status at all, so the run would watch its own operations go
+        # unanswered and read that as a dead device.
+        out.write("a requester key of 0 is answered with silence, not with a "
+                  "refusal: system id %d, component id %d - name this Client "
+                  "so the answers can be matched to it\n"
+                  % (args.sys, args.comp))
+        return 1
+
     if link is None:
         try:
             # A real Bench link runs the spec's two threads: this reader

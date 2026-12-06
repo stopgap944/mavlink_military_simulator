@@ -2,8 +2,12 @@
 decode what the session put on the wire. Not a test module itself.
 """
 import mavlink_military as mav
+import session
 
 DEV_SYS, DEV_COMP = 2, 190
+# The identity a session runs under, so a helper's answer matches the requester
+# the session names on the wire instead of a copy someone typed here.
+CLIENT_SYS, CLIENT_COMP = session.DEFAULT_SYS_ID, session.DEFAULT_COMP_ID
 
 
 def device_link(inbound=None):
@@ -118,23 +122,24 @@ def payload_catalogue_status(manager_epoch=1, catalogue_state=None,
         report_sequence=report_sequence, request_id=0, session_id=0,
         payload_count=payload_count, function_count=function_count,
         original_system_id=DEV_SYS, original_component_id=DEV_COMP,
-        requester_system_id=1, requester_component_id=0,
+        requester_system_id=CLIENT_SYS, requester_component_id=CLIENT_COMP,
         catalogue_state=mav.PAYLOAD_CATALOGUE_STATE_UNAVAILABLE
         if catalogue_state is None else catalogue_state,
         time_basis=51, definition_manifest_sha256=[0] * 32,
-        target_system=1, target_component=0)
+        target_system=CLIENT_SYS, target_component=CLIENT_COMP)
 
 
 def command_ack(command, result):
     return mav.MAVLink_command_ack_message(
         command=command, result=result, progress=0, result_param2=0,
-        target_system=1, target_component=0)
+        target_system=CLIENT_SYS, target_component=CLIENT_COMP)
 
 
 def operation_status(request_id=1, stage=None, result=None, session_id=1,
                      operation=60, payload_id=12, function_id=1,
                      requested_instance_epoch=1, current_instance_epoch=1,
-                     requester_system_id=1, requester_component_id=0,
+                     requester_system_id=CLIENT_SYS,
+                     requester_component_id=CLIENT_COMP,
                      result_time_usec=1000):
     """A PAYLOAD_OPERATION_STATUS as the device answers one, correlated to
     request_id under the Client's own requester identity by default."""
@@ -159,10 +164,11 @@ def operation_status(request_id=1, stage=None, result=None, session_id=1,
         output=[0] * 255)
 
 
-def timesync_reply(marker, device_usec, target=(1, 0)):
+def timesync_reply(marker, device_usec, target=None):
     """A TIMESYNC answer as this firmware sends one: the request's marker
     echoed into tc1, the device clock in nanoseconds in ts1, and the target set
     to the requester it is answering."""
+    target = target or (CLIENT_SYS, CLIENT_COMP)
     return mav.MAVLink_timesync_message(ts1=device_usec * 1000, tc1=marker,
                                         target_system=target[0],
                                         target_component=target[1])

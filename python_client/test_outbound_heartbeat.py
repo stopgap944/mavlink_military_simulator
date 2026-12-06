@@ -51,7 +51,8 @@ class TheOutboundBeat(unittest.TestCase):
                           session.WAIT))
         for beat in beats:
             self.assertEqual((beat.get_srcSystem(), beat.get_srcComponent()),
-                             (1, 0))
+                             (session.DEFAULT_SYS_ID,
+                              session.DEFAULT_COMP_ID))
             self.assertEqual(beat.type, mav.MAV_TYPE_QUADROTOR)
 
 
