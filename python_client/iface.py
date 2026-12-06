@@ -69,6 +69,22 @@ class NullInterface:
         pass
 
 
+class AnsiTerminal:
+    """The real terminal: plain escape codes on a stream, no curses."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def clear(self):
+        self._stream.write("\x1b[H\x1b[2J")
+
+    def move(self, row, col):
+        self._stream.write("\x1b[%d;%dH" % (row + 1, col + 1))
+
+    def write(self, text):
+        self._stream.write(text)
+
+
 def _runs(cells):
     """Group changed cells into per-row runs of consecutive columns, so a
     changed span is one cursor move and one write."""
