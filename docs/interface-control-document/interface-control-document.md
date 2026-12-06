@@ -1094,6 +1094,13 @@ stayed `FAILED`.
 
 ## 18. Left open
 
+- The bench CDC link is a stand-in: the plan is for the payload link to be
+  hot-plugged and carried over several transports — CAN, UART, Ethernet. Junk
+  bytes are therefore expected traffic rather than an artifact (#38 tracks the
+  CDC open-time backlog), every parser on the path must resync on a torn frame
+  whichever transport carries it, and the link-loss Inhibit record is already
+  the protocol-visible face of a plug event. What waits is the link layer
+  itself: which transport, framed how, and what each does on connect.
 - Which operations each Inhibit record prevents, once a catalogue exists to say so. The gate is
   keyed to arming today because there is no `prevents` list to consult (§10), and a published
   catalogue settles it.
