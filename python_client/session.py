@@ -63,13 +63,13 @@ _ACK_RESULT = {
 }
 
 
-def _announce_selection(out, controls):
+def _announce_selection(log, controls):
     row = controls.selected()
     if row is None:
-        out.write("no Function row discovered - a digit selects nothing\n")
+        log.write("no Function row discovered - a digit selects nothing\n")
         return
     catalogue_row = controls.catalogue.rows[row]
-    out.write("selected payload %d function %d  %s  epoch %s\n" % (
+    log.write("selected payload %d function %d  %s  epoch %s\n" % (
         row[0], row[1], catalogue_row.display_label(),
         catalogue_row.instance_epoch))
 
@@ -112,7 +112,7 @@ def report_valid_usec(msg):
     return msec * 1000 if msec else None
 
 
-def report_status(out, interface, exchanges, msg, requester, clock):
+def report_status(log, interface, exchanges, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
     it on the host clock, print it, and hand the line to the exchange log.
     A status naming another requester, or a request this Client never sent,
@@ -159,21 +159,27 @@ def report_status(out, interface, exchanges, msg, requester, clock):
         line = ("stage report %s: %s  stage to stage %s ms host-side since "
                 "%s" % (heading, note.stage, _ms(note.since_prev_usec),
                         note.previous_stage))
-    out.write(line + "\n")
+    log.write(line + "\n")
     interface.note_log(line)
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
         sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None,
-        observe=None):
+        observe=None, commentary=None):
     """Drive one session and return what the run produced.
 
     observe is called after every step with the step, the frames put on the
     wire so far and the exchange log; a step that returns False stops the run
     and the exit status says so.
+
+    out is where the exit report goes - the census, the run summary and where
+    the records are. commentary is where the running print goes: the same
+    stream unless a mode wants the one without the other, which is what a
+    scripted run writing to a pipe does.
     """
     clock = clock or realtime_usec
-    out = out or sys.stdout
+    report = out or sys.stdout
+    log = commentary if commentary is not None else report
     interface = interface if interface is not None else NullInterface()
     recorder = Recorder(run_dir, clock)
     mav_out = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
@@ -213,7 +219,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         if result in ("ACCEPTED", "IN_PROGRESS"):
             return
         rules.refuse(kind)
-        out.write("Stream rule %s refused: %s - nothing changed on the "
+        log.write("Stream rule %s refused: %s - nothing changed on the "
                   "device\n" % (kind, result))
         title = REGION_TITLES.get(kind)
         if title is None:
@@ -252,10 +258,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             metadata_state = "answered"
         elif kind == "TIMESYNC":
             if clock_sync.accept(msg, clock()):
-                out.write(describe_estimate(clock_sync.estimate))
+                log.write(describe_estimate(clock_sync.estimate))
                 recorder.metric(clock_sync.estimate_row())
         elif kind == "PAYLOAD_OPERATION_STATUS":
-            report_status(out, interface, exchanges, msg, requester, clock)
+            report_status(log, interface, exchanges, msg, requester, clock)
         elif kind == "COMMAND_ACK" and pending:
             label = pending.pop(0)
             result = _ACK_RESULT.get(msg.result, msg.result)
@@ -264,7 +270,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 # The device deliberately has no component-metadata row:
                 # a refusal is the expected answer, reported as such.
                 metadata_state = "refused"
-                out.write("component metadata: refused, COMMAND_ACK "
+                log.write("component metadata: refused, COMMAND_ACK "
                           "result=%s (tolerated, not fatal)\n" % result)
             elif isinstance(label, tuple) and label[0] == "stream rule":
                 note_stream_ack(label[1], result)
@@ -282,7 +288,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     def request_discovery(cause, reads, key=None, trigger=None):
         nonlocal rediscovery
-        out.write("re-discovery: %s\n" % reads)
+        log.write("re-discovery: %s\n" % reads)
         catalogue.reset()
         rediscovery = {"cause": cause, "answered": False, "batches": 0,
                        "trigger": id(trigger) if trigger is not None else 0}
@@ -305,8 +311,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         rediscovery = None
         catalogue.resolve_rung()
         controls.clamp()
-        catalogue.print(out)
-        _announce_selection(out, controls)
+        catalogue.print(log)
+        _announce_selection(log, controls)
         recorder.metric({"metric": "re-discovery", "cause": cause,
                          "rung": catalogue.rung,
                          "function_count": len(catalogue.rows)})
@@ -345,7 +351,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         manager_epoch[0] = epoch or previous
         if not epoch or previous is None or epoch == previous:
             return
-        out.write("manager epoch moved %d -> %d - reinstalling %d Stream "
+        log.write("manager epoch moved %d -> %d - reinstalling %d Stream "
                   "rules\n" % (previous, epoch, len(rules.installed)))
         for rule in rules.reinstall_list():
             pending.append(("stream rule", rule.kind))
@@ -364,7 +370,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 if msg.get_msgbuf()[0] == mav.PROTOCOL_MARKER_V1 and \
                         kind not in warned_kinds:
                     warned_kinds.add(kind)
-                    out.write("warning: %s arrived in older wire version "
+                    log.write("warning: %s arrived in older wire version "
                               "(MAVLink v1)\n" % kind)
                 recorder.event("rx", msg, msg.get_msgbuf())
                 census.note(kind)
@@ -399,10 +405,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     last_epoch.update({(row.payload_id, row.function_id): row.instance_epoch
                        for row in catalogue.rows.values()})
     watching = True
-    catalogue.print(out)
+    catalogue.print(log)
     controls = Controls(catalogue)
-    _announce_selection(out, controls)
-    out.write(key_legend())
+    _announce_selection(log, controls)
+    log.write(key_legend())
     recorder.metric({
         "metric": "discovery",
         "rung": catalogue.rung,
@@ -429,7 +435,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def press_timesync(key):
         """Print the marker that is about to go out, then ask for the clock."""
         request = clock_sync.request(target(), clock(), Timesync.KEY)
-        out.write("send TIMESYNC request marker %d\n" % request.ts1)
+        log.write("send TIMESYNC request marker %d\n" % request.ts1)
         send(request, key=key)
 
     def press_state_rate(key):
@@ -438,7 +444,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         one press, one rule, no line editor."""
         rate = next_rate(rules.hertz("PAYLOAD_STATE"))
         interval = interval_usec(rate)
-        out.write("set state Stream rule to %d Hz  interval %d us\n"
+        log.write("set state Stream rule to %d Hz  interval %d us\n"
                   % (rate, interval))
         rule = rules.install("PAYLOAD_STATE", interval)
         pending.append(("stream rule", "PAYLOAD_STATE"))
@@ -449,18 +455,18 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         kind's own Stream rule and add or remove its own region. Nothing else
         moves: the exchange log absorbs the rows."""
         if kind is None:
-            out.write("report-kind toggle %s is not assigned\n" % key)
+            log.write("report-kind toggle %s is not assigned\n" % key)
             return
         existing = rules.installed.get(kind)
         if existing is None:
-            out.write("send Stream rule %s  interval %d us\n"
+            log.write("send Stream rule %s  interval %d us\n"
                       % (kind, DEVICE_TICK_USEC))
             rule = rules.install(kind, DEVICE_TICK_USEC)
             interface.set_region(REGION_TITLES[kind], report_region(kind))
             pending.append(("stream rule", kind))
             send(rule_command(rule, target()), key=key)
             return
-        out.write("remove Stream rule %s  interval -1\n" % kind)
+        log.write("remove Stream rule %s  interval -1\n" % kind)
         rules.remove(kind)
         interface.remove_region(REGION_TITLES[kind])
         pending.append(("stream rule", kind))
@@ -476,7 +482,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         """Print what is about to go out, then put one request on the wire."""
         row = controls.selected()
         if row is None:
-            out.write("%s: nothing selected - press a digit first\n"
+            log.write("%s: nothing selected - press a digit first\n"
                       % operation)
             return
         payload_id = row[0] if payload_id is None else payload_id
@@ -486,7 +492,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                                    clock(), ops.SESSION_ID, requester)
         line = "send %s payload %d function %d epoch %d request %d" % (
             operation, payload_id, row[1], epoch, exchange.request_id)
-        out.write(line + "\n")
+        log.write(line + "\n")
         interface.note_log(line)
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
@@ -507,11 +513,11 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def press_cancel(key):
         exchange = exchanges.running()
         if exchange is None:
-            out.write("CANCEL: no request running\n")
+            log.write("CANCEL: no request running\n")
             return
         line = "send CANCEL payload %d function %d request %d" % (
             exchange.payload_id, exchange.function_id, exchange.request_id)
-        out.write(line + "\n")
+        log.write(line + "\n")
         interface.note_log(line)
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
@@ -520,7 +526,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     # The clock burst goes out before the operator can press anything, so the
     # run holds an offset with its bound before its first operation. Its
     # answers land in the next batch the link delivers.
-    out.write("clock: sending %d TIMESYNC requests\n" % clock_sync.burst)
+    log.write("clock: sending %d TIMESYNC requests\n" % clock_sync.burst)
     for _ in range(clock_sync.burst):
         ask_timesync(Timesync.BURST)
 
@@ -534,20 +540,20 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             presses += 1
             action = lookup(key)
             if action is None:
-                out.write("key '%s' is not mapped yet\n" % key)
+                log.write("key '%s' is not mapped yet\n" % key)
             elif action.kind == "quit":
                 break
             elif action.kind == "select":
                 if controls.select_row(action.operand):
-                    _announce_selection(out, controls)
+                    _announce_selection(log, controls)
                 else:
-                    out.write("no Function %d - the table has %d rows\n" % (
+                    log.write("no Function %d - the table has %d rows\n" % (
                         action.operand, len(controls.rows())))
             elif action.kind == "cycle-payload":
                 if controls.cycle_payload():
-                    _announce_selection(out, controls)
+                    _announce_selection(log, controls)
                 else:
-                    out.write("one Payload answered - nothing to cycle\n")
+                    log.write("one Payload answered - nothing to cycle\n")
             elif action.kind == "operation":
                 press_operation(key, action.operand)
             elif action.kind == "cancel":
@@ -556,10 +562,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 press_deliberate(key, action.kind)
             elif action.kind == "freeze":
                 if interface.toggle_freeze():
-                    out.write("display frozen - the recording keeps "
+                    log.write("display frozen - the recording keeps "
                               "running\n")
                 else:
-                    out.write("display running again\n")
+                    log.write("display running again\n")
             elif action.kind == "timesync":
                 press_timesync(key)
             elif action.kind == "state-rate":
@@ -591,17 +597,17 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     for kind, count in sorted(census.counts().items()):
         recorder.metric({"metric": "census", "kind": kind, "count": count})
     if clock_sync.estimate is None:
-        out.write("no clock offset yet - no TIMESYNC answer came back\n")
+        log.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():
-        out.write("no report yet for %s request %d - the request may have "
+        log.write("no report yet for %s request %d - the request may have "
                   "been lost\n" % (exchange.operation, exchange.request_id))
-    out.write("%s\n" % CENSUS_HEADER)
+    report.write("%s\n" % CENSUS_HEADER)
     for line in census.lines():
-        out.write("%s\n" % line)
+        report.write("%s\n" % line)
     frames_in = census.total()
-    out.write("%s\n" % summary_line(presses, exchanges, clock_sync, frames_in,
-                                    device[0]))
-    out.write("records: %s\n" % recorder.path)
+    report.write("%s\n" % summary_line(presses, exchanges, clock_sync,
+                                       frames_in, device[0]))
+    report.write("records: %s\n" % recorder.path)
 
     recorder.close()
     return SessionResult(exit_status=exit_status, sent=sent,
