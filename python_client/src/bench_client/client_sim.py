@@ -34,7 +34,10 @@ from bench_client import transport
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="MAVLink-M Bench Client simulator.")
+        prog="bench-client",
+        description="MAVLink-M Bench Client simulator. Run it as "
+                    "`python -m bench_client` from python_client, or install "
+                    "the bench-client script.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--startup", action="store_true",
                       help="run the startup chain unattended and assert what "
