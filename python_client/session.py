@@ -233,7 +233,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
     # first inbound frame, so an operation names the Payload it is aimed at
-    # instead of broadcasting.
+    # instead of broadcasting. The (0, 0) fallback is a broadcast, which a
+    # COMMAND_LONG and a TIMESYNC may go out on; an operation request or a
+    # cancel may not - zero is invalid on their targets, so those presses
+    # hold until this is known.
     device = [None]
 
     def send(msg, key=None):
@@ -543,7 +546,16 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                                  "from the wire", key=key)
 
     def press_operation(key, operation, payload_id=None, epoch=None):
-        """Print what is about to go out, then put one request on the wire."""
+        """Print what is about to go out, then put one request on the wire.
+
+        Zero is invalid on both operation target fields, so while the
+        Bench link has named no device the press is held and the reason
+        printed - a zero target never goes out on a request or a cancel.
+        """
+        if device[0] is None:
+            log.write("%s held - the Bench link has not answered yet - no "
+                      "device sys/comp to name\n" % operation)
+            return
         row = controls.selected()
         if row is None:
             log.write("%s: nothing selected - press a digit first\n"
@@ -578,6 +590,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         exchange = exchanges.running()
         if exchange is None:
             log.write("CANCEL: no request running\n")
+            return
+        if device[0] is None:
+            log.write("CANCEL held - the Bench link has not answered yet "
+                      "- no device sys/comp to name\n")
             return
         line = "send CANCEL payload %d function %d request %d" % (
             exchange.payload_id, exchange.function_id, exchange.request_id)
