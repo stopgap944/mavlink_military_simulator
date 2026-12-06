@@ -10,6 +10,7 @@ import mavlink_military as mav
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
+from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
 import operations as ops
@@ -47,17 +48,51 @@ def _announce_selection(out, controls):
         catalogue_row.instance_epoch))
 
 
+def _ms(usec):
+    return "%.1f" % (usec / 1000.0)
+
+
 def report_status(out, exchanges, msg, requester, clock):
-    """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers and
-    time it. A status naming another requester, or a request this Client
-    never sent, is recorded and left alone."""
+    """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
+    it on the host clock, and print it. A status naming another requester, or
+    a request this Client never sent, is recorded and left alone.
+
+    The acknowledgement and the stage reports are printed as two different
+    things on purpose: the first status under a key is the acknowledgement the
+    device answers inline, and every status after it is a stage report landing
+    on the device's 100 ms tick.
+    """
     exchange = exchanges.match(msg.session_id, msg.request_id,
                                (msg.requester_system_id,
                                 msg.requester_component_id))
     if exchange is None:
         return
-    exchanges.note_status(exchange, clock(), msg.stage, msg.result,
-                          msg.current_instance_epoch)
+    note = exchanges.note_status(exchange, clock(), msg.stage, msg.result,
+                                 msg.current_instance_epoch)
+    heading = "%s request %d" % (note.exchange.operation,
+                                 note.exchange.request_id)
+    if note.owner is not None:
+        reads = ("refusal caused by this Client: " if note.owner == "client"
+                 else "refusal owed by the device: ")
+        out.write("%s%s %s %s" % (reads, heading, note.stage, note.result))
+        if note.result == "STALE_INSTANCE" \
+                and note.current_instance_epoch is not None:
+            out.write(" - the request named epoch %d, the Instance is epoch %d"
+                      % (note.exchange.instance_epoch,
+                         note.current_instance_epoch))
+        out.write("\n")
+    elif note.ack:
+        out.write("acknowledgement %s: %s  command to acknowledgement %s "
+                  "ms host-side\n" % (heading, note.stage,
+                                      _ms(note.command_to_usec)))
+    elif note.first_report:
+        out.write("stage report %s: %s  command to first stage report %s "
+                  "ms host-side\n" % (heading, note.stage,
+                                      _ms(note.command_to_usec)))
+    else:
+        out.write("stage report %s: %s  stage to stage %s ms host-side since "
+                  "%s\n" % (heading, note.stage, _ms(note.since_prev_usec),
+                            note.previous_stage))
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
@@ -158,6 +193,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     catalogue.print(out)
     controls = Controls(catalogue)
     _announce_selection(out, controls)
+    out.write(key_legend())
     recorder.metric({
         "metric": "discovery",
         "rung": catalogue.rung,

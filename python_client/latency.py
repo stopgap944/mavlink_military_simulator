@@ -19,8 +19,9 @@ Status = namedtuple("Status", ("host_usec", "stage", "result", "stage_code",
 
 StatusNote = namedtuple(
     "StatusNote",
-    ("exchange", "ack", "stage", "result", "owner", "command_to_usec",
-     "since_prev_usec", "previous_stage", "current_instance_epoch"))
+    ("exchange", "ack", "first_report", "stage", "result", "owner",
+     "command_to_usec", "since_prev_usec", "previous_stage",
+     "current_instance_epoch"))
 
 
 class Exchange:
@@ -80,6 +81,7 @@ class Exchanges:
         return StatusNote(
             exchange=exchange,
             ack=previous is None,
+            first_report=previous is not None and len(exchange.statuses) == 2,
             stage=stage_name(stage),
             result=result_name(result),
             owner=refusal_owner(result),
