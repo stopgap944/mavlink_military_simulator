@@ -562,9 +562,11 @@ Reports use the instance-monotonic time basis (`PAYLOAD_TIME_BASIS_INSTANCE_MONO
 by the device uptime clock. Every state, inhibit and measurement report carries
 `observation_time_usec`, `time_basis` and `valid_for_msec`, so a Client ages a report from the wire
 alone and needs no real-time clock on the device. `TIMESYNC` is answered only for an initial request — `tc1` zero —
-where the answer echoes the request's `ts1` into its own `tc1` and carries the device
-clock, converted to nanoseconds, in its own `ts1`. A `TIMESYNC` with `tc1` already filled
-is the Client's echo and is not answered.
+and the answer follows the field convention `common.xml` states for a response: `tc1` carries
+the device clock, converted to nanoseconds, and `ts1` mirrors back the request's `ts1`. A
+`TIMESYNC` with `tc1` already filled
+is the Client's echo and is not answered. Captures taken before that decision recorded the two
+fields the other way round.
 
 The standard half from mainline carries two more `TIMESYNC` fields — `target_system` and
 `target_component`, extensions appended after `ts1` — that the installed pymavlink copy this
@@ -637,6 +639,7 @@ out whether a behaviour is a bug, a choice, or a rule.
 | The last Unit of a `MULTIPLE` Function ends that Activation `COMPLETED`, rather than holding the Function `ARMED`. | § Operations, activation-pattern table: after the last unit, "`ARMED` while the function stays armed and `COMPLETED` once it is not". The clause offers both readings; this device takes `COMPLETED`, row by row as §8 states, and the diagram drew the other one. |
 | A Replenished Function lifts from `COMPLETED` to `DISARMED` rather than to `INACTIVE`. | *Stops* and `PAYLOAD_ACTIVATION_STATE` key the resting state off whether the Function can be armed: `DISARMED` is the safe state of an armable Function, `INACTIVE` that of one which cannot. Every Function on the shipped rows advertises `ARM`, so `DISARMED` is the permitted reading — and the reason `INACTIVE` is never reported here. |
 | The catalogue answers `UNAVAILABLE` with the definition manifest digest all zero. | § Discovery: the status carries the digest, and a Client "uses the runtime reports even when the catalogue is unavailable". With the catalogue deliberately absent (ADR-0005) an all-zero digest is not a hash a Client has seen, and the `PAYLOAD_INFO` fallback is the documented path rather than a workaround. |
+| `PAYLOAD_INFO.descriptor_revision` is 1 for every Function, in every epoch. | The revision counts changes to a Function's descriptor within its Instance epoch, and this descriptor table is compile-time constant with the catalogue off (ADR-0005), so there is never a change to count. Zero reads as unknown; 1 is the value a Client holds for the life of the device and sends in operation requests, where the §7 `PROFILE_MISMATCH` repeat rule compares it like any other. |
 | The Inhibit gate stays keyed to arming: a held record refuses `ARM`, and nothing else. | § Processing Order step 13 refuses an operation "when an active or indeterminate inhibition prevents it **and its catalogue entry lists the operation in `prevents`**". Which operations a record covers is therefore catalogue data, and no catalogue is published (ADR-0005), so there is no `prevents` list to consult. This sits against the evident intent of *Request Refused by an Inhibition*, which refuses an `ACTIVATE` under an active interlock, so it is recorded here rather than passed over. |
 | The per-Function waits `stop_duration_usec` and `cancel_decision_usec` exist at all. | The page fixes the answers that depend on them — *Stops* completes a `CONTINUOUS` stop once the operation "has stopped", *Cancellation* answers `CANCEL_REFUSED` at the declared bound — and fixes no device wait. Without a wait of their own, "has stopped" is the instant of the request and the bound is never crossed, so neither answer could be demonstrated anywhere. `cancel_decision_usec` is set on no shipped row, so the refusal at the bound is proven at the seam only. |
 | A `payload_id` that is not this Payload's is treated as a Payload that does not exist, and refused `INVALID_TARGET` like the Function half. | Step 7 refuses "`INVALID_TARGET` when the addressed payload or function does not exist". The manager presents one Payload (§3), so the only `payload_id` that exists here is the row's own; a Client naming another is addressing a Payload this Instance has never presented. The reading is forced by the single-Payload design, but the alternative — answering any nonzero id as if it named the present Payload — is not excluded by the page, so it is named. |
@@ -660,6 +663,11 @@ out whether a behaviour is a bug, a choice, or a rule.
 - Unsolicited intervals default to zero, so startup, change and renewal are the only
   unsolicited traffic. A per-type default field is retained in the configuration table, so
   giving a Payload type a default stream stays a data change.
+- The startup announcement is the named "startup" traffic: one `PAYLOAD_CATALOGUE_STATUS` and
+  each Function's `PAYLOAD_INFO`, broadcast just after init (*Discovery*: sent "after startup
+  and whenever they change"). The descriptors are compile-time constants and the catalogue is
+  pinned `UNAVAILABLE`, so "whenever they change" never fires and the announcement is the
+  whole duty; a Client that never asks still discovers the Payload.
 
 ## 12. Instance epoch, Manager epoch, restart and persistence
 
@@ -1062,12 +1070,6 @@ unverified behaviour.
 
 ## 18. Left open
 
-- Whether the `TIMESYNC` answer should follow the field convention the generated documentation
-  states. The device echoes the requester's `ts1` into its own `tc1` and answers with its own
-  clock in `ts1` (§9), and the bench capture records that as the reverse of what `common.xml`
-  says a response does. Both the pre-pass and the post-pass firmware do it this way, so it is
-  not a movement of this pass; it is flagged here for the next decision and was not changed by
-  it.
 - Which operations each Inhibit record prevents, once a catalogue exists to say so. The gate is
   keyed to arming today because there is no `prevents` list to consult (§10), and a published
   catalogue settles it.

@@ -1,11 +1,9 @@
 """The clock offset from a TIMESYNC exchange, at times the test set rather
 than times it measured.
 
-The field convention is the firmware's and the interface control
-document's, not the dialect's: the device answers only a request whose
-tc1 is zero, echoes the request's ts1 into the reply's tc1, and carries
-its own clock in nanoseconds in the reply's ts1. timesync.py writes down
-the divergence and the open owner decision in issue #4.
+The field convention is the dialect's, as issue #4 decided: the device
+answers only a request whose tc1 is zero, mirrors the request's ts1 back
+unchanged, and carries its own clock in nanoseconds in the reply's tc1.
 
 The Testing Decisions put the clock and offset math behind the session
 seam, so the assertions here are the run's outputs: the line it prints,

@@ -1,10 +1,9 @@
 """The startup TIMESYNC burst, through the session seam: the frames put on the
 wire, the rows recorded, the line printed - no serial port and no terminal.
 
-The reply is read the way this firmware and the interface control document
-answer, not the way the dialect's field descriptions say: tc1 echoes the
-request's marker, ts1 carries the device clock in nanoseconds, and the target
-names the requester.
+The reply is read the way the dialect and the interface control document
+say: ts1 mirrors the request's marker back unchanged, tc1 carries the
+device clock in nanoseconds, and the target names the requester.
 """
 import io
 import json

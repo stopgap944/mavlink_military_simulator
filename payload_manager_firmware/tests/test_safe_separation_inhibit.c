@@ -355,11 +355,12 @@ static void test_request_message_pulls_inhibit_records(void)
     CHECK(rec.observation_time_usec == 1200000ULL);
     /* Link loss has never been observed, so its record is absent. */
 
-    /* Link loss has never been observed: the record does not exist, so
-     * naming it is FAILED — the table's answer, not the empty wildcard. */
+    /* Link loss has never been observed: the record is defined for the
+     * epoch and holds nothing, so naming it is the empty ACCEPTED answer,
+     * not FAILED — only an id this manager never defined is FAILED. */
     inject_request_report(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 0,
                           PM_INHIBIT_ID_LINK_LOSS, 1210000ULL, &out);
-    CHECK(ack_result(&out) == MAV_RESULT_FAILED);
+    CHECK(ack_result(&out) == MAV_RESULT_ACCEPTED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
 }
 

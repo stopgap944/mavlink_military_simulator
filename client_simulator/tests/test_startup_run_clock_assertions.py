@@ -64,7 +64,7 @@ class AStartupRunThatDoesNotHold(unittest.TestCase):
         result, out = startup_run(replies=((99, 6_000_000),))
         self.assertNotEqual(result.exit_status, 0)
         self.assertIn("startup assertion clock-echo: FAILED", out)
-        self.assertIn("tc1 99", out)
+        self.assertIn("ts1 99", out)
 
     def test_a_reply_aimed_at_another_requester_fails_the_target_reading(self):
         result, out = startup_run(replies=((1, 6_000_000),), target=(9, 9))

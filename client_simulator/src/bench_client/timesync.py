@@ -1,21 +1,17 @@
 """TIMESYNC: the startup burst, the fixed-interval re-estimate, and the clock
 offset with its bound.
 
-The field convention is the firmware's and the interface control document's,
-not the dialect's. This firmware answers like this:
+The field convention is the dialect's, as issue #4 decided:
 
     request   TIMESYNC tc1=0        ts1=<marker>
-    reply     TIMESYNC tc1=<marker> ts1=<device clock, nanoseconds>
+    reply     TIMESYNC tc1=<device clock, nanoseconds>  ts1=<marker>
 
-so the reply mirrors the request's ts1 into its own tc1, carries its own clock
-in nanoseconds in its own ts1, and sets target_system and target_component to
-the requester it is answering. common.xml describes the response the other way
-round - ts1 mirrored back unchanged, tc1 the responding component's timestamp -
-so a Client written straight from the dialect's field descriptions reads its
-own marker back as the device clock and estimates nothing. The firmware, its
-host suite, the bench captures and the interface control document all agree
-with each other, so this Client follows them and does not quietly support both
-readings. Issue #4 is the open owner decision on which way the dialect goes.
+so the reply mirrors the request's ts1 back unchanged, carries the device
+clock in nanoseconds in its own tc1, and sets target_system and
+target_component to the requester it is answering. The firmware, its host
+suite and the interface control document all agree on this reading, so this
+Client follows them and does not quietly support both readings. Captures
+taken before that decision recorded the two fields the other way round.
 
 The marker is the arbitrary one the client guide's exchange shows (0x1234 in
 that example): it is only ever read back as an echo, so it counts up instead of
@@ -93,7 +89,7 @@ class Timesync:
 
     def request(self, target, now_usec, kind=BURST):
         """One request: tc1 zero asks, ts1 carries the marker the device
-        echoes back into its own tc1."""
+        mirrors back unchanged."""
         self._marker += 1
         marker = self._marker
         if kind == self.INTERVAL and self._last_request_usec is not None:
@@ -112,7 +108,7 @@ class Timesync:
         this Client asked.
 
         It answers rather than asks, it names this Client as its requester, and
-        its tc1 is a marker still outstanding. Anything else belongs to someone
+        its ts1 is a marker still outstanding. Anything else belongs to someone
         else's exchange and is left in the raw record alone, with the reason it
         was left there kept for the startup run to assert on.
         """
@@ -120,22 +116,22 @@ class Timesync:
             return self._rejected(
                 self.ASKS, "a TIMESYNC arrived asking (tc1 zero), not "
                            "answering")
-        if msg.tc1 not in self._asked:
+        if msg.ts1 not in self._asked:
             return self._rejected(
-                self.MARKER, "the reply echoes tc1 %d, a marker this Client "
-                             "never asked" % msg.tc1)
+                self.MARKER, "the reply echoes ts1 %d, a marker this Client "
+                             "never asked" % msg.ts1)
         if (msg.target_system, msg.target_component) != tuple(self.requester):
             return self._rejected(
                 self.TARGET, "the reply targets sys %d comp %d, not this "
                              "Client sys %d comp %d"
                              % (msg.target_system, msg.target_component,
                                 self.requester[0], self.requester[1]))
-        sent_usec, kind = self._asked.pop(msg.tc1)
+        sent_usec, kind = self._asked.pop(msg.ts1)
         if kind != self.BURST:
             # A later exchange stands on its own, with its own bound. Holding
             # on to the sharpest sample forever is how drift gets assumed away.
             self._samples = []
-        self._samples.append(estimate_offset(sent_usec, now_usec, msg.ts1))
+        self._samples.append(estimate_offset(sent_usec, now_usec, msg.tc1))
         self.estimate = best_estimate(self._samples)
         self.answers += 1
         return True

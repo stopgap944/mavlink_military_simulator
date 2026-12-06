@@ -606,6 +606,13 @@ static void copy_label(char *dst, size_t dst_len, const char *src)
         (r)->valid_for_msec = (fn)->valid_for_msec; \
     } while (0)
 
+/* The revision PAYLOAD_INFO.descriptor_revision carries. A function's
+ * descriptor revision counts descriptor changes within its Instance epoch,
+ * and this table is compile-time constant with the catalogue off
+ * (ADR-0005), so there is never a change to count: the value is 1, and a
+ * Client holds that one value for the life of the device. */
+#define PM_DESCRIPTOR_REVISION 1U
+
 static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
                               uint64_t now_usec, struct pm_emit *out)
 {
@@ -616,6 +623,7 @@ static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index
     mavlink_payload_info_t info;
     memset(&info, 0, sizeof(info));
     PM_FILL_REPORT_IDENTITY(&info, pm, fn, now_usec);
+    info.descriptor_revision = PM_DESCRIPTOR_REVISION;
     info.capability_flags = fn->capability_flags;
     info.function_type = fn->function_type;
     info.payload_category = pm->cfg->payload_category;
@@ -1770,11 +1778,28 @@ static int pm_stream_kind_of(uint32_t message_id)
     return route != NULL ? (int)route->kind : -1;
 }
 
+void payload_manager_announce_startup(struct payload_manager *pm,
+                                      uint64_t now_usec, struct pm_emit *out)
+{
+    out->count = 0;
+    struct pm_selector_tuple sel = {
+        .message_id = MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS,
+        .payload_selector = pm->cfg->payload_id,
+    };
+    /* An unscheduled report is broadcast, so the requester pair is 0,0. */
+    emit_route_catalogue_status(pm, &sel, now_usec, 0, 0, 0, out);
+    sel.message_id = MAVLINK_MSG_ID_PAYLOAD_INFO;
+    emit_route_info(pm, &sel, now_usec, 0, 0, 0, out);
+}
+
 /* Whether the selector tuple names only things that exist right now: the
  * payload this manager presents, a Function of the payload table, and for
  * the record-level reports a record with that id — the one pool for a
- * resource, a raised record for an inhibit, the live countdown for a
- * measurement, which exists only while its window holds. A wildcard (0)
+ * resource, and for an inhibit or a measurement the record the manager
+ * defines for the whole epoch, whatever it reports at this instant:
+ * whether a defined record is raised or counting right now is a currency
+ * question, and an existing record with no current report is the empty
+ * ACCEPTED answer, not a missing record. A wildcard (0)
  * selects whatever currently exists and so names nothing that could be
  * missing. (Command Results: a query, or a rate other than -1, naming a
  * payload, function, or record that does not exist is FAILED.)
@@ -1811,9 +1836,13 @@ static bool selectors_name_existing(const struct payload_manager *pm,
         if (sel->record_selector == 0) {
             return true;
         }
+        /* Each defined inhibit record exists for the whole epoch, like the
+         * countdown above: whether it is raised right now is a currency
+         * question, so naming a defined record that holds nothing is the
+         * empty ACCEPTED answer, not FAILED. FAILED is reserved for an
+         * inhibit id this manager has never defined. */
         for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
-            if (pm->inhibits[i].raised &&
-                pm_inhibit_descriptors[i].inhibit_id == sel->record_selector) {
+            if (pm_inhibit_descriptors[i].inhibit_id == sel->record_selector) {
                 return true;
             }
         }
@@ -2272,7 +2301,10 @@ static void handle_set_message_interval(struct payload_manager *pm,
         }
     } else {
         /* A rate other than -1 naming a payload, function or record that
-         * does not exist is FAILED and changes nothing (Command Results). */
+         * does not exist is FAILED and changes nothing (Command Results).
+         * §6's PAYLOAD_RESOURCE wildcard is a pull-only deviation: a rule
+         * tuple naming a foreign resource_id names no record here and is
+         * FAILED, so the rule table only ever holds rules that can fire. */
         if (!selectors_name_existing(pm, message_id, &sel, now_usec)) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_FAILED,
                              msg->sysid, msg->compid, out);
@@ -2484,18 +2516,20 @@ static void handle_command_long(struct payload_manager *pm,
                              msg->sysid, msg->compid, out);
             return;
         }
+        /* A one-shot pool pull is payload-level: this manager has never
+         * filtered it by resource id, so its record selector reads as the
+         * wildcard here and only here — §6's one known deviation, applied
+         * before the existence check so a pull naming a foreign
+         * resource_id answers its pool rather than FAILED. */
+        if (route->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
+            sel.record_selector = 0;
+        }
         /* A query naming a payload, function or record that does not exist
          * is FAILED and sends nothing (Command Results). */
         if (!selectors_name_existing(pm, requested, &sel, now_usec)) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_FAILED,
                              msg->sysid, msg->compid, out);
             return;
-        }
-        /* A one-shot pool pull is payload-level: this manager has never
-         * filtered it by resource id, so its record selector reads as the
-         * wildcard here and only here. */
-        if (route->message_id == MAVLINK_MSG_ID_PAYLOAD_RESOURCE) {
-            sel.record_selector = 0;
         }
 
         /* "One-shot replies to MAV_CMD_REQUEST_MESSAGE use only the budget
@@ -3825,9 +3859,11 @@ static void handle_timesync(const struct payload_manager *pm,
     if (ts.tc1 != 0 || out->count == PM_MAX_EMIT) {
         return;
     }
+    /* The answer follows common.xml: tc1 is the responding component's
+     * timestamp, ts1 mirrors back the requester's. */
     mavlink_msg_timesync_pack(pm->cfg->system_id, pm->cfg->component_id,
                               &out->msgs[out->count++],
-                              ts.ts1, (int64_t)(now_usec * 1000ULL),
+                              (int64_t)(now_usec * 1000ULL), ts.ts1,
                               (uint8_t)msg->sysid, (uint8_t)msg->compid);
 }
 

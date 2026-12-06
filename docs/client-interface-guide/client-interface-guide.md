@@ -410,12 +410,12 @@ cadence:
 Two client obligations: age reports from `observation_time_usec` on the instance-monotonic basis
 (`<svg>/25-instance-monotonic-time-basis.svg`) and treat a report older than `valid_for_msec` as
 stale rather than as a state; and get the time base with `TIMESYNC` — send `tc1=0` to ask, and read
-the reply as **the device echoing your `ts1` back in its `tc1` and carrying its own clock in its
-`ts1`**, nanoseconds:
+the reply as **the device mirroring your `ts1` back unchanged and carrying its own clock in its
+`tc1`**, nanoseconds:
 
 ```
 request   TIMESYNC tc1=0    ts1=4660              (4660 = 0x1234, an arbitrary marker)
-reply     TIMESYNC tc1=4660 ts1=1784683000000     (echo, then the device clock in ns)
+reply     TIMESYNC tc1=1784683000000 ts1=4660     (device clock in ns, then the echoed marker)
 ```
 
 There is no `tc2` field, whatever an older draft of the contract said.

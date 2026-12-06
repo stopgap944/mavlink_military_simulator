@@ -621,6 +621,17 @@ struct payload_manager {
  * duty of a live Function are the only unsolicited traffic. */
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg);
 
+/* The startup announcement for a Client that never asks: one
+ * PAYLOAD_CATALOGUE_STATUS and each function's PAYLOAD_INFO, broadcast
+ * unsolicited, which the generic service says a Payload Manager sends after
+ * startup and whenever they change. The descriptors here are compile-time
+ * constants and the catalogue is pinned UNAVAILABLE, so there is never a
+ * later change to push and this call is the whole of that duty. The board
+ * calls it right after payload_manager_init, once signing is wired, so the
+ * frames go out signed when signing is on. */
+void payload_manager_announce_startup(struct payload_manager *pm,
+                                      uint64_t now_usec, struct pm_emit *out);
+
 /* Restart the device-side Instance only — the cheap mode the configuration
  * option selects for scripted runs. The instance epoch rises (and the board
   * is asked to persist it), the Functions boot disarmed with fresh report

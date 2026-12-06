@@ -229,6 +229,39 @@ static void test_catalogue_status_counts_state_and_digest(void)
     CHECK(cs.target_component == TEST_REQ_COMPONENT_ID);
 }
 
+/* Discovery is not pull-only: the generic service says a Payload Manager
+ * sends PAYLOAD_CATALOGUE_STATUS and each function's PAYLOAD_INFO after
+ * startup, unsolicited. The descriptors never change here, so this
+ * startup announcement is the whole duty. */
+static void test_startup_announcement_pushes_status_and_info(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    payload_manager_announce_startup(&pm, 250000ULL, &out);
+
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) == 1);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+    /* Unsolicited reports are broadcast: requester and target are 0. */
+    const mavlink_message_t *m = emit_first(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS);
+    CHECK(m != NULL);
+    if (m == NULL) {
+        return;
+    }
+    mavlink_payload_catalogue_status_t cs;
+    mavlink_msg_payload_catalogue_status_decode(m, &cs);
+    CHECK(cs.requester_system_id == 0);
+    CHECK(cs.target_system == 0);
+    /* The descriptor table is compile-time constant and the catalogue is
+     * off: the revision counts descriptor changes within an epoch, and
+     * none ever happen, so it reads 1, never the unknown 0. */
+    mavlink_payload_info_t info;
+    CHECK(find_payload_info(&out, 1, &info));
+    CHECK(info.descriptor_revision == 1);
+    CHECK(find_payload_info(&out, 2, &info));
+    CHECK(info.descriptor_revision == 1);
+}
+
 static void test_request_state_returns_one_fresh_copy(void)
 {
     struct pm_emit out;
@@ -316,11 +349,12 @@ static void test_timesync_request_is_answered_on_the_report_clock(void)
     }
     mavlink_timesync_t ts;
     mavlink_msg_timesync_decode(m, &ts);
-    /* The reply mirrors the requester's ts1 into tc1 and answers from the
-     * same monotonic clock the reports stamp, in the nanoseconds TIMESYNC
-     * carries, so a client can age reports without a real-time clock. */
-    CHECK(ts.tc1 == 123456);
-    CHECK(ts.ts1 == 7000000000);
+    /* The reply follows common.xml: tc1 answers from the same monotonic
+     * clock the reports stamp, in the nanoseconds TIMESYNC carries, and
+     * ts1 mirrors back the requester's, so a client can age reports
+     * without a real-time clock. */
+    CHECK(ts.tc1 == 7000000000);
+    CHECK(ts.ts1 == 123456);
     /* Mainline TIMESYNC carries an explicit target; the reply names the
      * requester it is answering. */
     CHECK(ts.target_system == TEST_REQ_SYSTEM_ID);
@@ -415,6 +449,7 @@ int main(void)
     test_selector_naming_nothing_returns_no_record();
     test_request_message_nan_params_read_as_zero();
     test_catalogue_status_counts_state_and_digest();
+    test_startup_announcement_pushes_status_and_info();
     test_request_state_returns_one_fresh_copy();
     test_state_wildcard_reports_every_function();
     test_repeated_state_request_is_fresher();

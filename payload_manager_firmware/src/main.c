@@ -249,6 +249,13 @@ void mav_thread(void *p1, void *p2, void *p3) {
      * local here was what kept the board from ever enumerating. */
     static struct pm_emit emit;
 
+    /* The startup announcement: one PAYLOAD_CATALOGUE_STATUS and each
+     * function's PAYLOAD_INFO, so a Client that never asks still learns of
+     * the payload. Signed like every other emit when signing is on. */
+    payload_manager_announce_startup(&pm, (uint64_t)k_uptime_get() * 1000ULL,
+                                     &emit);
+    transmit_emit(&emit);
+
     while (1) {
         struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(MAV_TICK_TIMEOUT_MS));
 

@@ -165,11 +165,11 @@ def operation_status(request_id=1, stage=None, result=None, session_id=1,
 
 
 def timesync_reply(marker, device_usec, target=None):
-    """A TIMESYNC answer as this firmware sends one: the request's marker
-    echoed into tc1, the device clock in nanoseconds in ts1, and the target set
-    to the requester it is answering."""
+    """A TIMESYNC answer as this firmware sends one, per common.xml: the
+    request's marker mirrored back in ts1, the device clock in nanoseconds in
+    tc1, and the target set to the requester it is answering."""
     target = target or (CLIENT_SYS, CLIENT_COMP)
-    return mav.MAVLink_timesync_message(ts1=device_usec * 1000, tc1=marker,
+    return mav.MAVLink_timesync_message(ts1=marker, tc1=device_usec * 1000,
                                         target_system=target[0],
                                         target_component=target[1])
 

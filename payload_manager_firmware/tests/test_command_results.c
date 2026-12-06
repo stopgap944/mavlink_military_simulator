@@ -137,20 +137,22 @@ static void test_query_naming_no_such_function_is_failed(void)
     CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
 }
 
-static void test_query_naming_never_raised_record_is_failed(void)
+static void test_query_naming_never_raised_record_is_accepted_empty(void)
 {
     struct pm_emit out;
     pm_setup();
 
-    /* Link loss has never been observed: the record does not exist, so
-     * naming it is FAILED, not the empty wildcard answer. */
+    /* Link loss has never been observed: the record is defined for the
+     * epoch and holds nothing, so naming it is the empty ACCEPTED answer,
+     * not FAILED — § Command Results reserves FAILED for a record this
+     * manager has never defined, and the pull above answers nothing. */
     inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
                                (float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
                                0.0f, 0.0f, (float)PM_INHIBIT_ID_LINK_LOSS,
                                0.0f, 0.0f, 5000000ULL, &out);
 
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
-    CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 }
 
 static void test_query_naming_no_such_measurement_record_is_failed(void)
@@ -193,17 +195,19 @@ static void test_named_measurement_outside_window_is_accepted_not_failed(void)
     CHECK(!(ack_of(&out).result == MAV_RESULT_FAILED));
 }
 
-static void test_query_naming_no_such_resource_record_is_failed(void)
+static void test_resource_pull_naming_a_foreign_resource_id_answers_the_pool(void)
 {
     struct pm_emit out;
     pm_setup();
 
-    /* The pool is resource id 1; id 9 names no record this manager has. */
+    /* The pool is resource id 1; id 9 names no pool this Payload has, yet
+     * §6's one known deviation says a PAYLOAD_RESOURCE pull ignores the
+     * record selector: the pull answers its pool rather than FAILED. */
     inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
                                (float)MAVLINK_MSG_ID_PAYLOAD_RESOURCE,
                                0.0f, 0.0f, 9.0f, 0.0f, 0.0f, 5000000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 0);
-    CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_RESOURCE) == 2);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 }
 
 /* ---- FAILED: a rate other than -1 naming a payload, function or record
@@ -244,23 +248,21 @@ static void test_inhibit_rate_exists_with_the_record(void)
     struct pm_emit out;
     pm_setup();
 
-    /* The link-loss record has never been raised: naming it is FAILED and
-     * changes nothing. */
+    /* The link-loss record is defined for the whole epoch whether or not
+     * it is raised: naming it is accepted, and the rule reports nothing
+     * until the record holds something. */
     inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
                                300000.0f, 0.0f, 0.0f,
                                (float)PM_INHIBIT_ID_LINK_LOSS, 0.0f,
                                4000000ULL, &out);
-    CHECK(ack_of(&out).result == MAV_RESULT_FAILED);
-
-    /* The board observes the link down: the record now exists, so the same
-     * install is accepted and the rule keeps the record fresh. */
-    payload_manager_report_link(&pm, true, 5000000ULL, &out);
-    inject_set_interval_params((float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
-                               300000.0f, 0.0f, 0.0f,
-                               (float)PM_INHIBIT_ID_LINK_LOSS, 0.0f,
-                               5100000ULL, &out);
     CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
 
+    payload_manager_tick(&pm, 4400000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 0);
+
+    /* The board observes the link down: the record reports now, and the
+     * rule installed above keeps it fresh. */
+    payload_manager_report_link(&pm, true, 5000000ULL, &out);
     payload_manager_tick(&pm, 5400000ULL, &out);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INHIBIT) == 2);
 }
@@ -534,7 +536,8 @@ static void test_wildcard_query_matching_nothing_is_accepted(void)
     pm_setup();
 
     /* No inhibit raised, no window open: the wildcard queries are ACCEPTED
-     * with no reports, where naming those records would be FAILED. */
+     * with no reports — the same empty answer naming one of those quiet
+     * records gets; only an id this manager never defined is FAILED. */
     inject_command_long_params(MAV_CMD_REQUEST_MESSAGE,
                                (float)MAVLINK_MSG_ID_PAYLOAD_INHIBIT,
                                0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5000000ULL, &out);
@@ -622,10 +625,10 @@ int main(void)
 {
     test_query_naming_no_such_payload_is_failed();
     test_query_naming_no_such_function_is_failed();
-    test_query_naming_never_raised_record_is_failed();
+    test_query_naming_never_raised_record_is_accepted_empty();
     test_query_naming_no_such_measurement_record_is_failed();
     test_named_measurement_outside_window_is_accepted_not_failed();
-    test_query_naming_no_such_resource_record_is_failed();
+    test_resource_pull_naming_a_foreign_resource_id_answers_the_pool();
     test_positive_rate_naming_no_such_payload_is_failed();
     test_zero_rate_naming_no_such_function_is_failed();
     test_inhibit_rate_exists_with_the_record();
