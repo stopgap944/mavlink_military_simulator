@@ -247,6 +247,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     # a refused chunk is recorded raw so a later re-decode can still read it,
     # and the run goes on rather than ending on one garbled frame.
     unread = {"bytes": 0, "refusals": 0, "warned": False}
+    # Where the operator has left the state-rate ladder. None means no rung has
+    # been pressed yet, so the first press offers the top of the ladder.
+    state_rate_hz = [None]
     exchanges = Exchanges()
     rules = StreamRules()
     cadence = Cadence()
@@ -561,8 +564,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def press_state_rate(key):
         """Print the rung of the rate ladder about to go out, then put one
         Stream rule on the wire. The ladder is why there is no numeric entry:
-        one press, one rule, no line editor."""
-        rate = next_rate(rules.hertz("PAYLOAD_STATE"))
+        one press, one rule, no line editor.
+
+        The cycle is the operator's, not the device's: a rung the bench refuses
+        is reported and the ladder moves on all the same, so a link that will
+        not take 50 hertz can still be cycled down to one it will."""
+        rate = next_rate(state_rate_hz[0])
+        state_rate_hz[0] = rate
         interval = interval_usec(rate)
         log.write("set state Stream rule to %d Hz  interval %d us\n"
                   % (rate, interval))

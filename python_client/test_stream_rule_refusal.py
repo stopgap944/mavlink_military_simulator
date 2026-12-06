@@ -93,7 +93,10 @@ class RefusedRateChangeKeepsTheInstalledRate(unittest.TestCase):
         self.assertIn("PAYLOAD_STATE  installed 50 Hz", self.text)
         self.assertNotIn("installed 25 Hz", self.text)
 
-    def test_the_next_press_cycles_from_the_rate_that_held(self):
+    def test_the_ladder_moves_on_past_a_refused_rung(self):
+        # The cycle is the operator's: the refused 25 Hz is reported and the
+        # next press offers 10 Hz, so a bench that will not take the top rungs
+        # can still be cycled down to one it will take.
         panels, text, _, result = refusal_run(
             ("r", session.WAIT, "r", session.WAIT, "r", session.WAIT,
              session.WAIT),
@@ -102,8 +105,8 @@ class RefusedRateChangeKeepsTheInstalledRate(unittest.TestCase):
         rules = [msg for msg in _rule_frames(result.sent)
                  if int(msg.param1) == mav.MAVLINK_MSG_ID_PAYLOAD_STATE]
         self.assertEqual([int(msg.param2) for msg in rules],
-                         [20_000, 40_000, 40_000])
-        self.assertIn("PAYLOAD_STATE  installed 25 Hz", text)
+                         [20_000, 40_000, 100_000])
+        self.assertIn("PAYLOAD_STATE  installed 10 Hz", text)
 
 
 def _rule_frames(sent):
