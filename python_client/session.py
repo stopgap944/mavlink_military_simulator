@@ -435,9 +435,11 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     for row in exchanges.rows():
         recorder.metric(row)
-    cadence = clock_sync.cadence_row()
-    if cadence is not None:
-        recorder.metric(cadence)
+    for kind in cadence.kinds():
+        recorder.metric(cadence.row(kind, rules.interval_usec(kind)))
+    cadence_row = clock_sync.cadence_row()
+    if cadence_row is not None:
+        recorder.metric(cadence_row)
     if clock_sync.estimate is None:
         out.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():
