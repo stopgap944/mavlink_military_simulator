@@ -234,7 +234,8 @@ def check_record_format(claims, run_dir=None):
         if temp is not None:
             temp.cleanup()
     claims.is_equal("record", "the event row holds the raw observation and "
-                              "nothing else", set(events[0]), RAW_KEYS)
+                              "nothing else", sorted(events[0]),
+                    sorted(RAW_KEYS))
     claims.is_equal("record", "including the frame bytes as hex",
                     events[0]["hex"], frame.hex())
     claims.is_equal("record", "while the computed number is a metrics row",
