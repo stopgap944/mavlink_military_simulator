@@ -23,7 +23,8 @@ def inbound_with_states(states=1):
               from_device(payload_info(payload_id=12, function_id=1,
                                        function_label=b"release")), None]
     for sequence in range(1, states + 1):
-        frames.append(from_device(payload_state(12, 1, report_sequence=sequence)))
+        frames.append(from_device(
+            payload_state(12, 1, report_sequence=sequence)))
     return frames
 
 

@@ -82,7 +82,7 @@ class RawRecordKeepsTheFrameBytes(unittest.TestCase):
             with open(os.path.join(run_dir, "events.jsonl")) as fh:
                 self.events = [json.loads(line) for line in fh]
 
-    def test_a_frame_this_build_cannot_decode_is_still_recorded_by_its_hex(self):
+    def test_a_frame_this_build_cannot_read_is_recorded_by_its_hex(self):
         rows = [row for row in self.events
                 if row["hex"] == self.frame.hex()]
         self.assertEqual(len(rows), 1)
