@@ -9,11 +9,20 @@ from collections import namedtuple
 import mavlink_military as mav
 from catalogue import Catalogue
 from clock import realtime_usec
+from controls import Controls
+from keymap import legend as key_legend
 from keymap import lookup
+from latency import Exchanges
+import operations as ops
 from recording import Recorder
 
 DEFAULT_SYS_ID = 1
 DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight computer
+
+# A key script step that presses nothing and lets the link deliver the next
+# batch. The fake link separates batches with the same idle marker it uses on
+# the wire; a live link reads on its own, so only scripted runs need it.
+WAIT = None
 
 SessionResult = namedtuple(
     "SessionResult", ("exit_status", "sent", "run_dir", "catalogue"))
@@ -28,9 +37,73 @@ _ACK_RESULT = {
 }
 
 
+def _announce_selection(out, controls):
+    row = controls.selected()
+    if row is None:
+        out.write("no Function row discovered - a digit selects nothing\n")
+        return
+    catalogue_row = controls.catalogue.rows[row]
+    out.write("selected payload %d function %d  %s  epoch %s\n" % (
+        row[0], row[1], catalogue_row.display_label(),
+        catalogue_row.instance_epoch))
+
+
+def _ms(usec):
+    return "%.1f" % (usec / 1000.0)
+
+
+def report_status(out, exchanges, msg, requester, clock):
+    """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
+    it on the host clock, and print it. A status naming another requester, or
+    a request this Client never sent, is recorded and left alone.
+
+    The acknowledgement and the stage reports are printed as two different
+    things on purpose: the first status under a key is the acknowledgement the
+    device answers inline, and every status after it is a stage report landing
+    on the device's 100 ms tick.
+    """
+    exchange = exchanges.match(msg.session_id, msg.request_id,
+                               (msg.requester_system_id,
+                                msg.requester_component_id))
+    if exchange is None:
+        return
+    note = exchanges.note_status(exchange, clock(), msg.stage, msg.result,
+                                 msg.current_instance_epoch)
+    heading = "%s request %d" % (note.exchange.operation,
+                                 note.exchange.request_id)
+    if note.owner is not None:
+        reads = ("refusal caused by this Client: " if note.owner == "client"
+                 else "refusal owed by the device: ")
+        out.write("%s%s %s %s" % (reads, heading, note.stage, note.result))
+        if note.result == "STALE_INSTANCE" \
+                and note.current_instance_epoch is not None:
+            out.write(" - the request named epoch %d, the Instance is epoch %d"
+                      % (note.exchange.instance_epoch,
+                         note.current_instance_epoch))
+        out.write("\n")
+    elif note.ack:
+        out.write("acknowledgement %s: %s  command to acknowledgement %s "
+                  "ms host-side\n" % (heading, note.stage,
+                                      _ms(note.command_to_usec)))
+    elif note.first_report:
+        out.write("stage report %s: %s  command to first stage report %s "
+                  "ms host-side\n" % (heading, note.stage,
+                                      _ms(note.command_to_usec)))
+    else:
+        out.write("stage report %s: %s  stage to stage %s ms host-side since "
+                  "%s\n" % (heading, note.stage, _ms(note.since_prev_usec),
+                            note.previous_stage))
+
+
 def run(link, keys=(), clock=None, out=None, run_dir=None,
-        sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None):
-    """Drive one session and return what the run produced."""
+        sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None,
+        observe=None):
+    """Drive one session and return what the run produced.
+
+    observe is called after every step with the step, the frames put on the
+    wire so far and the exchange log; a step that returns False stops the run
+    and the exit status says so.
+    """
     clock = clock or realtime_usec
     out = out or sys.stdout
     recorder = Recorder(run_dir, clock)
@@ -39,6 +112,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     catalogue = Catalogue()
     sent = []
     warned_kinds = set()
+    exchanges = Exchanges()
+    requester = (sys_id, comp_id)
+    # The address of the manager that answers, learned off the source of the
+    # first inbound frame, so an operation names the Payload it is aimed at
+    # instead of broadcasting.
+    device = [None]
 
     def send(msg, key=None):
         frame = msg.pack(mav_out)
@@ -63,6 +142,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             catalogue.note_catalogue_status(msg)
         elif kind == "COMPONENT_METADATA":
             metadata_state = "answered"
+        elif kind == "PAYLOAD_OPERATION_STATUS":
+            report_status(out, exchanges, msg, requester, clock)
         elif kind == "COMMAND_ACK" and pending:
             label = pending.pop(0)
             result = _ACK_RESULT.get(msg.result, msg.result)
@@ -81,6 +162,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 return
             for msg in parser.parse_buffer(bytes(chunk)) or []:
                 kind = msg.get_type()
+                if device[0] is None:
+                    device[0] = (msg.get_srcSystem(), msg.get_srcComponent())
                 if msg.get_msgbuf()[0] == mav.PROTOCOL_MARKER_V1 and \
                         kind not in warned_kinds:
                     warned_kinds.add(kind)
@@ -114,6 +197,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     catalogue.resolve_rung()
     catalogue.print(out)
+    controls = Controls(catalogue)
+    _announce_selection(out, controls)
+    out.write(key_legend())
     recorder.metric({
         "metric": "discovery",
         "rung": catalogue.rung,
@@ -123,14 +209,91 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         "function_count": len(catalogue.rows),
     })
 
+    def target():
+        return device[0] or (0, 0)
+
+    def press_operation(key, operation, payload_id=None, epoch=None):
+        """Print what is about to go out, then put one request on the wire."""
+        row = controls.selected()
+        if row is None:
+            out.write("%s: nothing selected - press a digit first\n"
+                      % operation)
+            return
+        payload_id = row[0] if payload_id is None else payload_id
+        if epoch is None:
+            epoch = catalogue.rows[row].instance_epoch or 0
+        exchange = exchanges.begin(operation, payload_id, row[1], epoch,
+                                   clock(), ops.SESSION_ID, requester)
+        out.write("send %s payload %d function %d epoch %d request %d\n" % (
+            operation, payload_id, row[1], epoch, exchange.request_id))
+        send(ops.operation_request(
+            exchange.request_id, operation, payload_id, row[1], epoch,
+            catalogue.descriptor_revision or 0, target(), requester,
+            exchange.command_usec), key=key)
+        controls.remember_operation(row, operation)
+
+    def press_deliberate(key, kind):
+        """Replay the last operation on the selected row with one deliberate
+        defect, so a refusal can be witnessed on the wire."""
+        row = controls.selected()
+        operation = controls.last_ops(row) if row is not None else None
+        press_operation(key, operation or "ARM",
+                        payload_id=ops.IMPOSSIBLE_PAYLOAD_ID
+                        if kind == "impossible-target" else None,
+                        epoch=0 if kind == "stale-epoch" else None)
+
+    def press_cancel(key):
+        exchange = exchanges.running()
+        if exchange is None:
+            out.write("CANCEL: no request running\n")
+            return
+        out.write("send CANCEL payload %d function %d request %d\n" % (
+            exchange.payload_id, exchange.function_id, exchange.request_id))
+        send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
+                                  exchange.function_id, target(), requester,
+                                  clock(), exchange.session_id), key=key)
+
+    exit_status = 0
     for key in keys:
-        action = lookup(key)
-        if action == "quit":
+        if key is WAIT:
+            pump()
+        else:
+            action = lookup(key)
+            if action is None:
+                out.write("key '%s' is not mapped yet\n" % key)
+            elif action.kind == "quit":
+                break
+            elif action.kind == "select":
+                if controls.select_row(action.operand):
+                    _announce_selection(out, controls)
+                else:
+                    out.write("no Function %d - the table has %d rows\n" % (
+                        action.operand, len(controls.rows())))
+            elif action.kind == "cycle-payload":
+                if controls.cycle_payload():
+                    _announce_selection(out, controls)
+                else:
+                    out.write("one Payload answered - nothing to cycle\n")
+            elif action.kind == "operation":
+                press_operation(key, action.operand)
+            elif action.kind == "cancel":
+                press_cancel(key)
+            elif action.kind in ("stale-epoch", "impossible-target"):
+                press_deliberate(key, action.kind)
+            elif action.kind == "report-toggle":
+                out.write("report-kind toggle -%s is reserved, not assigned "
+                          "yet\n" % action.operand)
+            pump()
+        if observe is not None and observe(key, sent, exchanges) is False:
+            exit_status = 1
             break
-        if action is None:
-            out.write("key '%s' is not mapped yet\n" % key)
-        pump()
+
+    for row in exchanges.rows():
+        recorder.metric(row)
+    for exchange in exchanges.unanswered():
+        out.write("no report yet for %s request %d - the request may have "
+                  "been lost\n" % (exchange.operation, exchange.request_id))
 
     recorder.close()
-    return SessionResult(exit_status=0, sent=sent, run_dir=recorder.path,
-                         catalogue=catalogue)
+    return SessionResult(exit_status=exit_status, sent=sent,
+                         run_dir=recorder.path, catalogue=catalogue)

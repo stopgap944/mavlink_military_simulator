@@ -61,7 +61,131 @@ def command_ack(command, result):
         target_system=1, target_component=0)
 
 
+def operation_status(request_id=1, stage=None, result=None, session_id=1,
+                     operation=60, payload_id=12, function_id=1,
+                     requested_instance_epoch=1, current_instance_epoch=1,
+                     requester_system_id=1, requester_component_id=0,
+                     result_time_usec=1000):
+    """A PAYLOAD_OPERATION_STATUS as the device answers one, correlated to
+    request_id under the Client's own requester identity by default."""
+    return mav.MAVLink_payload_operation_status_message(
+        result_time_usec=result_time_usec,
+        requested_instance_epoch=requested_instance_epoch,
+        current_instance_epoch=current_instance_epoch,
+        cancel_time_usec=0, request_id=request_id, session_id=session_id,
+        descriptor_revision=0, payload_id=payload_id,
+        function_id=function_id, profile_version=0, action_id=0,
+        property_id=0, binding_id=0, responder_system_id=DEV_SYS,
+        responder_component_id=DEV_COMP, time_basis=51,
+        operation=operation,
+        stage=mav.PAYLOAD_OPERATION_STAGE_ACCEPTED if stage is None else stage,
+        result=mav.PAYLOAD_OPERATION_RESULT_UNKNOWN if result is None
+        else result,
+        progress_pct=0, output_len=0, target_system=requester_system_id,
+        target_component=requester_component_id,
+        requester_system_id=requester_system_id,
+        requester_component_id=requester_component_id,
+        preempting_system_id=0, preempting_component_id=0,
+        output=[0] * 255)
+
+
+class ScheduledLink:
+    """A fake link that drives the injected host clock, so a receipt lands at
+    a time the test chose instead of one it measured.
+
+    inbound is frame bytes, or None for the idle marker that ends a batch.
+    at is a parallel list of host microseconds: before each inbound entry is
+    handed up, the clock's value moves to that entry's time. A shorter list
+    leaves the clock where it is, which is what times a key press - a press
+    happens at the time of the batch that preceded it. clock is the test's
+    SteppedClock held at step zero.
+    """
+
+    def __init__(self, inbound=None, at=None, clock=None):
+        self._inbound = list(inbound or [])
+        self._at = list(at or [])
+        self._clock = clock
+        self.sent = []
+
+    def read(self):
+        if not self._inbound:
+            return None
+        chunk = self._inbound.pop(0)
+        if self._at and self._clock is not None:
+            self._clock.value = self._at.pop(0)
+        return None if chunk is None else bytes(chunk)
+
+    def write(self, frame):
+        self.sent.append(bytes(frame))
+
+    def close(self):
+        pass
+
+
 def heartbeat():
     return mav.MAVLink_heartbeat_message(
         type=0, autopilot=8, base_mode=0, custom_mode=0,
         system_status=4, mavlink_version=3)
+
+
+class LoggedLink:
+    """A link that records every frame it is asked to write into a shared log,
+    so the order of a print against a frame on the wire is observable.
+
+    The log holds ("wire", frame) entries; the paired LogTerminal appends
+    ("printed", text) entries to the same list.
+    """
+
+    def __init__(self, log, inbound=None):
+        from transport import FakeLink
+        self.log = log
+        self.inner = FakeLink(inbound)
+        self.sent = self.inner.sent
+
+    def read(self):
+        return self.inner.read()
+
+    def write(self, frame):
+        self.log.append(("wire", bytes(frame)))
+        self.inner.write(frame)
+
+    def close(self):
+        self.inner.close()
+
+
+class LogTerminal:
+    """A terminal that appends what it is asked to print to a shared log."""
+
+    def __init__(self, log):
+        self.log = log
+
+    def write(self, text):
+        self.log.append(("printed", text))
+
+    def printed(self):
+        return "".join(text for kind, text in self.log if kind == "printed")
+
+
+def annotated(log):
+    """The shared log with every wire frame replaced by its message kind, so
+    a test can read what was printed against what went out."""
+    steps = []
+    for kind, item in log:
+        if kind == "printed":
+            steps.append(("printed", item))
+        else:
+            for msg in decode([item]):
+                steps.append(("wire", msg.get_type()))
+    return steps
+
+
+def printed_before(log, msg_type, occurrence=1):
+    """Everything printed before the nth frame of msg_type went on the wire."""
+    steps = annotated(log)
+    seen = [i for i, (kind, value) in enumerate(steps)
+            if kind == "wire" and value == msg_type]
+    position = seen[occurrence - 1]
+    return "".join(value for kind, value in steps[:position]
+                   if kind == "printed")
+
+

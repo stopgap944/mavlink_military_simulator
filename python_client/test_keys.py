@@ -18,8 +18,8 @@ def run_session(keys):
 
 class KeyScript(unittest.TestCase):
     def test_an_unmapped_press_is_reported(self):
-        _, out = run_session(("z",))
-        self.assertIn("z", out)
+        _, out = run_session(("=",))
+        self.assertIn("=", out)
         self.assertIn("not mapped", out)
 
     def test_q_ends_the_run_cleanly(self):
