@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bench-client"
+version = "0.1.0"
+description = "MAVLink Bench Client for the payload manager: startup chain, panels, Stream rules, TIMESYNC clock offset and evidence records"
+requires-python = ">=3.9"
+dependencies = [
+    "pyserial==3.5",
+]
+
+[project.optional-dependencies]
+# mavgen lives in pymavlink and generates the dialect the package imports; the
+# Client itself runs on the generated module, not on pymavlink.
+dialect = [
+    "pymavlink==2.4.50",
+]
+
+[project.scripts]
+bench-client = "bench_client.client_sim:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

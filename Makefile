@@ -7,6 +7,8 @@
 #                        pinned definitions the C headers come from
 #   make python-test run the Python suite (standard library runner), alongside
 #                        the host suites rather than inside them
+#   make python-run    run the Bench Client against the Bench link from a clean
+#                        checkout, building the dialect it imports first
 #   make teensy40  cross-build for the Teensy 4.0
 #   make boards    cross-build for the other supported boards (teensy41, nucleo)
 #   make all       dialect + test + teensy40 + boards
@@ -23,7 +25,7 @@ export ZEPHYR_SDK_INSTALL_DIR   ?= $(HOME)/zephyr-sdk-1.0.1
 
 BUILD_ROOT ?= $(CURDIR)/build
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
-PYTHON_DIALECT_FLAG := python_client/mavlink_military.py
+PYTHON_DIALECT_FLAG := python_client/src/bench_client/mavlink_military.py
 
 .PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 nucleo boards clean
 
@@ -42,7 +44,8 @@ test: $(DIALECT_FLAG)
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
 
 # One venv, pinned by python_client/requirements.txt; the interpreter the
-# suite and the generator both run on.
+# suite and the generator both run on. It stays out of the package so the
+# interpreter path a run is quoted with never moves.
 python-deps:
 	python3 -m venv python_client/.client_venv
 	python_client/.client_venv/bin/pip install -r python_client/requirements.txt
@@ -55,8 +58,14 @@ python-dialect:
 $(PYTHON_DIALECT_FLAG):
 	PYMAVLINK_PYTHON=$(PYCLIENT_PYTHON) ./scripts/generate_python_dialect.sh
 
+# The package lives under src/, so PYTHONPATH carries it to the runner and to
+# discovery; the tests are found from tests/ and import the wire helpers
+# beside them.
 python-test: $(PYTHON_DIALECT_FLAG)
-	cd python_client && $(PYCLIENT_PYTHON) -m unittest
+	cd python_client && PYTHONPATH=src $(PYCLIENT_PYTHON) -m unittest discover -s tests
+
+python-run: $(PYTHON_DIALECT_FLAG)
+	cd python_client && PYTHONPATH=src $(PYCLIENT_PYTHON) -m bench_client
 
 teensy40: $(DIALECT_FLAG)
 	$(WEST) build -b teensy40 -d $(BUILD_ROOT)/teensy40 --pristine=always

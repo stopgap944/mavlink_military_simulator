@@ -7,12 +7,11 @@ build/
 .cache/
 .claude/
 src.zip
-python_client/*
-!python_client/client_sim.py
-!python_client/*.py
-!python_client/requirements.txt
-python_client/mavlink_military.py
+python_client/.client_venv/
+python_client/docs/
+python_client/src/bench_client/mavlink_military.py
 __pycache__/
+*.egg-info/
 deps/generated/
 
 # Operator notes stay local

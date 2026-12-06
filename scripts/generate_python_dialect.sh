@@ -6,8 +6,8 @@
 # The C build reads the C headers; the Python client reads the module produced
 # here. The dialect is generated output either way: never vendored.
 #
-# The module is not committed (python_client/* in .gitignore re-ignores it),
-# so a clean clone runs this one command before the Python suite.
+# The module is generated into the package it is imported from and is not
+# committed, so a clean clone runs this one command before the Python suite.
 #
 # Usage: ./scripts/generate_python_dialect.sh
 # Env:   PYMAVLINK_PYTHON  python with pymavlink (default below)
@@ -15,7 +15,7 @@
 #                          worktree has empty submodule dirs, point this at a
 #                          checkout that has them)
 #        PYTHON_DIALECT_OUT  output module base path without .py
-#                          (default python_client/mavlink_military)
+#                          (default python_client/src/bench_client/mavlink_military)
 #        ALLOW_UNPINNED_DIALECT=1  proceed despite a pin mismatch
 set -euo pipefail
 
@@ -35,7 +35,7 @@ deps_root="${DEPS_ROOT:-$repo_root/deps}"
 military_dir="$deps_root/mavlink-military"
 mavlink_dir="$deps_root/mavlink"
 std_dir="$mavlink_dir/message_definitions/v1.0"
-out_base="${PYTHON_DIALECT_OUT:-$repo_root/python_client/mavlink_military}"
+out_base="${PYTHON_DIALECT_OUT:-$repo_root/python_client/src/bench_client/mavlink_military}"
 
 # --- verify each half's provenance against its pinned commit and definition ---
 verify_pin() {
