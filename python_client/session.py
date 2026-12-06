@@ -96,8 +96,14 @@ def report_status(out, exchanges, msg, requester, clock):
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
-        sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None):
-    """Drive one session and return what the run produced."""
+        sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None,
+        observe=None):
+    """Drive one session and return what the run produced.
+
+    observe is called after every step with the step, the frames put on the
+    wire so far and the exchange log; a step that returns False stops the run
+    and the exit status says so.
+    """
     clock = clock or realtime_usec
     out = out or sys.stdout
     recorder = Recorder(run_dir, clock)
@@ -247,36 +253,40 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                                   exchange.function_id, target(), requester,
                                   clock(), exchange.session_id), key=key)
 
+    exit_status = 0
     for key in keys:
         if key is WAIT:
             pump()
-            continue
-        action = lookup(key)
-        if action is None:
-            out.write("key '%s' is not mapped yet\n" % key)
-        elif action.kind == "quit":
+        else:
+            action = lookup(key)
+            if action is None:
+                out.write("key '%s' is not mapped yet\n" % key)
+            elif action.kind == "quit":
+                break
+            elif action.kind == "select":
+                if controls.select_row(action.operand):
+                    _announce_selection(out, controls)
+                else:
+                    out.write("no Function %d - the table has %d rows\n" % (
+                        action.operand, len(controls.rows())))
+            elif action.kind == "cycle-payload":
+                if controls.cycle_payload():
+                    _announce_selection(out, controls)
+                else:
+                    out.write("one Payload answered - nothing to cycle\n")
+            elif action.kind == "operation":
+                press_operation(key, action.operand)
+            elif action.kind == "cancel":
+                press_cancel(key)
+            elif action.kind in ("stale-epoch", "impossible-target"):
+                press_deliberate(key, action.kind)
+            elif action.kind == "report-toggle":
+                out.write("report-kind toggle -%s is reserved, not assigned "
+                          "yet\n" % action.operand)
+            pump()
+        if observe is not None and observe(key, sent, exchanges) is False:
+            exit_status = 1
             break
-        elif action.kind == "select":
-            if controls.select_row(action.operand):
-                _announce_selection(out, controls)
-            else:
-                out.write("no Function %d - the table has %d rows\n" % (
-                    action.operand, len(controls.rows())))
-        elif action.kind == "cycle-payload":
-            if controls.cycle_payload():
-                _announce_selection(out, controls)
-            else:
-                out.write("one Payload answered - nothing to cycle\n")
-        elif action.kind == "operation":
-            press_operation(key, action.operand)
-        elif action.kind == "cancel":
-            press_cancel(key)
-        elif action.kind in ("stale-epoch", "impossible-target"):
-            press_deliberate(key, action.kind)
-        elif action.kind == "report-toggle":
-            out.write("report-kind toggle -%s is reserved, not assigned "
-                      "yet\n" % action.operand)
-        pump()
 
     for row in exchanges.rows():
         recorder.metric(row)
@@ -285,5 +295,5 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                   "been lost\n" % (exchange.operation, exchange.request_id))
 
     recorder.close()
-    return SessionResult(exit_status=0, sent=sent, run_dir=recorder.path,
-                         catalogue=catalogue)
+    return SessionResult(exit_status=exit_status, sent=sent,
+                         run_dir=recorder.path, catalogue=catalogue)

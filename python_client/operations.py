@@ -78,6 +78,11 @@ def _names(prefix):
 
 STAGES = _names("PAYLOAD_OPERATION_STAGE_")
 RESULTS = _names("PAYLOAD_OPERATION_RESULT_")
+OPERATION_NAMES = {code: name for name, code in OPERATIONS.items()}
+
+
+def operation_name(code):
+    return OPERATION_NAMES.get(code, "operation %d" % code)
 
 
 def stage_name(code):
