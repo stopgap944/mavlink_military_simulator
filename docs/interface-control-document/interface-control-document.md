@@ -1068,6 +1068,20 @@ Activation — wait on bench time, not on decisions: what remains undetermined b
 *design* is what §18 lists, and that is a short list, not a backlog of
 unverified behaviour.
 
+Re-checked on the bench 2026-12-06 after the four pulls/discovery/`TIMESYNC`
+fixes (4ad258e) with the Bench Client's unattended startup chain and a scripted
+arm/activate run (`docs/evidence/client-sim/2026-12-06T21-10-38Z` and
+`2026-12-06T21-13-34Z`): the startup announcement arrives unsolicited ahead of
+the pull answers — one `PAYLOAD_CATALOGUE_STATUS` and one `PAYLOAD_INFO` per
+Function — `descriptor_revision` reads 1 on the wire and the operation requests
+carry that 1 and complete (`ARM` inline `COMPLETED`/`SUCCESS`, `ACTIVATE`
+through `EXECUTING`), with no `PROFILE_MISMATCH`; `TIMESYNC` answers with the
+§9 field order and the burst yields an offset at a ±0.5 ms bound. Each run
+showed a few unread bytes and the startup run one misframed record
+(id 16633708, mid-run) — classified as refusals by the Client, assertions
+unaffected; the open-time backlog of #38 is the standing explanation for this
+class.
+
 ## 18. Left open
 
 - Which operations each Inhibit record prevents, once a catalogue exists to say so. The gate is
