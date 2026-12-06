@@ -45,8 +45,7 @@ DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
 
 _Outcome = namedtuple(
     "Outcome", ("exit_status", "sent", "run_dir", "catalogue", "census",
-                "frames_in", "device", "timesync"),
-    defaults=(None, 0, None, None))
+                "frames_in", "device", "timesync"))
 
 
 _PendingItem = namedtuple("PendingItem", ("acknowledged", "label"))
@@ -154,6 +153,13 @@ def report_reading_usec(msg, estimate, arrived_usec):
     return estimate.device_to_host(observed)
 
 
+def announce(log, interface, line):
+    """Say it in the commentary and put it in the exchange log - the pair
+    every press prints before it sends and every status prints after."""
+    log.write(line + "\n")
+    interface.note_log(line)
+
+
 def report_status(log, interface, exchanges, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
     it on the host clock, print it, and hand the line to the exchange log.
@@ -201,8 +207,7 @@ def report_status(log, interface, exchanges, msg, requester, clock):
         line = ("stage report %s: %s  stage to stage %s ms host-side since "
                 "%s" % (heading, note.stage, _ms(note.since_prev_usec),
                         note.previous_stage))
-    log.write(line + "\n")
-    interface.note_log(line)
+    announce(log, interface, line)
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
@@ -257,10 +262,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     pending = PendingCommands()
     metadata_state = "silent"
 
-    def queue_rule(kind):
-        """A Stream rule command is on the wire; hold its kind until the
-        acknowledgement naming MAV_CMD_SET_MESSAGE_INTERVAL comes back."""
+    def send_rule(command, kind, key=None):
+        """One Stream rule command on the wire - install, removal or
+        reinstall - held pending until the acknowledgement naming
+        MAV_CMD_SET_MESSAGE_INTERVAL comes back for it."""
         pending.queue(mav.MAV_CMD_SET_MESSAGE_INTERVAL, kind)
+        send(command, key=key)
 
     def note_stream_ack(kind, result):
         """One Stream rule command answered. A rule the device cannot
@@ -425,8 +432,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("manager epoch moved %d -> %d - reinstalling %d Stream "
                   "rules\n" % (previous, epoch, len(rules.installed)))
         for rule in rules.reinstall_list():
-            queue_rule(rule.kind)
-            send(rule_command(rule, target()))
+            send_rule(rule_command(rule, target()), rule.kind)
 
     def pump(answered=False):
         while True:
@@ -528,8 +534,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("set state Stream rule to %d Hz  interval %d us\n"
                   % (rate, interval))
         rule = rules.install("PAYLOAD_STATE", interval)
-        queue_rule("PAYLOAD_STATE")
-        send(rule_command(rule, target()), key=key)
+        send_rule(rule_command(rule, target()), "PAYLOAD_STATE", key)
 
     def press_report_toggle(key, kind):
         """Print the kind and its interval, then install or remove that
@@ -544,14 +549,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                       % (kind, DEVICE_TICK_USEC))
             rule = rules.install(kind, DEVICE_TICK_USEC)
             interface.set_region(REGION_TITLES[kind], report_region(kind))
-            queue_rule(kind)
-            send(rule_command(rule, target()), key=key)
+            send_rule(rule_command(rule, target()), kind, key)
             return
         log.write("remove Stream rule %s  interval -1\n" % kind)
         rules.remove(kind)
         interface.remove_region(REGION_TITLES[kind])
-        queue_rule(kind)
-        send(removal_command(existing, target()), key=key)
+        send_rule(removal_command(existing, target()), kind, key)
 
     def press_rediscover(key):
         """Rebuild the catalogue from the wire after a different payload has
@@ -580,10 +583,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             epoch = catalogue.rows[row].instance_epoch or 0
         exchange = exchanges.begin(operation, payload_id, row[1], epoch,
                                    clock(), ops.SESSION_ID, requester)
-        line = "send %s payload %d function %d epoch %d request %d" % (
-            operation, payload_id, row[1], epoch, exchange.request_id)
-        log.write(line + "\n")
-        interface.note_log(line)
+        announce(log, interface,
+                 "send %s payload %d function %d epoch %d request %d"
+                 % (operation, payload_id, row[1], epoch,
+                    exchange.request_id))
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
@@ -609,10 +612,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             log.write("CANCEL held - the Bench link has not answered yet "
                       "- no device sys/comp to name\n")
             return
-        line = "send CANCEL payload %d function %d request %d" % (
-            exchange.payload_id, exchange.function_id, exchange.request_id)
-        log.write(line + "\n")
-        interface.note_log(line)
+        announce(log, interface,
+                 "send CANCEL payload %d function %d request %d"
+                 % (exchange.payload_id, exchange.function_id,
+                    exchange.request_id))
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
                                   clock_sync.stamp_request(clock()),
