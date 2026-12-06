@@ -227,6 +227,24 @@ class RecordingTerminal:
     def text(self):
         return "\n".join(row.rstrip() for row in self.rows()).rstrip("\n")
 
+    def text_at(self, index):
+        """The screen the events up to the given index left behind, without
+        disturbing the live grid."""
+        grid = [[" "] * self.width for _ in range(self.height)]
+        row = col = 0
+        for event in self.events[:index]:
+            if event[0] == "clear":
+                grid = [[" "] * self.width for _ in range(self.height)]
+                row = col = 0
+            elif event[0] == "move":
+                row, col = event[1], event[2]
+            else:
+                for char in event[1]:
+                    if 0 <= row < self.height and 0 <= col < self.width:
+                        grid[row][col] = char
+                    col += 1
+        return "\n".join("".join(r).rstrip() for r in grid).rstrip("\n")
+
     def writes_since(self, index):
         """The write requests made after the given event index."""
         return [event for event in self.events[index:]

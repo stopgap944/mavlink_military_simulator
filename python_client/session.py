@@ -310,6 +310,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 press_cancel(key)
             elif action.kind in ("stale-epoch", "impossible-target"):
                 press_deliberate(key, action.kind)
+            elif action.kind == "freeze":
+                if interface.toggle_freeze():
+                    out.write("display frozen - the recording keeps "
+                              "running\n")
+                else:
+                    out.write("display running again\n")
             elif action.kind == "report-toggle":
                 out.write("report-kind toggle -%s is reserved, not assigned "
                           "yet\n" % action.operand)
