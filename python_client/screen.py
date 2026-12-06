@@ -13,14 +13,17 @@ from collections import namedtuple
 
 Cell = namedtuple("Cell", ("row", "col", "char"))
 
-Region = namedtuple("Region", ("title", "lines", "fill"))
+Region = namedtuple("Region", ("title", "lines", "fill", "soft"))
 
 
-def region(title, lines=(), fill=False):
-    """One region for the layout: its title, its lines, and whether it
-    absorbs the rows left over. `lines` may also be a callable the renderer
-    re-reads against the model on every draw."""
-    return Region(title, lines if callable(lines) else list(lines), fill)
+def region(title, lines=(), fill=False, soft=False):
+    """One region for the layout: its title, its lines, whether it absorbs
+    the rows left over, and whether it is soft. A soft region is drawn
+    whole or not at all - it never squeezes the rest of the layout - so
+    the key legend shows where the terminal has rows for it and steps
+    aside on the tight budget where it has none."""
+    return Region(title, lines if callable(lines) else list(lines), fill,
+                  soft)
 
 
 class Screen:
@@ -62,6 +65,8 @@ def layout_regions(regions, width, height):
     for spec in regions:
         if len(rows) >= height:
             break
+        if spec.soft and len(rows) + 1 + len(spec.lines) > height:
+            continue
         rows.append(_title_row(spec.title, width))
         if spec.fill:
             budget = height - len(rows)

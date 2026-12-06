@@ -15,7 +15,7 @@ from clock import realtime_usec
 from controls import Controls
 from iface import NullInterface, REPORT_KINDS, ViewState, report_region
 from keymap import legend as key_legend
-from keymap import lookup
+from keymap import legend_rows, lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
@@ -501,7 +501,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                          cadence)
 
     # The first draw always happens: the screen goes up before the first
-    # key, whether or not any key ever comes.
+    # key, whether or not any key ever comes. The key legend goes up with
+    # it - the commentary print above gets cleared by this draw, so the
+    # legend earns a region of its own and stays on screen (story 51).
+    interface.set_region("keys", legend_rows(), soft=True)
     interface.tick(views(), force=True)
 
     def target():
