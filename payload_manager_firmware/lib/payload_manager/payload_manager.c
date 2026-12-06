@@ -500,7 +500,8 @@ void payload_manager_restart_instance(struct payload_manager *pm,
      * the board re-observes the link on its own schedule, the countdown
      * restarts with the first Activation of the new Instance, and the fault
      * the seeded timer expresses goes back to nominal — this is exactly the
-     * restart a Fail-safe waits for. */
+     * restart a Fail-safe waits for. The zeroing closes each record's Renewal
+     * duty with it, so a new Instance renews no record until its first raise. */
     for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
         memset(&pm->inhibits[i], 0, sizeof(pm->inhibits[i]));
     }
@@ -965,12 +966,14 @@ static void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_us
  * inhibited but unhealthy, so it is expressed across the axes together: health,
  * availability and its own record move as one and never disagree.
  *
- * Currency is by change and by rule. Open and close emit a report of their
- * own, like any state change; an installed PAYLOAD_INHIBIT rule keeps the
- * record current at the interval the Client chose, so a lost change report
- * is recovered on the next scheduled copy. The linked countdown measurement
- * is different: the dialect sends a measurement value only on request or on
- * schedule, so it rides rules and one-shot pulls, never a change.
+ * Currency is by change, by rule and by renewal. Open and close emit a report
+ * of their own, like any state change; an installed PAYLOAD_INHIBIT rule keeps
+ * the record current at the interval the Client chose, and the Renewal duty
+ * renews a raised record every half validity period whatever rules exist, so a
+ * lost change report is recovered even with no rule installed. The linked
+ * countdown measurement is different: the dialect sends a measurement value
+ * only on request or on schedule, so it rides rules and one-shot pulls, never
+ * a change or a renewal.
  *
  * A countdown reaching zero does not itself clear the inhibition. The
  * window closes on the first tick strictly later than its end, so a zero
@@ -1074,6 +1077,28 @@ static bool pm_inhibit_holds(const struct payload_manager *pm)
     return false;
 }
 
+/* The shortest validity period any copy of an inhibit record carries: the
+ * record is filed under every Function that advertises the capability, and
+ * each copy is stamped with that Function's valid_for_msec, so the copy with
+ * the shortest window is the one that goes stale first and fixes the record's
+ * renewal cadence. Zero when no Function files the record at all, which
+ * leaves it with no renewal duty. */
+static uint64_t inhibit_valid_for_usec(const struct payload_manager *pm)
+{
+    uint64_t shortest = 0;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        if (!function_advertises_inhibit(fn)) {
+            continue;
+        }
+        uint64_t valid_for = (uint64_t)fn->valid_for_msec * 1000ULL;
+        if (shortest == 0 || valid_for < shortest) {
+            shortest = valid_for;
+        }
+    }
+    return shortest;
+}
+
 static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
                                 uint16_t inhibit_id, uint32_t report_sequence,
                                 uint64_t now_usec, struct pm_emit *out)
@@ -1151,26 +1176,46 @@ static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id
                                  uint64_t now_usec, struct pm_emit *out)
 {
     emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
+
+    /* Every change to a record re-anchors its renewal duty, exactly as a
+     * state change re-anchors its Function's: open while the record is held,
+     * and for the same tail after it clears, so a Client that missed the
+     * close report still catches the CLEAR and then gets quiet. A record no
+     * Function files has no duty at all. */
+    struct pm_inhibit_record *rec = inhibit_record(pm, inhibit_id);
+    uint64_t valid_for_usec = inhibit_valid_for_usec(pm);
+    rec->renewal_pending = valid_for_usec != 0;
+    rec->next_renewal_usec = now_usec + valid_for_usec / 2ULL;
+    rec->renewal_until_usec =
+        rec->active ? UINT64_MAX
+                    : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
 }
 
 /* One fresh observation of every record that has been raised this Instance and
  * matches the selectors — the shared shape of a scheduled pass and of a one-shot
  * pull. A record never raised is absent rather than reported as CLEAR, so a
  * Client learns nothing about a condition the payload never had. The walk
- * follows the descriptor table, so the records report in table order. */
+ * follows the descriptor table, so the records report in table order. Inside a
+ * scheduled pass a record the Renewal duty just renewed is skipped, as §10
+ * records for PAYLOAD_STATE; a one-shot pull is not a pass and always gets its
+ * own observation. */
 static void emit_raised_inhibit_reports(struct payload_manager *pm,
                                        uint16_t function_selector,
                                        uint16_t record_selector,
                                        uint64_t now_usec, struct pm_emit *out)
 {
     for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
-        if (pm->inhibits[i].raised &&
-            selector_matches(record_selector,
-                             pm_inhibit_descriptors[i].inhibit_id)) {
-            emit_inhibit_reports_filtered(pm,
-                                          pm_inhibit_descriptors[i].inhibit_id,
-                                          function_selector, now_usec, out);
+        if (!pm->inhibits[i].raised ||
+            !selector_matches(record_selector,
+                              pm_inhibit_descriptors[i].inhibit_id)) {
+            continue;
         }
+        if (pm->pass_rule != NULL && ((pm->renewed_inhibit_mask >> i) & 1u) != 0) {
+            continue; /* the renewal already sent this record this tick */
+        }
+        emit_inhibit_reports_filtered(pm,
+                                      pm_inhibit_descriptors[i].inhibit_id,
+                                      function_selector, now_usec, out);
     }
 }
 
@@ -1306,7 +1351,8 @@ void payload_manager_report_link(struct payload_manager *pm, bool down,
  * A fault is expressed across the state axes together — health, availability
  * and its own inhibit record — so a client reading any one of them gets the
  * same story. The record is payload-level and filed per advertising Function
- * like the other two, and currency is by change and by rule exactly as theirs.
+ * like the other two, and currency is by change, by rule and by renewal
+ * exactly as theirs.
  */
 
 /* xorshift32: deterministic arithmetic on the one state word, seeded from
@@ -1457,6 +1503,38 @@ static uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
         }
         emit_payload_state(pm, i, now_usec, out);
         st->next_renewal_usec = now_usec + renewal_interval_usec(&pm->cfg->functions[i]);
+        renewed_mask |= (uint8_t)(1u << i);
+    }
+    return renewed_mask;
+}
+
+/* The inhibit half of the same duty. § Report Renewal and Display: "It also
+ * reports every PAYLOAD_INHIBIT that the catalogue lists during each instance
+ * epoch, and renews each one in the same way." With the catalogue absent
+ * (ADR-0005) the records this manager names itself — the safe separation
+ * timer, link loss and the seeded fault — are the listed inventory, so every
+ * record raised this Instance renews at half the shortest validity period its
+ * copies carry, from the reserve and whatever else is installed: a record
+ * under no rule renews exactly as one under a rule does. A Client that lost
+ * the open report then learns the record is held rather than reading silence
+ * as clear. Returns the record indices renewed, for the scheduled pass. */
+static uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
+                                     struct pm_emit *out)
+{
+    uint8_t renewed_mask = 0;
+    uint64_t half_valid_for_usec = inhibit_valid_for_usec(pm) / 2ULL;
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        struct pm_inhibit_record *rec = &pm->inhibits[i];
+        if (!rec->renewal_pending || now_usec < rec->next_renewal_usec) {
+            continue;
+        }
+        if (now_usec > rec->renewal_until_usec) {
+            rec->renewal_pending = false; /* the tail ran out: quiet */
+            continue;
+        }
+        emit_inhibit_reports_filtered(pm, pm_inhibit_descriptors[i].inhibit_id, 0,
+                                      now_usec, out);
+        rec->next_renewal_usec = now_usec + half_valid_for_usec;
         renewed_mask |= (uint8_t)(1u << i);
     }
     return renewed_mask;
@@ -2711,6 +2789,10 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * pass, so a rule due this same tick observes the closed record. */
     close_safe_separation(pm, now_usec, out);
     reported_mask |= emit_renewals(pm, now_usec, out);
+    /* The inhibit records renew on the same duty and the same reserve, and
+     * the mask is reassigned every tick, so a tick that renewed nothing
+     * cannot leave a stale bit for the scheduled pass below. */
+    pm->renewed_inhibit_mask = emit_inhibit_renewals(pm, now_usec, out);
 
     /* Capacity is checked against the configured numbers on every tick, so
      * a fall in the row's budget suspends on this tick and a recovery

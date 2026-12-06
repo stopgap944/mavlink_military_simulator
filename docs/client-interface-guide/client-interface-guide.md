@@ -99,7 +99,8 @@ arriving before the clear finds arming refused.
 
 **Nothing is *streamed* until you ask; that is not the same as nothing arriving.** With nothing armed
 the only traffic is `HEARTBEAT` at exactly 1 Hz. But a live Function renews its `PAYLOAD_STATE`
-unsolicited (§9), and any state or record change is reported unsolicited. Plan for three sources of
+unsolicited (§9), a raised Inhibit record renews itself the same way, and any state or record
+change is reported unsolicited. Plan for three sources of
 traffic — heartbeat, changes, and renewals — plus whatever rules you install. `custom_mode` mirrors
 the **most advanced** Function's activation state, which is a convenience for a generic ground
 station: when two Functions disagree, read `PAYLOAD_STATE`, not the heartbeat.
@@ -396,6 +397,11 @@ Function fresh. This device implements the Renewal duty: a live Function's `PAYL
 repeated at **half its reported `valid_for_msec`**, independent of any rule you installed, with an
 inclusive tail of three periods after it leaves the live set, and a quiet boot while nothing is
 armed.
+
+A raised **Inhibit record takes the same duty**: every record raised this Instance repeats at that
+same half-period cadence, with the same inclusive tail of three periods after it clears. So a
+`PAYLOAD_INHIBIT` you never installed a rule for is still on the wire every 500 ms while it holds,
+and the only record you will not see at all is one this payload has never raised.
 
 On the firearm image, with `valid_for_msec` 1000 on each Function, hardware produced exactly that
 cadence:

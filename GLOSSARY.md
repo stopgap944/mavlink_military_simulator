@@ -127,5 +127,7 @@ _Avoid_: subscription, stream (bare), timer
 **Renewal duty**:
 The Payload Manager re-reporting a live Function's state at no more than half the validity period it
 last reported, and a changed state for three validity periods more, so a Client never shows a stale
-state. It comes from the safety reserve and is independent of any Stream rule the Client installed.
+state; and re-reporting every raised Inhibit record in the same way, so a Client never reads silence
+as that inhibition being clear. It comes from the safety reserve and is independent of any Stream
+rule the Client installed.
 _Avoid_: heartbeat, keep-alive, polling

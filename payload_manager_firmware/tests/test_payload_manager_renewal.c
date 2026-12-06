@@ -1,6 +1,9 @@
 /* The renewal duty: an armed Function keeps refreshing its state report, and
  * a Function that has just left that live condition keeps refreshing the new
- * state long enough for a Client briefly out of step to catch it.
+ * state long enough for a Client briefly out of step to catch it. Every
+ * inhibit record raised this Instance takes the same duty, so a Client that
+ * lost a record's open report learns it is held rather than reading silence
+ * as clear.
  *
  * Seam: the payload manager core. Configuration and an injected clock in,
  * operation requests and ticks in, emitted messages out. Every assertion is
@@ -294,6 +297,165 @@ static void test_default_interval_field_streams_as_a_data_change(void)
     CHECK(emit_count_state_for_function(&out, 1) == 1);
 }
 
+/* ---- The inhibit half of the duty ----
+ *
+ * The law renews every listed PAYLOAD_INHIBIT in the same way as a Function's
+ * state, from the same reserve and independent of any rule, "so suspending,
+ * removing, or losing a rule never stops them". The records this manager
+ * names itself are the listed inventory with the catalogue absent (ADR-0005),
+ * so a record raised without a rule installed renews for as long as it holds
+ * rather than leaving a Client to read silence as clear.
+ */
+
+/* The record copies a fresh observation puts on the wire: one per Function
+ * advertising the inhibit capability, all sharing one report_sequence. */
+static uint8_t emit_count_inhibit(const struct pm_emit *out, uint16_t inhibit_id)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out->msgs[i], &r);
+        if (r.inhibit_id == inhibit_id) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static bool find_inhibit(const struct pm_emit *out, uint16_t inhibit_id,
+                         mavlink_payload_inhibit_t *rec)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        if (out->msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out->msgs[i], &r);
+        if (r.inhibit_id == inhibit_id) {
+            *rec = r;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A held link-loss record renews at half its validity period with no rule
+ * installed, and after it clears the CLEAR renews for the same three-period
+ * tail before the record goes quiet. */
+static void test_held_inhibit_renews_then_clears_through_the_tail(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    payload_manager_report_link(&pm, true, 2000000ULL, &out);
+    mavlink_payload_inhibit_t change;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS, &change));
+    CHECK(change.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    payload_manager_tick(&pm, 2499999ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 0);
+
+    payload_manager_tick(&pm, 2500000ULL, &out);
+    mavlink_payload_inhibit_t renewal;
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS, &renewal));
+    CHECK(renewal.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+    CHECK(renewal.valid_for_msec == change.valid_for_msec);
+    CHECK(renewal.observation_time_usec == 2500000ULL);
+    /* A renewal is a fresh observation of the held record, not a repeat of
+     * the open report: the sequence rises as a scheduled copy's would. */
+    CHECK(renewal.report_sequence == change.report_sequence + 1);
+
+    payload_manager_tick(&pm, 3000000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+
+    /* The link returns: the close is the change that opens the tail, whose
+     * last renewal lands at exactly three validity periods after it. */
+    payload_manager_report_link(&pm, false, 3200000ULL, &out);
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS, &change));
+    CHECK(change.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    payload_manager_tick(&pm, 3200000ULL + TAIL_USEC, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS, &renewal));
+    CHECK(renewal.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+
+    payload_manager_tick(&pm, 3200000ULL + TAIL_USEC + RENEWAL_USEC, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 0);
+}
+
+/* The case the silence hid: a Safe separation window held for its whole
+ * configured duration, no rule installed, and one report each half period
+ * until the window closes. */
+static void test_held_window_renews_with_no_rule_installed(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.safe_separation_duration_usec = 2000000u;
+    payload_manager_init(&pm, &cfg);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 361, TEST_RENEWAL_SESSION, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 362, TEST_RENEWAL_SESSION, 1100000ULL, &out);
+    mavlink_payload_inhibit_t opened;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &opened));
+    CHECK(opened.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    /* Half periods from the open through the end instant, where the countdown
+     * reads zero and the record still holds. */
+    bool renews_across_window = true;
+    for (uint64_t t = 1600000ULL; t <= 3100000ULL; t += RENEWAL_USEC) {
+        payload_manager_tick(&pm, t, &out);
+        mavlink_payload_inhibit_t rec;
+        if (emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) != 2 ||
+            !find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &rec) ||
+            rec.inhibit_state != PAYLOAD_INHIBIT_STATE_ACTIVE) {
+            renews_across_window = false;
+        }
+    }
+    CHECK(renews_across_window);
+
+    /* The close is a change, one tick past the end instant; its CLEAR then
+     * renews through the tail and stops. */
+    payload_manager_tick(&pm, 3100001ULL, &out);
+    mavlink_payload_inhibit_t closed;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &closed));
+    CHECK(closed.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+    payload_manager_tick(&pm, 3100001ULL + RENEWAL_USEC, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 2);
+    payload_manager_tick(&pm, 3100001ULL + TAIL_USEC + RENEWAL_USEC, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 0);
+}
+
+/* A PAYLOAD_INHIBIT rule due on the same tick as the renewal takes the
+ * renewal's copy as its scheduled observation, as PAYLOAD_STATE does: one
+ * report on the wire, and the rule's own rhythm carries on. */
+static void test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* A wildcard rule on the inhibit records whose rhythm meets the renewal's
+     * exactly at 3000000. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 400000.0f, 0, 0,
+                        1000000ULL, &out);
+    payload_manager_report_link(&pm, true, 2000000ULL, &out);
+
+    /* The rule alone: the renewal is not due yet. */
+    payload_manager_tick(&pm, 2200000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+
+    /* Both due: two copies, not four. */
+    payload_manager_tick(&pm, 3000000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+
+    /* The rule on its own again, one interval after the collision. */
+    payload_manager_tick(&pm, 3400000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+}
+
 int main(void)
 {
     test_armed_function_renews_at_half_the_validity_period();
@@ -304,6 +466,9 @@ int main(void)
     test_renewal_is_independent_of_the_stream_rule_table();
     test_renewal_carries_full_change_report_content();
     test_default_interval_field_streams_as_a_data_change();
+    test_held_inhibit_renews_then_clears_through_the_tail();
+    test_held_window_renews_with_no_rule_installed();
+    test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

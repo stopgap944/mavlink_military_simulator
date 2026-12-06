@@ -464,6 +464,11 @@ struct pm_inhibit_record {
      * link loss, which holds until the link returns. */
     uint64_t until_usec;
     uint32_t report_sequence;
+    /* The record's own share of the Renewal duty, shaped like a Function's:
+     * open while the record is held, a tail after it clears (§11). */
+    bool renewal_pending;
+    uint64_t next_renewal_usec;
+    uint64_t renewal_until_usec;
 };
 
 /* The simulated payload's own misbehaviour, on its seeded timer. active is the
@@ -614,6 +619,12 @@ struct payload_manager {
      * report route puts a matched record on the wire only for the one rule
      * that schedules it. */
     const struct pm_stream_rule *pass_rule;
+    /* Which inhibit records the Renewal duty renewed this tick, one bit per
+     * enum pm_inhibit_index. Reassigned on every tick, so a stale bit cannot
+     * outlive the tick that set it; read only inside a scheduled pass, where
+     * a due PAYLOAD_INHIBIT rule takes the renewal's copy as its scheduled
+     * observation, as §10 records for PAYLOAD_STATE. */
+    uint8_t renewed_inhibit_mask;
 };
 
 /* Starts the manager against a configuration. Emits nothing yet: unsolicited

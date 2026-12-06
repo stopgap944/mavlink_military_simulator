@@ -253,7 +253,7 @@ advertises `MEASUREMENT`. All copies of one emission share one `report_sequence`
 deduplicates on (`inhibit_id`, `report_sequence`) and
 (`measurement_id`, `report_sequence`). A record is never filed under a Function selector of
 zero: zero means unknown in a report, not payload-level. A record that has never been raised
-is absent from pulls and from rules — the device says nothing about it.
+is absent from pulls, rules and renewals — the device says nothing about it.
 
 **What link loss means on this board.** The MAVLink UART on both Teensies is the USB CDC-ACM
 virtual port, and a CDC-ACM device-side port cannot see the cable — what it can see is the
@@ -267,11 +267,13 @@ asserting DTR reads down, with arming inhibited until it does. The Nucleo's real
 such line state: an unsupported read is skipped rather than reported, so its link-loss record
 is never raised.
 
-**Currency is by change and by rule, both.** Opening and closing a record emits a report of
-its own, as any state change does. An installed `PAYLOAD_INHIBIT` rule then keeps a raised
-record current at the Client's chosen interval, each scheduled copy a fresh observation; that
-is how a lost change report is recovered. The Renewal duty covers a live Function's
-`PAYLOAD_STATE` only and does not keep records current.
+**Currency is by change, by rule and by Renewal.** Opening and closing a record emits a report
+of its own, as any state change does. An installed `PAYLOAD_INHIBIT` rule keeps a raised record
+current at the Client's chosen interval, each scheduled copy a fresh observation. And the Renewal
+duty renews every record raised this Instance every half validity period, whether or not a rule
+names it, so a lost change report is recovered even by a Client that installed nothing and a
+window held for its whole duration is never silent (§11). The countdown measurement keeps the
+exception it has everywhere else: on request or on schedule only.
 
 ## 6. Selectors, commands and the Stream rule table
 
@@ -618,7 +620,8 @@ Each of these is a choice, not an oversight. The dialect could be read the other
 | A Function that is stopped after its Activation spent the last unit stays `ARMED` (after `DEACTIVATE`) or `DISARMED` (after `DISARM`), not `COMPLETED`. | A stop ends the run, not the spend. The dialect's `COMPLETED` entry could argue the spent item makes it completed; this device reports the arming the stop asked for. The unit stays spent, because a stop is not a Replenishment, and the next Activation is then refused with a wrong-state result naming the exhausted condition. |
 | An Activation against a dry pool refuses with `WRONG_STATE`, not `INHIBITED`, and co-issues a `PAYLOAD_RESOURCE` report naming `EXHAUSTED` beside it. | The pool is not an inhibition record. The same shape answers the completed, spent Function. |
 | A burst against a partially-filled magazine spends what is left. | One control action, one count change, and the magazine lands at zero rather than refusing a request the hardware could partly satisfy. |
-| A `PAYLOAD_STATE` rule due on the same tick as a Renewal takes the renewal's copy as its scheduled observation: one report on the wire, and the rule's schedule advances. | The safety duty must not be skipped for a Client's schedule, and the report is a fresh observation either way. The renewal wins the slot. |
+| A `PAYLOAD_STATE` or `PAYLOAD_INHIBIT` rule due on the same tick as a Renewal takes the renewal's copy as its scheduled observation: one report on the wire, and the rule's schedule advances. | The safety duty must not be skipped for a Client's schedule, and the report is a fresh observation either way. The renewal wins the slot, for both halves of the duty. |
+| The Renewal duty's "every `PAYLOAD_INHIBIT` that the catalogue lists" is read over the three records this manager names itself — the Safe separation timer, link loss and the seeded fault. | The catalogue is deliberately absent (ADR-0005), so there is no list to consult, and the dialect's fallback for what the catalogue would carry is this document (§5), which names exactly these three. The alternative — no record renews because no catalogue lists any — would leave the law's clause with no subject while the safety reason for it, silence being no evidence that an inhibition is clear, applies unchanged. A catalogue added later narrows the duty to what it lists; that is additive. |
 | At the end instant of the Safe separation window the countdown reads exactly `0.0` beside an `ACTIVE` record with the arm still refused: zero grants nothing. | The window closes on the first tick strictly later than its end, and the refusal gate reads the record's state, not the raw clock, so a stale or lost report cannot falsely signal readiness. |
 
 Two readings the earlier tickets logged here are gone, because the device now does what the
@@ -656,6 +659,16 @@ out whether a behaviour is a bug, a choice, or a rule.
   at exactly three validity periods past the change.
 - The tail applies only to a Function that was live. A Function disarmed since boot has no
   renewal duty, so a disarmed Payload emits nothing unsolicited beyond the heartbeat.
+- Inhibit records take the same duty. Every record raised this Instance epoch renews at no more
+  than half the validity period — the shortest one among the copies it is filed under, since a
+  copy is stamped with its own Function's `valid_for_msec` and the shortest-lived copy is the one
+  that would go stale first. On every shipped row that is 1000 ms, so 500 ms.
+- The record's duty is open while it is held and for the same three-period tail after it clears,
+  so the `CLEAR` of a lost close report reaches the Client too and then the record goes quiet. A
+  record never raised renews nothing: the device still says nothing about a condition it never had.
+- This half of the duty is the reason silence is never evidence that an inhibition is clear. A
+  Safe separation window held for its whole duration, or a Fail-safe held until restart, puts a
+  fresh observation on the wire every half period with no Stream rule installed at all.
 - A renewal carries the same content as a change-driven report, never a reduced form.
 - Renewals come from the safety reserve — what the Bench link's periodic budget leaves over
   (§3) — and are independent of any Stream rule the Client installed, so suspending, refusing
@@ -872,8 +885,9 @@ of the bench link showing the expected message set.
   replenishment only, and preemption without refund;
 - arming refused as inhibited, zero granting nothing, the countdown streaming only under a
   rule, and a lost change report recovered by a rule; the link-loss record raising and clearing;
-- renewal cadence at half the validity period, the three-period inclusive tail, the quiet boot,
-  independence from rules, and the renewal-versus-rule collision;
+- renewal cadence at half the validity period, for a Function's state and for a raised inhibit
+  record; the three-period inclusive tail on both; the quiet boot; independence from rules; and
+  the renewal-versus-rule collision on both report types;
 - Stream rule installation, replacement, removal, default, wildcard behaviour, and every command
   result including `COMMAND_LONG_ONLY` and `UNSUPPORTED`;
 - operation duplicate suppression on the correlation key, cancellation, and the refusal results;
