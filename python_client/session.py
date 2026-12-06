@@ -9,6 +9,7 @@ from collections import namedtuple
 import mavlink_military as mav
 from cadence import Cadence
 from catalogue import Catalogue
+from census import Census
 from clock import realtime_usec
 from controls import Controls
 from iface import NullInterface, REPORT_KINDS, ViewState, report_region
@@ -29,12 +30,28 @@ DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight comput
 # the wire; a live link reads on its own, so only scripted runs need it.
 WAIT = None
 
+# The header of the census block printed at exit, in the words the bench
+# captures use for the same tally.
+CENSUS_HEADER = "message kinds seen (count):"
+
 # The reports that name a Payload and carry an Instance epoch: the two
 # readings re-discovery watches.
 DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
 
-SessionResult = namedtuple(
-    "SessionResult", ("exit_status", "sent", "run_dir", "catalogue"))
+_Fields = namedtuple(
+    "Fields", ("exit_status", "sent", "run_dir", "catalogue", "census",
+               "frames_in", "device", "timesync"),
+               defaults=(None, 0, None, None))
+
+
+class SessionResult(_Fields):
+    """What a run produced, as far as the session seam shows it."""
+
+    @property
+    def silent(self):
+        """No frame at all came back over the Bench link - an unplugged cable,
+        not a slow device."""
+        return self.frames_in == 0
 
 _ACK_RESULT = {
     0: "ACCEPTED",
@@ -59,6 +76,25 @@ def _announce_selection(out, controls):
 
 def _ms(usec):
     return "%.1f" % (usec / 1000.0)
+
+
+def summary_line(presses, exchanges, clock_sync, frames_in, device):
+    """The one line a run ends on, whether it was driven by hand or by script:
+    what the run did, whether the link answered at all, and the clock reading
+    it finished with."""
+    sent = len(exchanges.entries)
+    parts = ["%d key press%s" % (presses, "" if presses == 1 else "es"),
+             "%d operation%s sent" % (sent, "" if sent == 1 else "s")]
+    if frames_in == 0:
+        parts.append("nothing arrived on the Bench link")
+    else:
+        parts.append("%d frame%s seen from sys %d comp %d" % (
+            frames_in, "" if frames_in == 1 else "s", device[0], device[1]))
+        estimate = clock_sync.estimate
+        parts.append("no clock offset yet" if estimate is None else (
+            "clock offset %+.3f ms, bound +/- %.3f ms (host-side)"
+            % (estimate.offset_usec / 1000.0, estimate.bound_usec / 1000.0)))
+    return "run summary: %s" % ", ".join(parts)
 
 
 def report_row(msg):
@@ -143,6 +179,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     mav_out = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     parser = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     catalogue = Catalogue()
+    census = Census()
     sent = []
     warned_kinds = set()
     exchanges = Exchanges()
@@ -330,6 +367,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                     out.write("warning: %s arrived in older wire version "
                               "(MAVLink v1)\n" % kind)
                 recorder.event("rx", msg, msg.get_msgbuf())
+                census.note(kind)
                 handle(msg, answered)
 
     send(mav_out.heartbeat_encode(mav.MAV_TYPE_QUADROTOR,
@@ -487,11 +525,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         ask_timesync(Timesync.BURST)
 
     exit_status = 0
+    presses = 0
     for key in keys:
         if key is WAIT:
             pump()
             interface.tick(views())
         else:
+            presses += 1
             action = lookup(key)
             if action is None:
                 out.write("key '%s' is not mapped yet\n" % key)
@@ -548,12 +588,23 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     cadence_row = clock_sync.cadence_row()
     if cadence_row is not None:
         recorder.metric(cadence_row)
+    for kind, count in sorted(census.counts().items()):
+        recorder.metric({"metric": "census", "kind": kind, "count": count})
     if clock_sync.estimate is None:
         out.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():
         out.write("no report yet for %s request %d - the request may have "
                   "been lost\n" % (exchange.operation, exchange.request_id))
+    out.write("%s\n" % CENSUS_HEADER)
+    for line in census.lines():
+        out.write("%s\n" % line)
+    frames_in = census.total()
+    out.write("%s\n" % summary_line(presses, exchanges, clock_sync, frames_in,
+                                    device[0]))
+    out.write("records: %s\n" % recorder.path)
 
     recorder.close()
     return SessionResult(exit_status=exit_status, sent=sent,
-                         run_dir=recorder.path, catalogue=catalogue)
+                         run_dir=recorder.path, catalogue=catalogue,
+                         census=census, frames_in=frames_in,
+                         device=device[0], timesync=clock_sync)
