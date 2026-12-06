@@ -163,6 +163,25 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     pending = []
     metadata_state = "silent"
 
+    def note_stream_ack(kind, result):
+        """One Stream rule command answered. A rule the device cannot
+        schedule - the bench budget is 200 frames per second and the rule
+        table holds eight - is refused and changes nothing on the device, so
+        the Client's own record goes back where it was and the panel follows
+        the device instead of claiming a rule that never went on."""
+        if result in ("ACCEPTED", "IN_PROGRESS"):
+            return
+        rules.refuse(kind)
+        out.write("Stream rule %s refused: %s - nothing changed on the "
+                  "device\n" % (kind, result))
+        title = REGION_TITLES.get(kind)
+        if title is None:
+            return  # the Function table shows the state rule row by row
+        if rules.installed.get(kind) is None:
+            interface.remove_region(title)
+        else:
+            interface.set_region(title, report_region(kind))
+
     def handle(msg, answered):
         nonlocal metadata_state
         kind = msg.get_type()
@@ -198,6 +217,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 metadata_state = "refused"
                 out.write("component metadata: refused, COMMAND_ACK "
                           "result=%s (tolerated, not fatal)\n" % result)
+            elif isinstance(label, tuple) and label[0] == "stream rule":
+                note_stream_ack(label[1], result)
 
     def pump(answered=False):
         while True:
