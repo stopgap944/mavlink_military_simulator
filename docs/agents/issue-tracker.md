@@ -1,31 +1,45 @@
-# Issue tracker: Local Markdown
+# Issue tracker: GitHub Issues
 
-Issues and specs for this repo live as markdown files in `.scratch/`.
+Issues are GitHub issues on `stopgap944/teensy_mavlink`. `gh` is authenticated for it. Specs and working
+notes stay as local markdown under `.scratch/`.
 
 ## Conventions
 
-- One feature per directory: `.scratch/<feature-slug>/`
-- The spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
-- Specs and plans already in `docs/superpowers/specs/` and `docs/superpowers/plans/` are historical. New work goes in `.scratch/`.
+- **Issue**: one unit of work. Reference it as `stopgap944/teensy_mavlink#12`, or `#12` inside this repo.
+- **Triage state**: a label. `triage-labels.md` maps the five canonical roles to the label strings, and all
+  five exist on this repo. `conformance` marks an issue about the payload protocol's own rules.
+- **Spec**: local, at `.scratch/<feature-slug>/spec.md`. The issue body names that path.
+- **Conversation**: issue comments. A local file's `## Comments` block holds history from before the move.
+- **Local ticket files**: `.scratch/<feature-slug>/issues/<NN>-<slug>.md` are the record of the
+  payload-protocol-conformance pass. Each carries a `Tracked on GitHub as` line under its title pointing at
+  its mirrored issue. New work opens on GitHub.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
+Create one issue, with exactly one triage label and one type label:
+
+    gh issue create -R stopgap944/teensy_mavlink --title "..." \
+      --label conformance --label ready-for-agent --body-file - <<'EOF'
+    ...
+    EOF
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+    gh issue view <n> -R stopgap944/teensy_mavlink --comments
+
+An argument that reads as a path is a file: the specs and the pre-move tickets live under `.scratch/`.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
+Used by `/wayfinder`. The **map** stays local markdown, because it holds the Notes, Decisions-so-far and Fog
+body that a GitHub issue renders badly.
 
-- **Map**: `.scratch/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
-- **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
-- **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
-- **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+- **Map**: `.scratch/<effort>/map.md`.
+- **Child ticket**: a GitHub issue labelled `wayfinder:<effort>`, with the question in the body, linked from
+  the map's ticket list.
+- **Blocking**: GitHub's native relationship, set with `gh issue edit <n> --add-blocked-by <m>`. A ticket is
+  unblocked when every issue that blocks it is closed.
+- **Frontier**: open issues with the effort label, unblocked and unassigned, lowest number first.
+- **Claim**: `gh issue edit <n> --add-assignee @me`.
+- **Resolve**: comment the answer under an `## Answer` heading, close the issue, then append a context
+  pointer (gist plus issue link) to the map's Decisions-so-far in `map.md`.

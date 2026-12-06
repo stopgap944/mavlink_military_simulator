@@ -1,5 +1,8 @@
 # 10: An indefinitely repeatable Function never completes
 
+Tracked on GitHub as stopgap944/teensy_mavlink#16, closed here as a mirror.
+
+
 **What to build:** A Function that can be operated over and over without consuming anything reports each
 operation as successfully completed but never reaches the spent-looking lifecycle state, so a Client cannot
 mistake it for something used up. The dialect names the pattern; no row uses it yet.

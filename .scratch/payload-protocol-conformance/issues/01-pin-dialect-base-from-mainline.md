@@ -1,5 +1,8 @@
 # 01: Pin the dialect base and take the standard half from mainline
 
+Tracked on GitHub as stopgap944/teensy_mavlink#7, closed here as a mirror.
+
+
 **What to build:** A clean clone on a machine with any pymavlink installed generates the same dialect,
 because both halves of it are now pinned and the standard half comes from mainline MAVLink definitions
 rather than from whichever curated copy an installed library happens to ship. The Events family and the

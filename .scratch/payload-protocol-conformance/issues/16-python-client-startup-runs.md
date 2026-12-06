@@ -1,5 +1,8 @@
 # 16: The Python client's startup path runs against the simulator
 
+Tracked on GitHub as stopgap944/teensy_mavlink#22, closed here as a mirror.
+
+
 **What to build:** The Python client's own documented startup plan stops being a comment and runs: it
 greets the device, asks for the catalogue status and the Function descriptions, builds its catalogue, and
 installs a status Stream rule at a rate the link budget will accept. This gives the Bench link its first

@@ -1,5 +1,8 @@
 # 05: The state report says what changed the lifecycle
 
+Tracked on GitHub as stopgap944/teensy_mavlink#11, closed here as a mirror.
+
+
 **What to build:** Every `PAYLOAD_STATE` says what moved the Function into the state it is reporting, and
 who, when a request did it. Today the field that carries the cause is never set, so a Client cannot tell
 its own arming from another Client's, from the Payload's own act, or from manager policy.

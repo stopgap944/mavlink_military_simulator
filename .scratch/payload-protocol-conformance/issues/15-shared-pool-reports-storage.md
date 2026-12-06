@@ -1,5 +1,8 @@
 # 15: A shared pool reports its storage
 
+Tracked on GitHub as stopgap944/teensy_mavlink#21, closed here as a mirror.
+
+
 **What to build:** The shared-pool story the diagrams tell about a resource several Modes draw on together
 becomes visible on the wire as a measurement, without pulling typed profile operations into scope. A Client
 can watch the shared resource move by pulling one measurement, and can tell it apart from the Safe

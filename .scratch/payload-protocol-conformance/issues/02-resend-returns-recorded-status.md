@@ -1,5 +1,8 @@
 # 02: A resend returns the recorded status
 
+Tracked on GitHub as stopgap944/teensy_mavlink#8, closed here as a mirror.
+
+
 **What to build:** A Client that lost an Activation's final status resends the request and finds out what
 happened. Instead of a flat duplicate acknowledgement it receives the status the manager recorded — the
 final stage and result for a finished request, the current stage for one still running — carrying the time

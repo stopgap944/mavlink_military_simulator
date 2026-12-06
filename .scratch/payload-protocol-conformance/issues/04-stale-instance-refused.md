@@ -1,5 +1,8 @@
 # 04: A stale Instance is refused
 
+Tracked on GitHub as stopgap944/teensy_mavlink#10, closed here as a mirror.
+
+
 **What to build:** A request naming an Instance the Payload Manager is no longer on is refused instead of
 silently served, and the refusal names the epoch that is current so the Client can adopt it without a
 second round trip. A request the old Instance had already accepted ends as a failure with the same reason

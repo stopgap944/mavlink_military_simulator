@@ -1,5 +1,8 @@
 # 06: Activations take real time, and the stages show it
 
+Tracked on GitHub as stopgap944/teensy_mavlink#12, closed here as a mirror.
+
+
 **What to build:** An Activation occupies a configured interval instead of finishing on the next scheduler
 tick, so a Client can see it granted, running, and finished as three moments rather than one. This is the
 prefactor the cancellation, continuous-operation and fault-ending tickets all need: without an interval

@@ -1,5 +1,8 @@
 # 17: The interface control document and the client guide catch up
 
+Tracked on GitHub as stopgap944/teensy_mavlink#23, closed here as a mirror.
+
+
 **What to build:** The two documents a reader trusts say what the device now does, and — just as importantly
 — say which of our choices the spec merely permits rather than requires. The register of deliberate
 departments has been carrying several entries that are not departures at all, and the diagram map lists as

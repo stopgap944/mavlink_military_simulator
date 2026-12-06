@@ -1,5 +1,8 @@
 # 07: A fault can end an Activation
 
+Tracked on GitHub as stopgap944/teensy_mavlink#13, closed here as a mirror.
+
+
 **What to build:** An Activation that is running when the payload's own checks find a fault ends as a
 failure rather than finishing successfully, which is the only way a failed Activation can be told apart
 from a successful one. Before this ticket a fault could only refuse operations that had not started.

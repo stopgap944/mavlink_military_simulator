@@ -1,5 +1,8 @@
 # 13: The command results the results table requires
 
+Tracked on GitHub as stopgap944/teensy_mavlink#19, closed here as a mirror.
+
+
 **What to build:** The manager can say no in the ways the Command Results table says it must. Today it can
 only ever answer accepted, unsupported, or the carrier-only result, so a Client that asks for a record that
 does not exist is told "accepted" and hears nothing, and a Client that sends a fractional interval is told

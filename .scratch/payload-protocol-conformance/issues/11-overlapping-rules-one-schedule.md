@@ -1,5 +1,8 @@
 # 11: Overlapping Stream rules give each record one schedule
 
+Tracked on GitHub as stopgap944/teensy_mavlink#17, closed here as a mirror.
+
+
 **What to build:** A Client that installs a wildcard rule and then a narrow rule over the same Function
 gets one stream of that record, at the shortest of the intervals that match it — not two copies at two
 intervals. Scheduling becomes something the manager resolves per record rather than something each rule

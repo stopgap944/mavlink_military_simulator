@@ -1,5 +1,8 @@
 # 03: The epoch probe is refused, not completed
 
+Tracked on GitHub as stopgap944/teensy_mavlink#9, closed here as a mirror.
+
+
 **What to build:** When a Client sends the probe — an operation request with the no-operation operation —
 to find out which Instance it is talking to, the answer is the refusal the Processing Order promises, not a
 successful completion. The probe changes nothing and completes nothing; it exists so its status can name

@@ -4,7 +4,8 @@
 
 ### Issue tracker
 
-Issues and specs are local markdown under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+GitHub issues on `stopgap944/teensy_mavlink`. Specs and working notes are local markdown under
+`.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

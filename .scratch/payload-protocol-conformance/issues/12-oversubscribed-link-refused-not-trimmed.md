@@ -1,5 +1,8 @@
 # 12: An over-subscribed link is refused, not silently trimmed
 
+Tracked on GitHub as stopgap944/teensy_mavlink#18, closed here as a mirror.
+
+
 **What to build:** Asking for more periodic reports than the Bench link can carry is a refusal the Client
 hears, not a silent reshuffle it has to discover. The manager works out whether the whole schedule fits
 before it says yes; when it does not, the existing rules are left exactly as they were. When capacity falls

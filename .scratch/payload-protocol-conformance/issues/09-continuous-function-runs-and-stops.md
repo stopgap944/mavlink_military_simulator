@@ -1,5 +1,8 @@
 # 09: A continuous Function runs and stops
 
+Tracked on GitHub as stopgap944/teensy_mavlink#15, closed here as a mirror.
+
+
 **What to build:** A Function that operates continuously can be simulated at all: it completes the start
 request once operation has begun, reports that it is running, and completes the stop request once it has
 stopped. The dialect names this pattern and the pattern table describes it, but no row uses it, so the

@@ -1,5 +1,8 @@
 # 14: A Function activates on its own
 
+Tracked on GitHub as stopgap944/teensy_mavlink#20, closed here as a mirror.
+
+
 **What to build:** A Self-activating Function actually does it: while armed it acts without waiting for a
 request, and the report says the Function itself was the cause. The capability is already advertised on one
 Function of the bomb row, so today the simulator promises a thing it never demonstrates — and a Client
