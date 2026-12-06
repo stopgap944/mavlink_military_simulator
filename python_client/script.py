@@ -149,7 +149,8 @@ class Checker:
 
 def run(link, lines, clock=None, out=None, run_dir=None,
         sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-        interface=None, commentary=None):
+        interface=None, commentary=None,
+        session_id=session.DEFAULT_SESSION_ID):
     """Run one key script through the session seam and hand back its result.
 
     A replay proves something only if the Bench link answered: a run whose
@@ -162,7 +163,8 @@ def run(link, lines, clock=None, out=None, run_dir=None,
     result = session.run(link=link, keys=[step.key for step in steps],
                          clock=clock, out=out, run_dir=run_dir,
                          sys_id=sys_id, comp_id=comp_id, interface=interface,
-                         observe=checker, commentary=commentary)
+                         observe=checker, commentary=commentary,
+                         session_id=session_id)
     if result.silent:
         out.write("script run not proved: nothing arrived on the Bench "
                   "link\n")

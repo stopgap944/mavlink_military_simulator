@@ -89,7 +89,7 @@ def startup_readings(result):
 
 def startup(link, out, clock=None, run_dir=None,
             sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-            interface=None):
+            interface=None, session_id=session.DEFAULT_SESSION_ID):
     """Run the startup chain unattended and assert what it saw.
 
     The name is the one the startup client has always answered to, so the
@@ -100,7 +100,8 @@ def startup(link, out, clock=None, run_dir=None,
     clock = clock or realtime_usec
     result = session.run(link=link, keys=(session.WAIT,), clock=clock, out=out,
                          run_dir=run_dir, sys_id=sys_id, comp_id=comp_id,
-                         interface=interface or NullInterface())
+                         interface=interface or NullInterface(),
+                         session_id=session_id)
     readings = startup_readings(result)
     for name, held, detail in readings:
         out.write("startup assertion %s: %s - %s\n"
@@ -131,7 +132,8 @@ def watches_resize(keys, interface, size_reader):
 
 def interactive(link, out, keys=None, clock=None, run_dir=None,
                 sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-                interface=None, size_reader=None):
+                interface=None, size_reader=None,
+                session_id=session.DEFAULT_SESSION_ID):
     """Hold the session open for an operator: draw the interface, send one
     thing per key press, and keep pumping the Bench link in between so a
     report lands while nobody is pressing anything.
@@ -151,7 +153,7 @@ def interactive(link, out, keys=None, clock=None, run_dir=None,
     return session.run(
         link=link, keys=keys, clock=clock, out=out, run_dir=run_dir,
         sys_id=sys_id, comp_id=comp_id, interface=interface,
-        commentary=out)
+        commentary=out, session_id=session_id)
 
 
 class TerminalKeys:
@@ -206,7 +208,7 @@ class TerminalKeys:
 
 def scripted(link, lines, out, is_terminal, clock=None, run_dir=None,
              sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-             interface=None):
+             interface=None, session_id=session.DEFAULT_SESSION_ID):
     """Replay a key script with inline expectations.
 
     A terminal output gets the interface and the running commentary; anything
@@ -223,4 +225,5 @@ def scripted(link, lines, out, is_terminal, clock=None, run_dir=None,
         commentary = Quiet()
     return script.run(link=link, lines=lines, clock=clock, out=out,
                       run_dir=run_dir, sys_id=sys_id, comp_id=comp_id,
-                      interface=interface, commentary=commentary)
+                      interface=interface, commentary=commentary,
+                      session_id=session_id)

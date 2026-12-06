@@ -25,6 +25,8 @@ answer a spent resource pool, which a Client sees only if it has the
 PAYLOAD_RESOURCE report kind switched on. That is written up as a finding
 rather than worked around.
 """
+import random
+
 import mavlink_military as mav
 
 OPERATIONS = {
@@ -34,9 +36,15 @@ OPERATIONS = {
     "DISARM": mav.PAYLOAD_OPERATION_DISARM,
 }
 
-# One session per run; the requester component id already separates two
-# simulators on one Bench link, so the session id stays fixed and readable.
-SESSION_ID = 1
+def new_session_id():
+    """A session id this requester has not used before.
+
+    The dialect asks for a value taken from a source that differs between
+    starts, never from a generator seeded the same way every time, and 0 is
+    invalid. A fixed id makes a second run against a device that is still
+    recording the first answer `UNKNOWN` + `DUPLICATE` and execute nothing.
+    """
+    return random.SystemRandom().randrange(1, 2 ** 32)
 VALID_FOR_MSEC = 1000
 
 # Payload 0 names no Payload, which is what the deliberate impossible key
@@ -115,8 +123,9 @@ def refusal_owner(result):
 
 def operation_request(request_id, operation, payload_id, function_id,
                       instance_epoch, descriptor_revision, target, requester,
-                      request_usec, session_id=SESSION_ID):
+                      request_usec, session_id=None):
     """One generic operation: every profile field and every input byte zero."""
+    session_id = new_session_id() if session_id is None else session_id
     return mav.MAVLink_payload_operation_request_message(
         request_time_usec=request_usec,
         instance_epoch=instance_epoch,
@@ -137,7 +146,8 @@ def operation_request(request_id, operation, payload_id, function_id,
 
 
 def operation_cancel(request_id, payload_id, function_id, target, requester,
-                     request_usec, session_id=SESSION_ID):
+                     request_usec, session_id=None):
+    session_id = new_session_id() if session_id is None else session_id
     return mav.MAVLink_payload_operation_cancel_message(
         request_time_usec=request_usec,
         request_id=request_id,

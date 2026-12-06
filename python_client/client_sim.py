@@ -26,6 +26,7 @@ import argparse
 import sys
 
 import modes
+import operations as ops
 import selfcheck
 import session
 import transport
@@ -72,7 +73,7 @@ def build_parser():
 
 
 def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
-         opener=None):
+         opener=None, session_id=None):
     """Run one mode and hand back its exit status.
 
     link, keys and opener are how a test keeps the Bench link and the keyboard
@@ -109,7 +110,8 @@ def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
             out.write("%s\n" % exc)
             return 1
 
-    common = dict(run_dir=args.run_dir, sys_id=args.sys, comp_id=args.comp)
+    common = dict(run_dir=args.run_dir, sys_id=args.sys, comp_id=args.comp,
+                  session_id=session_id or ops.new_session_id())
     try:
         if args.script is not None:
             return _scripted(args, link, out, is_terminal, common)

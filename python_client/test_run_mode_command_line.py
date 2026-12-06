@@ -84,7 +84,8 @@ class TheScriptedRun(unittest.TestCase):
         os.unlink(self.path)
 
     def test_a_key_script_with_expectations_runs_and_holds(self):
-        status, out = main_run(["--script", self.path], self.inbound)
+        status, out = main_run(["--script", self.path], self.inbound,
+                               session_id=1)
         self.assertEqual(status, 0)
         self.assertIn("run summary:", out)
 

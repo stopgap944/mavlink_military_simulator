@@ -28,6 +28,7 @@ DEFAULT_SYS_ID = 1
 # interface control document, step 3, answers a requester key carrying a 0
 # with no status at all, so a Client naming itself 0 is indistinguishable
 # from a request that never arrived.
+DEFAULT_SESSION_ID = 1
 DEFAULT_COMP_ID = mav.MAV_COMP_ID_AUTOPILOT1
 
 # A key script step that presses nothing and lets the link deliver the next
@@ -216,7 +217,7 @@ def report_status(log, interface, exchanges, msg, requester, clock):
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
         sys_id=DEFAULT_SYS_ID, comp_id=DEFAULT_COMP_ID, interface=None,
-        observe=None, commentary=None):
+        observe=None, commentary=None, session_id=DEFAULT_SESSION_ID):
     """Drive one session and return what the run produced.
 
     observe is called after every step with the step, the frames put on the
@@ -254,6 +255,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     rules = StreamRules()
     cadence = Cadence()
     requester = (sys_id, comp_id)
+    # A run is one session. The live entry point draws an id this requester has
+    # not used before; a test hands in the id its fake statuses carry.
+    run_session_id = ops.new_session_id() if session_id is None else session_id
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
     # first inbound frame, so an operation names the Payload it is aimed at
@@ -623,7 +627,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         if epoch is None:
             epoch = catalogue.rows[row].instance_epoch or 0
         exchange = exchanges.begin(operation, payload_id, row[1], epoch,
-                                   clock(), ops.SESSION_ID, requester)
+                                   clock(), run_session_id, requester)
         announce(log, interface,
                  "send %s payload %d function %d epoch %d request %d"
                  % (operation, payload_id, row[1], epoch,
@@ -631,7 +635,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
-            clock_sync.stamp_request(exchange.command_usec)), key=key)
+            clock_sync.stamp_request(exchange.command_usec),
+            session_id=exchange.session_id), key=key)
         controls.remember_operation(row, operation)
 
     def press_deliberate(key, kind):

@@ -67,7 +67,7 @@ class LifecycleKeys(unittest.TestCase):
             self.assertEqual((request.requester_system_id,
                               request.requester_component_id),
                          (session.DEFAULT_SYS_ID, session.DEFAULT_COMP_ID))
-            self.assertEqual(request.session_id, 1)
+            self.assertNotEqual(request.session_id, 0)
         self.assertNotEqual(requests[0].request_id, requests[1].request_id)
 
     def test_the_generic_operation_leaves_every_profile_field_zero(self):
