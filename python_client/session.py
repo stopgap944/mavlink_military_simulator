@@ -10,6 +10,7 @@ import mavlink_military as mav
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
+from iface import NullInterface, ViewState
 from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
@@ -106,6 +107,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     """
     clock = clock or realtime_usec
     out = out or sys.stdout
+    interface = interface if interface is not None else NullInterface()
     recorder = Recorder(run_dir, clock)
     mav_out = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     parser = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
@@ -209,6 +211,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         "function_count": len(catalogue.rows),
     })
 
+    def views():
+        return ViewState(catalogue, controls, exchanges, device[0])
+
+    # The first draw always happens: the screen goes up before the first
+    # key, whether or not any key ever comes.
+    interface.tick(views(), force=True)
+
     def target():
         return device[0] or (0, 0)
 
@@ -257,6 +266,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     for key in keys:
         if key is WAIT:
             pump()
+            interface.tick(views())
         else:
             action = lookup(key)
             if action is None:
@@ -284,6 +294,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 out.write("report-kind toggle -%s is reserved, not assigned "
                           "yet\n" % action.operand)
             pump()
+            # A press always shows: the operator sees the effect of the key
+            # at once, whatever the report rate is doing to the coalescer.
+            interface.tick(views(), force=True)
         if observe is not None and observe(key, sent, exchanges) is False:
             exit_status = 1
             break
