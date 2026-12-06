@@ -1,0 +1,113 @@
+"""The interactive run: the mode an operator holds open. It draws the
+interface, drives one thing per key press, keeps pumping the Bench link
+between presses so a report lands while nobody is typing, and ends on q.
+"""
+import io
+import tempfile
+import unittest
+
+import modes
+import session
+from clock import SteppedClock
+from iface import Panels
+from transport import FakeLink
+from wiretest import (RecordingTerminal, decode, from_device, heartbeat,
+                      payload_info, payload_state)
+
+REGIONS = ("-- device panel", "-- Functions", "-- last exchange",
+           "-- stream rates", "-- exchange log")
+
+
+def inbound_with_states(states=1):
+    frames = [from_device(heartbeat()), None,
+              from_device(payload_info(payload_id=12, function_id=1,
+                                       function_label=b"release")), None]
+    for sequence in range(1, states + 1):
+        frames.append(from_device(payload_state(12, 1, report_sequence=sequence)))
+    return frames
+
+
+def interactive_run(keys, inbound=None, width=80, height=24):
+    terminal = RecordingTerminal()
+    clock = SteppedClock(start=0, step=0)
+    with tempfile.TemporaryDirectory() as run_dir:
+        out = io.StringIO()
+        result = modes.interactive(
+            FakeLink(inbound_with_states() if inbound is None else inbound),
+            out, keys=keys, clock=clock, run_dir=run_dir,
+            interface=Panels(terminal, clock=clock, width=width,
+                             height=height))
+    return result, out.getvalue(), terminal
+
+
+class AnInteractiveRun(unittest.TestCase):
+    def setUp(self):
+        self.result, self.out, self.terminal = interactive_run(
+            ["1", "T", session.WAIT, "q"])
+
+    def test_the_interface_is_drawn(self):
+        for title in REGIONS:
+            self.assertIn(title, self.terminal.text())
+
+    def test_a_key_press_sends_one_thing(self):
+        sent = [msg.get_type() for msg in decode(self.result.sent)]
+        self.assertEqual(sent.count("PAYLOAD_OPERATION_REQUEST"), 1)
+
+    def test_the_link_keeps_pumping_between_presses(self):
+        # The idle step between presses lets the state report in, and the
+        # Function row rewrites to show it arrived.
+        self.assertIn("state 0.0 s ago", self.terminal.text())
+
+    def test_the_run_ends_on_q(self):
+        self.assertEqual(self.result.exit_status, 0)
+
+    def test_the_exit_report_closes_the_run(self):
+        self.assertIn("run summary:", self.out)
+        self.assertIn("message kinds seen (count):", self.out)
+
+
+class TheLayoutHoldsOnASmallTerminal(unittest.TestCase):
+    def setUp(self):
+        self.result, _out, self.terminal = interactive_run(
+            ["q"], inbound_with_states(), width=60, height=14)
+
+    def test_every_region_still_fits(self):
+        for title in REGIONS:
+            self.assertIn(title, self.terminal.text())
+
+    def test_nothing_is_written_below_the_last_row(self):
+        rows = [event[1] for event in self.terminal.events
+                if event[0] == "move"]
+        self.assertTrue(rows)
+        self.assertLessEqual(max(rows), 13)
+
+
+class TheBudgetIsThisTight(unittest.TestCase):
+    """Not a mode behaviour, but the layout budget this ticket was told not to
+    grow: on a fourteen-row terminal the row the stream rates region adds when
+    a rule is on takes the last row, and the exchange log - which absorbs
+    whatever is left over - is left with none. Reported as a finding against
+    the panel ticket, pinned here so the fix is noticed."""
+
+    def setUp(self):
+        # The state rule on: the rates region grows by the device's own bound
+        # row, which is the most the fixed regions ever take.
+        _result, _out, self.terminal = interactive_run(
+            ["r", "q"], inbound_with_states(), width=60, height=14)
+
+    def test_the_four_regions_above_the_log_still_fit(self):
+        for title in REGIONS[:4]:
+            self.assertIn(title, self.terminal.text())
+
+    def test_the_log_is_the_region_that_has_to_go(self):
+        self.assertNotIn("-- exchange log", self.terminal.text())
+
+
+class KeysOffAStream(unittest.TestCase):
+    def test_a_piped_key_stream_is_read_one_key_at_a_time(self):
+        self.assertEqual(list(modes.TerminalKeys(io.StringIO("1Tq"))),
+                         ["1", "T", "q"])
+
+
+if __name__ == "__main__":
+    unittest.main()

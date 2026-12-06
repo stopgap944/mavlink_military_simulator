@@ -19,6 +19,7 @@ The offline self-check needs no link at all, so it is not here - it is
 `selfcheck.py`, and it runs before anything opens a port.
 """
 import shutil
+import sys
 
 from clock import realtime_usec
 from iface import AnsiTerminal, NullInterface, Panels
@@ -111,6 +112,71 @@ def startup(link, out, clock=None, run_dir=None,
         return result._replace(exit_status=1)
     out.write("== startup complete: %d assertions held\n" % len(readings))
     return result
+
+
+def interactive(link, out, keys=None, clock=None, run_dir=None,
+                sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
+                interface=None):
+    """Hold the session open for an operator: draw the interface, send one
+    thing per key press, and keep pumping the Bench link in between so a
+    report lands while nobody is pressing anything.
+    """
+    clock = clock or realtime_usec
+    return session.run(
+        link=link, keys=TerminalKeys() if keys is None else keys,
+        clock=clock, out=out, run_dir=run_dir, sys_id=sys_id,
+        comp_id=comp_id, interface=drawing(out, clock, interface),
+        commentary=out)
+
+
+class TerminalKeys:
+    """The keys an operator presses, one at a time.
+
+    At a terminal the keys come raw and with a short timeout, so an idle
+    keyboard hands back the idle step and the run pumps its link rather than
+    sitting still. A stream that is not a terminal - keys piped in - is read
+    as it arrives and ends with it.
+    """
+
+    def __init__(self, stream=None, timeout_sec=0.05):
+        self._stream = sys.stdin if stream is None else stream
+        self._timeout_sec = timeout_sec
+
+    def __iter__(self):
+        try:
+            at_a_terminal = self._stream.isatty()
+        except (AttributeError, ValueError):
+            at_a_terminal = False
+        if not at_a_terminal:
+            for line in iter(self._stream.readline, ""):
+                for key in line.strip():
+                    yield key
+            return
+        for key in self._raw_keys():
+            yield key
+
+    def _raw_keys(self):
+        """Raw single-key reads, with the terminal put back however the
+        reader leaves it."""
+        import os
+        import select
+        import termios
+        import tty as tty_module
+        fd = self._stream.fileno()
+        saved = termios.tcgetattr(fd)
+        try:
+            tty_module.setraw(fd)
+            while True:
+                ready, _w, _x = select.select([fd], [], [], self._timeout_sec)
+                if not ready:
+                    yield session.WAIT
+                    continue
+                key = os.read(fd, 1)
+                if not key:
+                    return
+                yield key.decode("utf-8", "replace")
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 
 
 def scripted(link, lines, out, is_terminal, clock=None, run_dir=None,
