@@ -99,8 +99,14 @@ class Catalogue:
 
     def note_state(self, msg):
         key = (msg.payload_id, msg.function_id)
-        if key not in self.rows:
-            self.rows[key] = FunctionRow(*key, advertised=False)
+        row = self.rows.get(key)
+        if row is None:
+            row = FunctionRow(*key, advertised=False)
+            self.rows[key] = row
+        # A row with no PAYLOAD_INFO behind it still has to be aimed at an
+        # Instance, and the state report is the only epoch it will ever have.
+        if row.instance_epoch is UNKNOWN:
+            row.instance_epoch = msg.instance_epoch
 
     def note_catalogue_status(self, msg):
         self.catalogue_state = msg.catalogue_state
