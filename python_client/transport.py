@@ -1,11 +1,35 @@
 """Bench link transports. The session seam talks to a link object only:
 read() returns a chunk of bytes or None when the link is idle, write() takes
-one packed frame. The serial driver and the fake link sit on either side.
+one packed frame. The serial driver, the network endpoint and the fake link
+sit on either side.
+
+The connection string names where the Bench link is. The forms follow
+pymavlink's mavutil - the retired stub used serial:///dev/...:115200 - so
+an integrator points the same tool at a foreign implementation over the
+network with no serial cable (story 45):
+
+    serial:///dev/cu.usbmodem2101:115200   the node and its baud
+    /dev/cu.usbmodem2101[:115200]          the same, unschemed
+    udp:14550                              answer whichever peer speaks
+    udpout:192.168.1.10:14551              speak to one fixed peer
+    tcp:192.168.1.10:5760                  connect out to a peer
+    tcpin:5770                             wait for a peer to connect
+
+Nothing named keeps the serial node auto-discovery at the default baud.
 """
 import glob
+from collections import namedtuple
 
 PORT_GLOB = "/dev/cu.usbmodem*"
 DEFAULT_BAUD = 115200
+
+# The endpoint kinds and the port each one keeps when the string names
+# none - mavutil's own defaults: UDP speaks on 14550, TCP on 5760.
+ENDPOINT_KINDS = ("udp", "udpout", "tcp", "tcpin")
+DEFAULT_ENDPOINT_PORT = {"udp": 14550, "udpout": 14550,
+                         "tcp": 5760, "tcpin": 5760}
+
+Connection = namedtuple("Connection", ("kind", "address", "port"))
 
 
 class LinkNotFound(Exception):
@@ -82,10 +106,133 @@ def open_port(port, baud=DEFAULT_BAUD, opener=None):
     testable without a port.
     """
     try:
-        return SerialLink(port, baud) if opener is None else opener(port, baud)
+        return SerialLink(port, baud) if opener is None else opener(port,
+                                                                    baud)
     except Exception as exc:
         if "busy" in str(exc).lower():
             raise LinkBusy(
                 "Bench link %s is held by another process - the usual "
                 "suspect is the capture harness; close it and retry." % port)
         raise
+
+
+def parse_connection(text=None, baud=DEFAULT_BAUD):
+    """A connection string into a Connection(kind, address, port). The
+    module docstring lists the forms; nothing named is a serial Bench
+    link with its node auto-discovered."""
+    if not text:
+        return Connection("serial", None, baud)
+    scheme, sep, rest = text.partition("://")
+    if sep:
+        if scheme != "serial":
+            raise LinkNotFound("unrecognised link scheme '%s' in the "
+                               "connection string %s" % (scheme, text))
+        node, colon, tail = rest.rpartition(":")
+        if colon and tail.isdigit():
+            return Connection("serial", node, int(tail))
+        return Connection("serial", rest, baud)
+    kind, colon, rest = text.partition(":")
+    if kind in ENDPOINT_KINDS:
+        address, colon, port = rest.rpartition(":")
+        if not colon:
+            if rest.isdigit():
+                return Connection(kind, None, int(rest))
+            return Connection(kind, rest or None,
+                              DEFAULT_ENDPOINT_PORT[kind])
+        return Connection(kind, address or None,
+                          int(port) if port.isdigit()
+                          else DEFAULT_ENDPOINT_PORT[kind])
+    node, colon, tail = text.rpartition(":")
+    if colon and tail.isdigit():
+        return Connection("serial", node, int(tail))
+    return Connection("serial", text, baud)
+
+
+def open_connection(text=None, baud=DEFAULT_BAUD, opener=None, names=None):
+    """Open the link a connection string names.
+
+    opener stands in for the real open: the serial constructor for a
+    serial connection (node, baud), an endpoint constructor for a
+    network one (the Connection), injectable so both failure paths are
+    testable without a device or a socket.
+    """
+    conn = parse_connection(text, baud)
+    if conn.kind == "serial":
+        port = conn.address or discover_port(names)
+        return open_port(port, conn.port, opener)
+    if opener is not None:
+        return opener(conn)
+    return endpoint_link(conn)
+
+
+def endpoint_link(conn):
+    """The real network half of the Bench link, thin as the serial one."""
+    if conn.kind in ("udp", "udpout"):
+        return UDPLink(conn.kind, conn.address, conn.port)
+    return TCPLink(conn.kind, conn.address, conn.port)
+
+
+class UDPLink:
+    """A Bench link over UDP. Whichever peer last spoke is the one the
+    next frame answers - a point-to-point wire like the serial link;
+    udpout fixes the peer from the start."""
+
+    def __init__(self, kind, address, port):
+        import socket
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._socket.bind(("", port))
+        self._socket.settimeout(0.05)
+        self._destination = ((address, port)
+                             if kind == "udpout" and address else None)
+
+    def read(self):
+        import socket
+        try:
+            data, peer = self._socket.recvfrom(4096)
+        except socket.timeout:
+            return None
+        if not data:
+            return None
+        self._destination = peer
+        return data
+
+    def write(self, frame):
+        if self._destination is not None:
+            self._socket.sendto(bytes(frame), self._destination)
+
+    def close(self):
+        self._socket.close()
+
+
+class TCPLink:
+    """A Bench link over TCP: tcp connects out, tcpin waits once for a
+    peer to connect."""
+
+    def __init__(self, kind, address, port):
+        import socket
+        if kind == "tcpin":
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("", port))
+            server.listen(1)
+            self._socket, _peer = server.accept()
+            server.close()
+        else:
+            self._socket = socket.create_connection((address, port),
+                                                    timeout=5.0)
+        self._socket.settimeout(0.05)
+
+    def read(self):
+        import socket
+        try:
+            data = self._socket.recv(4096)
+        except socket.timeout:
+            return None
+        return data or None
+
+    def write(self, frame):
+        self._socket.sendall(bytes(frame))
+
+    def close(self):
+        self._socket.close()

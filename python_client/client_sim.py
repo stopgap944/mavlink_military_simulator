@@ -2,9 +2,11 @@
 """Bench Client simulator entry point.
 
 Point it at a connection and it greets the device, runs the dialect's
-discovery sequence, and drives the Bench link from there. The session seam
-lives in session.py, the modes in modes.py; this file only turns arguments
-into a link and a run.
+discovery sequence, and drives the Bench link from there. The connection
+is a serial node or a network endpoint (see transport.py for the forms);
+named or not, a bare tool still auto-discovers the Bench link node. The
+session seam lives in session.py, the modes in modes.py; this file only
+turns arguments into a link and a run.
 
 Usage:
     client_sim.py                # the unattended startup chain - the name the
@@ -17,6 +19,8 @@ Usage:
     client_sim.py --interactive  # interactive mode: hold the Bench link open,
                                  # draw the interface, drive one thing per key
     client_sim.py --check        # offline self-check, no board attached
+    client_sim.py tcp:192.168.1.10:5760 --interactive
+                                 # a foreign implementation over the network
 """
 import argparse
 import sys
@@ -46,6 +50,11 @@ def build_parser():
                       help="offline self-check: encode, decode, the discovery "
                            "ladder, the key map, the clock math and the "
                            "record format, with no Bench link attached")
+    parser.add_argument("connection", nargs="?", default=None,
+                        help="connection string: a serial node "
+                             "(or serial:///dev/...:115200), or a network "
+                             "endpoint - udp:, udpout:, tcp:, tcpin: "
+                             "(default: auto-discovered serial node)")
     parser.add_argument("--port", default=None,
                         help="Bench link node (default: globbed from "
                              "/dev/cu.usbmodem*)")
@@ -80,8 +89,8 @@ def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
 
     if link is None:
         try:
-            port = args.port or transport.discover_port()
-            link = transport.open_port(port, args.baud, opener)
+            link = transport.open_connection(args.connection or args.port,
+                                             args.baud, opener)
         except (transport.LinkNotFound, transport.LinkBusy) as exc:
             out.write("%s\n" % exc)
             return 1
