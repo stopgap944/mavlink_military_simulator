@@ -2,20 +2,50 @@
 """Bench Client simulator entry point.
 
 Point it at a connection and it greets the device, runs the dialect's
-discovery sequence, and prints the Payloads and Functions the device
-advertises under their Display labels. The session seam lives in session.py;
-this file only turns arguments into a link and a run.
+discovery sequence, and drives the Bench link from there. The session seam
+lives in session.py, the modes in modes.py; this file only turns arguments
+into a link and a run.
+
+Usage:
+    client_sim.py                # the unattended startup chain - the name the
+                                 # evidence was written against, so no mode
+                                 # flag means startup
+    client_sim.py --startup      # the same run, named
+    client_sim.py --script FILE  # scripted mode: a key sequence with inline
+                                 # expectations, drawn if the output is a
+                                 # terminal and the exit report alone if not
+    client_sim.py --interactive  # interactive mode: hold the Bench link open,
+                                 # draw the interface, drive one thing per key
+    client_sim.py --check        # offline self-check, no board attached
 """
 import argparse
 import sys
 
+import modes
+import selfcheck
 import session
 import transport
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(
         description="MAVLink-M Bench Client simulator.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--startup", action="store_true",
+                      help="run the startup chain unattended and assert what "
+                           "it saw (the default, so a bare invocation still "
+                           "runs it)")
+    mode.add_argument("--script", default=None, metavar="FILE",
+                      help="replay a key script with inline expectations: "
+                           "one step per line, each reading like the flow it "
+                           "drives")
+    mode.add_argument("--interactive", action="store_true",
+                      help="draw the interface and drive one thing per key "
+                           "press until q")
+    mode.add_argument("--check", action="store_true",
+                      help="offline self-check: encode, decode, the discovery "
+                           "ladder, the key map, the clock math and the "
+                           "record format, with no Bench link attached")
     parser.add_argument("--port", default=None,
                         help="Bench link node (default: globbed from "
                              "/dev/cu.usbmodem*)")
@@ -29,28 +59,54 @@ def main(argv=None):
     parser.add_argument("--run-dir", default=None,
                         help="run artifact directory (default: stamped at "
                              "start under docs/evidence/client-sim)")
-    parser.add_argument("--script", default=None,
-                        help="key script file, one key press per line")
-    args = parser.parse_args(argv)
+    return parser
 
-    try:
-        port = args.port or transport.discover_port()
-        link = transport.open_port(port, args.baud)
-    except (transport.LinkNotFound, transport.LinkBusy) as exc:
-        print(exc)
-        return 1
 
-    keys = ()
-    if args.script:
-        with open(args.script) as fh:
-            keys = [line.strip() for line in fh if line.strip()]
+def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
+         opener=None):
+    """Run one mode and hand back its exit status.
+
+    link, keys and opener are how a test keeps the Bench link and the keyboard
+    out of the run: pass a link and the entry point never resolves a port, and
+    pass keys and the interactive mode never reads the terminal.
+    """
+    args = build_parser().parse_args(argv)
+    out = out or sys.stdout
+    if is_terminal is None:
+        is_terminal = hasattr(out, "isatty") and out.isatty()
+
+    if args.check:
+        return 1 if selfcheck.run(out, run_dir=args.run_dir) else 0
+
+    if link is None:
+        try:
+            port = args.port or transport.discover_port()
+            link = transport.open_port(port, args.baud, opener)
+        except (transport.LinkNotFound, transport.LinkBusy) as exc:
+            out.write("%s\n" % exc)
+            return 1
+
+    common = dict(run_dir=args.run_dir, sys_id=args.sys, comp_id=args.comp)
     try:
-        result = session.run(link=link, keys=keys, out=sys.stdout,
-                             run_dir=args.run_dir, sys_id=args.sys,
-                             comp_id=args.comp)
+        if args.script is not None:
+            return _scripted(args, link, out, is_terminal, common)
+        if args.interactive:
+            result = modes.interactive(link, out, keys=keys, **common)
+        else:
+            result = modes.startup(link, out, **common)
     finally:
         link.close()
     return result.exit_status
+
+
+def _scripted(args, link, out, is_terminal, common):
+    try:
+        with open(args.script) as handle:
+            text = handle.read()
+    except OSError as exc:
+        out.write("cannot read key script %s: %s\n" % (args.script, exc))
+        return 1
+    return modes.scripted(link, text, out, is_terminal, **common).exit_status
 
 
 if __name__ == "__main__":
