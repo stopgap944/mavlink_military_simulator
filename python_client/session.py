@@ -533,7 +533,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
-            exchange.command_usec), key=key)
+            clock_sync.stamp_request(exchange.command_usec)), key=key)
         controls.remember_operation(row, operation)
 
     def press_deliberate(key, kind):
@@ -557,7 +557,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         interface.note_log(line)
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
-                                  clock(), exchange.session_id), key=key)
+                                  clock_sync.stamp_request(clock()),
+                                  exchange.session_id), key=key)
 
     # The clock burst goes out before the operator can press anything, so the
     # run holds an offset with its bound before its first operation. Its
