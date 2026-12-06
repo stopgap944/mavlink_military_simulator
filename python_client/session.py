@@ -278,6 +278,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                       "yet\n" % action.operand)
         pump()
 
+    for row in exchanges.rows():
+        recorder.metric(row)
+    for exchange in exchanges.unanswered():
+        out.write("no report yet for %s request %d - the request may have "
+                  "been lost\n" % (exchange.operation, exchange.request_id))
+
     recorder.close()
     return SessionResult(exit_status=0, sent=sent, run_dir=recorder.path,
                          catalogue=catalogue)

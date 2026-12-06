@@ -89,6 +89,39 @@ def operation_status(request_id=1, stage=None, result=None, session_id=1,
         output=[0] * 255)
 
 
+class ScheduledLink:
+    """A fake link that drives the injected host clock, so a receipt lands at
+    a time the test chose instead of one it measured.
+
+    inbound is frame bytes, or None for the idle marker that ends a batch.
+    at is a parallel list of host microseconds: before each inbound entry is
+    handed up, the clock's value moves to that entry's time. A shorter list
+    leaves the clock where it is, which is what times a key press - a press
+    happens at the time of the batch that preceded it. clock is the test's
+    SteppedClock held at step zero.
+    """
+
+    def __init__(self, inbound=None, at=None, clock=None):
+        self._inbound = list(inbound or [])
+        self._at = list(at or [])
+        self._clock = clock
+        self.sent = []
+
+    def read(self):
+        if not self._inbound:
+            return None
+        chunk = self._inbound.pop(0)
+        if self._at and self._clock is not None:
+            self._clock.value = self._at.pop(0)
+        return None if chunk is None else bytes(chunk)
+
+    def write(self, frame):
+        self.sent.append(bytes(frame))
+
+    def close(self):
+        pass
+
+
 def heartbeat():
     return mav.MAVLink_heartbeat_message(
         type=0, autopilot=8, base_mode=0, custom_mode=0,

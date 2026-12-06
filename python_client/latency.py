@@ -98,6 +98,10 @@ class Exchanges:
                 return exchange
         return None
 
+    def unanswered(self):
+        """The exchanges no status ever came back for."""
+        return [exchange for exchange in self.entries if not exchange.statuses]
+
     def rows(self):
         return [self._row(exchange) for exchange in self.entries]
 
