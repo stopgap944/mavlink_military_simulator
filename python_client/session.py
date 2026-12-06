@@ -361,7 +361,6 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     last_epoch.update({(row.payload_id, row.function_id): row.instance_epoch
                        for row in catalogue.rows.values()})
     watching = True
-    watching = True
     catalogue.print(out)
     controls = Controls(catalogue)
     _announce_selection(out, controls)

@@ -64,7 +64,7 @@ class Cadence:
             "clock": HOST_CLOCK,
             "kind": kind,
             "installed_interval_usec": installed_interval_usec,
-            "installed_hz": (None if installed_interval_usec in (None, -1)
+            "installed_hz": (None if installed_interval_usec is None
                              else 1e6 / installed_interval_usec),
             "reports": reading.count,
             "delivered_hz": reading.delivered_hz,

@@ -285,12 +285,10 @@ def report_region(kind):
         rows = panels.rows_for(kind)
         if not rows:
             return ["awaiting %s" % kind]
-        installed = view.rules.interval_usec(kind) if view and view.rules \
-            is not None else None
         return ["payload %d function %d  %s"
                 % (row[0], row[1],
-                   _seen_text(panels.last_report(kind, row), now, installed,
-                              label=None))
+                   _seen_text(panels.last_report(kind, row), now,
+                              _installed(view, kind), label=None))
                 for row in rows]
     return lines
 
@@ -300,8 +298,6 @@ def _function_lines(panels, view, now):
     if not rows:
         return ["no Function rows discovered"]
     selected = view.controls.selected()
-    installed = view.rules.interval_usec("PAYLOAD_STATE") if view.rules \
-        is not None else None
     lines = []
     for position, key in enumerate(rows, start=1):
         row = view.catalogue.rows[key]
@@ -309,8 +305,9 @@ def _function_lines(panels, view, now):
         lines.append("%s%d payload %d function %d  %s  %s"
                      % (cursor, position, key[0], key[1],
                         row.display_label(),
-                        _seen_text(panels.last_report("PAYLOAD_STATE", key),
-                                   now, installed)))
+                        _seen_text(
+                            panels.last_report("PAYLOAD_STATE", key), now,
+                            _installed(view, "PAYLOAD_STATE"))))
     return lines
 
 
@@ -329,6 +326,14 @@ def _seen_text(last, now, installed_interval_usec, label="state"):
             state.age_usec / 1e6)
     return "STALE %.1f s ago past %s %s" % (
         state.age_usec / 1e6, _seconds(state.limit_usec), state.limit_source)
+
+
+def _installed(view, kind):
+    """The interval of the Stream rule installed on that report kind, or None
+    when there is none - the second staleness reading has nothing to work on
+    until a rule is on."""
+    return None if view is None or view.rules is None \
+        else view.rules.interval_usec(kind)
 
 
 def _seconds(usec):

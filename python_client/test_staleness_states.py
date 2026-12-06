@@ -106,7 +106,7 @@ class StaleByTwiceTheInstalledInterval(unittest.TestCase):
             [0, 0, 0, 0, 0, 0, 400_000], ("r", session.WAIT))
         self.row = function_row(self.text)
 
-    def test_a_report_with_no_validity_period_uses_the_installed_interval(self):
+    def test_no_validity_period_falls_back_to_the_installed_rule(self):
         self.assertIn("STALE 0.4 s ago past 0.04 s 2x rule", self.row)
 
     def test_the_two_limits_are_told_apart(self):

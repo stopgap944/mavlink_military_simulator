@@ -67,7 +67,7 @@ class MeasuredBesideInstalled(unittest.TestCase):
         self.panels, self.text, self.metrics = cadence_run(STEADY)
         self.line = rate_line(self.text)
 
-    def test_the_measured_rate_and_jitter_print_beside_the_installed_rate(self):
+    def test_measured_rate_and_jitter_print_beside_installed(self):
         self.assertEqual(self.line, "PAYLOAD_STATE  installed 50 Hz  "
                                     "delivered 10.0 Hz  jitter 0.0 ms  n=5")
 
