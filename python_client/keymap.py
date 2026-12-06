@@ -19,6 +19,7 @@ OPERATIONS = {"A": "ARM", "T": "ACTIVATE", "D": "DEACTIVATE", "S": "DISARM"}
 KEYS = {"q": Action("quit", None),
         "p": Action("cycle-payload", None),
         "f": Action("freeze", None),
+        "t": Action("timesync", None),
         "X": Action("cancel", None),
         "z": Action("stale-epoch", None),
         "n": Action("impossible-target", None)}
@@ -51,6 +52,7 @@ LEGEND = (
     ("z", "replay the last operation naming Instance epoch zero"),
     ("n", "replay the last operation on a Payload that cannot exist"),
     ("f", "freeze the display - the recording keeps running"),
+    ("t", "re-request the clock offset at a moment you choose"),
     ("q", "end the run"),
 )
 
