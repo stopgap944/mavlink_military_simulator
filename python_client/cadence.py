@@ -25,6 +25,9 @@ Reading = namedtuple("Reading", ("count", "first_usec", "last_usec",
 EMPTY = Reading(count=0, first_usec=None, last_usec=None, delivered_hz=None,
                 jitter_usec=None)
 
+# One device tick. Arrivals inside it are one batch of records, not a stream.
+TICK_USEC = 100_000
+
 
 class Cadence:
     """Arrival times per report kind, and what they say about the rate and
@@ -40,15 +43,22 @@ class Cadence:
         return list(self._arrivals)
 
     def reading(self, kind):
+        """What the arrivals for one report kind say about its rate.
+
+        Arrivals inside a span shorter than one device tick are a batch, not a
+        stream: the device puts a batch out at once, so dividing the count over
+        the microseconds it took to land prints a rate nobody can act on. Such
+        a reading carries its count and blank rates."""
         times = sorted(self._arrivals.get(kind, []))
         if not times:
             return EMPTY
         span = times[-1] - times[0]
+        spread = span >= TICK_USEC
         delivered = ((len(times) - 1) * 1e6 / span
-                     if len(times) >= 2 and span > 0 else None)
+                     if spread and len(times) >= 2 and span > 0 else None)
         gaps = [later - earlier for earlier, later in zip(times, times[1:])]
         jitter = None
-        if len(gaps) >= 2:
+        if spread and len(gaps) >= 2:
             mean = sum(gaps) / float(len(gaps))
             jitter = max(abs(gap - mean) for gap in gaps)
         return Reading(count=len(times), first_usec=times[0],
