@@ -18,6 +18,7 @@ from collections import namedtuple
 
 from operations import refusal_owner
 from screen import changed_cells, layout_regions, region
+from staleness import CURRENT, NEVER, classify
 
 ViewState = namedtuple("ViewState", ("catalogue", "controls", "exchanges",
                                      "device", "rules", "cadence"),
@@ -277,14 +278,19 @@ def _lines(lines, panels, view, now):
 
 def report_region(kind):
     """One report kind's own region: every Function row that kind has arrived
-    at, with the age of the last one, so switching a kind on adds an area
-    instead of scrolling what the operator was reading."""
+    at, with the age of the last one and the same stale mark the Function
+    table reads, so switching a kind on adds an area instead of scrolling
+    what the operator was reading."""
     def lines(panels, view, now):
         rows = panels.rows_for(kind)
         if not rows:
             return ["awaiting %s" % kind]
-        return ["payload %d function %d  %.1f s ago"
-                % (row[0], row[1], (now - panels.last_report(kind, row)[0]) / 1e6)
+        installed = view.rules.interval_usec(kind) if view and view.rules \
+            is not None else None
+        return ["payload %d function %d  %s"
+                % (row[0], row[1],
+                   _seen_text(panels.last_report(kind, row), now, installed,
+                              label=None))
                 for row in rows]
     return lines
 
@@ -308,14 +314,25 @@ def _function_lines(panels, view, now):
     return lines
 
 
-def _seen_text(last, now, installed_interval_usec):
-    """The three states a Function row reads: it never reported, it is
-    current, and it has gone stale - each worded so quiet is never mistaken
-    for unchanged."""
-    if last is None:
-        return "never reported"
-    when_usec, valid_usec = last
-    return "state %.1f s ago" % ((now - when_usec) / 1e6)
+def _seen_text(last, now, installed_interval_usec, label="state"):
+    """The three states one row reads, worded so each looks different from
+    the others: it never reported, it is current, and it is stale past the
+    limit that bound it - the report's own validity period, or twice the
+    installed interval when the report carried none."""
+    state = classify(None if last is None else last[0], now,
+                     None if last is None else last[1],
+                     installed_interval_usec)
+    if state.state == NEVER:
+        return NEVER
+    if state.state == CURRENT:
+        return ("%s " % label if label else "") + "%.1f s ago" % (
+            state.age_usec / 1e6)
+    return "STALE %.1f s ago past %s %s" % (
+        state.age_usec / 1e6, _seconds(state.limit_usec), state.limit_source)
+
+
+def _seconds(usec):
+    return "%g s" % (usec / 1e6)
 
 
 def _exchange_lines(view):

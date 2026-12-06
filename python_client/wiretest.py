@@ -43,12 +43,13 @@ def payload_info(payload_id=12, function_id=1, function_type=502,
 
 
 def payload_state(payload_id, function_id, instance_epoch=1,
-                  report_sequence=1):
+                  report_sequence=1, valid_for_msec=1000):
     return mav.MAVLink_payload_state_message(
         observation_time_usec=1000, instance_epoch=instance_epoch,
-        report_sequence=report_sequence, valid_for_msec=1000,
-        time_uncertainty_usec=0, payload_id=payload_id,
-        function_id=function_id, original_system_id=DEV_SYS,
+        report_sequence=report_sequence,
+        valid_for_msec=valid_for_msec, time_uncertainty_usec=0,
+        payload_id=payload_id, function_id=function_id,
+        original_system_id=DEV_SYS,
         original_component_id=DEV_COMP, time_basis=51, availability=0,
         activation_state=0, health=0, data_quality=0, change_source=0,
         change_requester_system_id=0, change_requester_component_id=0,
