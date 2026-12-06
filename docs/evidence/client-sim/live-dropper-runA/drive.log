@@ -1,0 +1,13 @@
+message kinds seen (count):
+  HEARTBEAT                 32
+  PAYLOAD_STATE             23
+  PAYLOAD_OPERATION_STATUS  11
+  TIMESYNC                  9
+  COMMAND_ACK               6
+  PAYLOAD_INHIBIT           4
+  PAYLOAD_INFO              3
+  PAYLOAD_CATALOGUE_STATUS  1
+  PAYLOAD_RESOURCE          1
+unread bytes: 78 in 3 refusals
+run summary: 14 key presses, 8 operations sent, 90 frames seen from sys 2 comp 190, clock offset -1796583186925.296 ms, bound +/- 0.746 ms (host-side)
+records: /tmp/final-drive
