@@ -245,9 +245,4 @@ class RecordingTerminal:
                     col += 1
         return "\n".join("".join(r).rstrip() for r in grid).rstrip("\n")
 
-    def writes_since(self, index):
-        """The write requests made after the given event index."""
-        return [event for event in self.events[index:]
-                if event[0] == "write"]
-
 
