@@ -1092,7 +1092,10 @@ static uint64_t inhibit_valid_for_usec(const struct payload_manager *pm)
             continue;
         }
         uint64_t valid_for = (uint64_t)fn->valid_for_msec * 1000ULL;
-        if (shortest == 0 || valid_for < shortest) {
+        /* A row that leaves valid_for_msec at 0 declares no validity, so it
+         * is not a candidate: taking it would leave the duty's existence
+         * decided by where that row sits in the table. */
+        if (valid_for != 0 && (shortest == 0 || valid_for < shortest)) {
             shortest = valid_for;
         }
     }

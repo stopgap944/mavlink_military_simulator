@@ -456,6 +456,25 @@ static void test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy(void)
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
 }
 
+/* A row that declares no validity period must not switch the record's duty
+ * off: the cadence comes from the shortest REAL validity period among the
+ * Functions that file the record, not from the shortest number in the table.
+ * The zero sits on the second row, where a scan that treats 0 as a candidate
+ * would take it last and leave the record silent again. */
+static void test_a_zero_validity_row_does_not_switch_the_duty_off(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.functions[1].valid_for_msec = 0;
+    payload_manager_init(&pm, &cfg);
+
+    payload_manager_report_link(&pm, true, 2000000ULL, &out);
+    payload_manager_tick(&pm, 2499999ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 0);
+    payload_manager_tick(&pm, 2500000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
+}
+
 int main(void)
 {
     test_armed_function_renews_at_half_the_validity_period();
@@ -469,6 +488,7 @@ int main(void)
     test_held_inhibit_renews_then_clears_through_the_tail();
     test_held_window_renews_with_no_rule_installed();
     test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy();
+    test_a_zero_validity_row_does_not_switch_the_duty_off();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
