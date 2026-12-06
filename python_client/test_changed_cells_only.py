@@ -37,19 +37,24 @@ def panel_run(inbound, at, keys):
 
 
 def ack_run():
-    """One ACTIVATE that finds the link idle, its acknowledgement one
-    coalesce window later, then a bare acknowledgement to nothing that
-    changes any panel value."""
+    """One ACTIVATE that finds the link idle, then its acknowledgement one
+    coalesce window later - with a fresh heartbeat in the same batch, so
+    the device panel's age text holds still and any rewrite of it would be
+    the acknowledgement's doing, not the clock's - then a bare
+    acknowledgement to nothing that changes any panel value."""
     inbound = [from_device(heartbeat()), None,
                from_device(payload_info(payload_id=12, function_id=1,
                                         function_label=b"release")),
                None, None,
+               from_device(heartbeat()),
                from_device(operation_status(
                    stage=mav.PAYLOAD_OPERATION_STAGE_ACCEPTED,
                    operation=mav.PAYLOAD_OPERATION_ACTIVATE)), None,
+               from_device(heartbeat()),
                from_device(command_ack(mav.MAV_CMD_REQUEST_MESSAGE, 0)),
                None]
-    at = [0, 0, 0, 0, 0, 100_000, 100_000, 200_000, 200_000]
+    at = [0, 0, 0, 0, 0, 100_000, 100_000, 100_000, 200_000, 200_000,
+          200_000]
     return panel_run(inbound, at, ("T", session.WAIT, session.WAIT))
 
 

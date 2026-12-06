@@ -33,6 +33,11 @@ LINK_DOWN_USEC = 3_000_000
 RATE_KINDS = ("PAYLOAD_STATE", "PAYLOAD_RESOURCE", "PAYLOAD_INHIBIT",
               "PAYLOAD_MEASUREMENT")
 
+# The report messages the session notes for the panels: everything
+# streamable, whatever the rate region ends up showing.
+REPORT_KINDS = frozenset(RATE_KINDS) | {"PAYLOAD_INFO",
+                                        "PAYLOAD_CATALOGUE_STATUS"}
+
 DEFAULT_LOG_CAPACITY = 200
 
 

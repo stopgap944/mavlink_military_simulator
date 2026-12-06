@@ -10,7 +10,7 @@ import mavlink_military as mav
 from catalogue import Catalogue
 from clock import realtime_usec
 from controls import Controls
-from iface import NullInterface, ViewState
+from iface import NullInterface, REPORT_KINDS, ViewState
 from keymap import legend as key_legend
 from keymap import lookup
 from latency import Exchanges
@@ -144,6 +144,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def handle(msg, answered):
         nonlocal metadata_state
         kind = msg.get_type()
+        if (kind == "HEARTBEAT" and (msg.get_srcSystem(),
+                                     msg.get_srcComponent()) == device[0]):
+            interface.note_device_heartbeat(clock())
+        elif kind in REPORT_KINDS:
+            interface.note_report(
+                kind, clock(),
+                row=(msg.payload_id, msg.function_id)
+                if kind == "PAYLOAD_STATE" else None)
         if kind == "PAYLOAD_INFO":
             catalogue.note_info(msg, answered=answered)
         elif kind == "PAYLOAD_STATE":
