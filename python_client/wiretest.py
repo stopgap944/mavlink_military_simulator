@@ -95,6 +95,25 @@ def payload_measurement(payload_id, function_id, instance_epoch=1,
         uncertainty=0.0, valid_minimum=0.0, valid_maximum=0.0)
 
 
+def payload_catalogue_status(manager_epoch=1, catalogue_state=None,
+                             payload_count=1, function_count=3,
+                             report_sequence=1):
+    """A PAYLOAD_CATALOGUE_STATUS as this device answers one: the catalogue
+    is deliberately absent, so it reads UNAVAILABLE with the counts still
+    honest, and manager_epoch carries the manager's restart identity."""
+    return mav.MAVLink_payload_catalogue_status_message(
+        manager_epoch=manager_epoch, observation_time_usec=1000,
+        catalogue_revision=0, catalogue_file_crc=0,
+        report_sequence=report_sequence, request_id=0, session_id=0,
+        payload_count=payload_count, function_count=function_count,
+        original_system_id=DEV_SYS, original_component_id=DEV_COMP,
+        requester_system_id=1, requester_component_id=0,
+        catalogue_state=mav.PAYLOAD_CATALOGUE_STATE_UNAVAILABLE
+        if catalogue_state is None else catalogue_state,
+        time_basis=51, definition_manifest_sha256=[0] * 32,
+        target_system=1, target_component=0)
+
+
 def command_ack(command, result):
     return mav.MAVLink_command_ack_message(
         command=command, result=result, progress=0, result_param2=0,

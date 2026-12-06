@@ -210,6 +210,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             catalogue.note_state(msg)
         elif kind == "PAYLOAD_CATALOGUE_STATUS":
             catalogue.note_catalogue_status(msg)
+            note_manager_epoch(msg)
         elif kind == "COMPONENT_METADATA":
             metadata_state = "answered"
         elif kind == "TIMESYNC":
@@ -295,6 +296,23 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             request_discovery("unseen-payload",
                               "payload %d answered and is not in the "
                               "catalogue" % payload_id, trigger=msg)
+
+    # The manager epoch moves when the reporting manager restarts and not on
+    # an instance-only restart, and a manager restart clears the device's
+    # Stream rules, so the Client puts the ones it wants back on.
+    manager_epoch = [None]
+
+    def note_manager_epoch(msg):
+        epoch = msg.manager_epoch
+        previous = manager_epoch[0]
+        manager_epoch[0] = epoch or previous
+        if not epoch or previous is None or epoch == previous:
+            return
+        out.write("manager epoch moved %d -> %d - reinstalling %d Stream "
+                  "rules\n" % (previous, epoch, len(rules.installed)))
+        for rule in rules.reinstall_list():
+            pending.append(("stream rule", rule.kind))
+            send(rule_command(rule, target()))
 
     def pump(answered=False):
         while True:
