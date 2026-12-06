@@ -20,8 +20,14 @@
 #
 # Override the build tree location with BUILD_ROOT=<dir>.
 # Override the client simulator interpreter with PYCLIENT_PYTHON=<dir>.
+# Per-machine settings live in an untracked local.mk (cp local.mk.example
+# local.mk, edit paths); command line still beats both.
+-include local.mk
 
-PYMAVLINK_PYTHON ?= /opt/homebrew/Caskroom/miniconda/base/bin/python
+# A python with pymavlink for the dialect generators; unset by default so the
+# scripts auto-detect (PYMAVLINK_PYTHON env, client venv, then python3/python
+# on PATH). Override per run: make dialect PYMAVLINK_PYTHON=<python>.
+export PYMAVLINK_PYTHON
 PYCLIENT_PYTHON  ?= $(CURDIR)/client_simulator/.client_venv/bin/python
 WEST             ?= $(HOME)/zephyrproject/.venv/bin/west
 export ZEPHYR_BASE              ?= $(HOME)/zephyrproject/zephyr
@@ -38,11 +44,11 @@ PYTHON_DIALECT_FLAG := client_simulator/src/bench_client/mavlink_military.py
 all: dialect test teensy40 boards
 
 dialect:
-	PYMAVLINK_PYTHON=$(PYMAVLINK_PYTHON) ./scripts/generate_dialect.sh
+	./scripts/generate_dialect.sh
 
 # Regenerate when the headers are absent; the script is the single source of truth.
 $(DIALECT_FLAG):
-	PYMAVLINK_PYTHON=$(PYMAVLINK_PYTHON) ./scripts/generate_dialect.sh
+	./scripts/generate_dialect.sh
 
 test: $(DIALECT_FLAG)
 	cmake -S $(FW_DIR)/tests -B $(BUILD_ROOT)/host-test

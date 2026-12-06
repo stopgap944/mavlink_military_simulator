@@ -1,0 +1,13 @@
+# Per-machine paths for the Makefile: cp local.mk.example local.mk and edit.
+# local.mk is untracked; plain = here overrides the Makefile's ?= defaults,
+# and make VAR=<path> <target> still beats this file.
+
+# Zephyr build: west from the workspace venv, the workspace itself, and the SDK.
+WEST = $(HOME)/zephyrproject/.venv/bin/west
+ZEPHYR_BASE = $(HOME)/zephyrproject/zephyr
+ZEPHYR_TOOLCHAIN_VARIANT = zephyr
+ZEPHYR_SDK_INSTALL_DIR = $(HOME)/zephyr-sdk-1.0.1
+
+# Optional: a python with pymavlink for `make dialect`; unset means the
+# generator scripts auto-detect (client venv, then python3/python on PATH).
+# PYMAVLINK_PYTHON = /path/to/python

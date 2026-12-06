@@ -16,3 +16,6 @@ deps/generated/
 
 # Operator notes stay local
 docs/notes/
+
+# Per-machine Makefile overrides
+local.mk
