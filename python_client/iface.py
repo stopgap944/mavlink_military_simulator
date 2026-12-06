@@ -72,7 +72,7 @@ class NullInterface:
     def toggle_freeze(self):
         return False
 
-    def set_region(self, title, lines):
+    def set_region(self, title, lines, soft=False):
         pass
 
     def remove_region(self, title):
@@ -160,16 +160,17 @@ class Panels:
     # Regions. The list is what the layout reads: a report-kind toggle
     # sets or removes one and nothing else knows about it.
 
-    def set_region(self, title, lines):
+    def set_region(self, title, lines, soft=False):
         """Add or replace a region. `lines` is the lines themselves, or a
         callable of (panels, view) the renderer re-reads on every draw, so a
         report region tracks what arrived instead of freezing at the moment
-        the toggle installed it."""
+        the toggle installed it. A soft region is drawn whole or not at
+        all: the tight budget drops it rather than let it squeeze others."""
         for index, spec in enumerate(self._extra):
             if spec.title == title:
-                self._extra[index] = region(title, lines)
+                self._extra[index] = region(title, lines, soft=soft)
                 return
-        self._extra.append(region(title, lines))
+        self._extra.append(region(title, lines, soft=soft))
 
     def remove_region(self, title):
         self._extra = [spec for spec in self._extra if spec.title != title]
@@ -226,7 +227,8 @@ class Panels:
     def _regions(self, view, now):
         log = region("exchange log", self._log, fill=True)
         extra = [region(spec.title,
-                        _lines(spec.lines, self, view, now), spec.fill)
+                        _lines(spec.lines, self, view, now), spec.fill,
+                        spec.soft)
                  for spec in self._extra]
         if view is None:
             return ([region("device panel",
@@ -241,10 +243,13 @@ class Panels:
 
 def _rows_of(regions, height):
     """Where each region sits on a screen of the given height: the row the
-    title takes and the last row the region occupies."""
+    title takes and the last row the region occupies. A soft region the
+    layout drops was never on the screen and gets no rows."""
     rows = {}
     used = 0
     for spec in regions:
+        if spec.soft and used + 1 + len(spec.lines) > height:
+            continue
         start = used
         used += 1
         if spec.fill:

@@ -15,7 +15,7 @@ from clock import realtime_usec
 from controls import Controls
 from iface import NullInterface, REPORT_KINDS, ViewState, report_region
 from keymap import legend as key_legend
-from keymap import lookup
+from keymap import legend_rows, lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
@@ -35,14 +35,41 @@ WAIT = None
 # captures use for the same tally.
 CENSUS_HEADER = "message kinds seen (count):"
 
+# The outbound heartbeat cadence: HEARTBEAT runs both ways at 1 Hz, the
+# device's half for its link-up view, this half for peers and gateways.
+HEARTBEAT_INTERVAL_USEC = 1_000_000
+
 # The reports that name a Payload and carry an Instance epoch: the two
 # readings re-discovery watches.
 DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
 
 _Outcome = namedtuple(
     "Outcome", ("exit_status", "sent", "run_dir", "catalogue", "census",
-                "frames_in", "device", "timesync"),
-    defaults=(None, 0, None, None))
+                "frames_in", "device", "timesync"))
+
+
+_PendingItem = namedtuple("PendingItem", ("acknowledged", "label"))
+
+
+class PendingCommands:
+    """The commands awaiting their COMMAND_ACK, in a queue per command
+    number. Each item carries the command it waits on and the label that
+    says what it is: a discovery request names itself, a Stream rule names
+    the report kind - the message id the rule is about.
+    """
+
+    def __init__(self):
+        self._queues = {}
+
+    def queue(self, command, label):
+        queue = self._queues.setdefault(command, [])
+        queue.append(_PendingItem(command, label))
+
+    def take(self, command):
+        """The oldest pending item acknowledging that command, or None when
+        nothing asked for it."""
+        queue = self._queues.get(command)
+        return queue.pop(0) if queue else None
 
 
 class SessionResult(_Outcome):
@@ -114,6 +141,25 @@ def report_valid_usec(msg):
     return msec * 1000 if msec else None
 
 
+def report_reading_usec(msg, estimate, arrived_usec):
+    """The time a report is aged from. The client guide's section 9 obliges
+    a Client to age reports from `observation_time_usec` on the
+    instance-monotonic basis: with a clock estimate the observation time
+    reads back onto the host clock through it. Without one there is nothing
+    to convert by, and the age falls back to host arrival."""
+    observed = getattr(msg, "observation_time_usec", None)
+    if estimate is None or not observed:
+        return arrived_usec
+    return estimate.device_to_host(observed)
+
+
+def announce(log, interface, line):
+    """Say it in the commentary and put it in the exchange log - the pair
+    every press prints before it sends and every status prints after."""
+    log.write(line + "\n")
+    interface.note_log(line)
+
+
 def report_status(log, interface, exchanges, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
     it on the host clock, print it, and hand the line to the exchange log.
@@ -161,8 +207,7 @@ def report_status(log, interface, exchanges, msg, requester, clock):
         line = ("stage report %s: %s  stage to stage %s ms host-side since "
                 "%s" % (heading, note.stage, _ms(note.since_prev_usec),
                         note.previous_stage))
-    log.write(line + "\n")
-    interface.note_log(line)
+    announce(log, interface, line)
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
@@ -197,7 +242,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
     # first inbound frame, so an operation names the Payload it is aimed at
-    # instead of broadcasting.
+    # instead of broadcasting. The (0, 0) fallback is a broadcast, which a
+    # COMMAND_LONG and a TIMESYNC may go out on; an operation request or a
+    # cancel may not - zero is invalid on their targets, so those presses
+    # hold until this is known.
     device = [None]
 
     def send(msg, key=None):
@@ -206,11 +254,20 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         sent.append(bytes(frame))
         recorder.event("tx", msg, frame, key=key)
 
-    # COMMAND_ACK answers only the command, so the pending request labels
-    # stand in FIFO order - the order requests were sent is the order their
-    # acknowledgements arrive.
-    pending = []
+    # COMMAND_ACK answers only the command number, so pending items stand
+    # in a queue per command: an acknowledgement is attributed to the oldest
+    # request of its own command, and a late acknowledgement of one command
+    # is never read as another command's. A Stream rule's pending item
+    # remembers the kind, which is the message id the rule names.
+    pending = PendingCommands()
     metadata_state = "silent"
+
+    def send_rule(command, kind, key=None):
+        """One Stream rule command on the wire - install, removal or
+        reinstall - held pending until the acknowledgement naming
+        MAV_CMD_SET_MESSAGE_INTERVAL comes back for it."""
+        pending.queue(mav.MAV_CMD_SET_MESSAGE_INTERVAL, kind)
+        send(command, key=key)
 
     def note_stream_ack(kind, result):
         """One Stream rule command answered. A rule the device cannot
@@ -240,8 +297,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             interface.note_device_heartbeat(now)
         elif kind in REPORT_KINDS:
             cadence.note(kind, now)
-            interface.note_report(kind, now, row=report_row(msg),
-                                  valid_usec=report_valid_usec(msg))
+            interface.note_report(
+                kind, report_reading_usec(msg, clock_sync.estimate, now),
+                row=report_row(msg), valid_usec=report_valid_usec(msg))
         if watching and kind in DISCOVERY_WATCH_KINDS:
             watch_for_change(msg)
         if kind == "PAYLOAD_INFO":
@@ -264,18 +322,21 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 recorder.metric(clock_sync.estimate_row())
         elif kind == "PAYLOAD_OPERATION_STATUS":
             report_status(log, interface, exchanges, msg, requester, clock)
-        elif kind == "COMMAND_ACK" and pending:
-            label = pending.pop(0)
-            result = _ACK_RESULT.get(msg.result, msg.result)
-            if label == "component metadata" and result not in (
-                    "ACCEPTED", "IN_PROGRESS"):
-                # The device deliberately has no component-metadata row:
-                # a refusal is the expected answer, reported as such.
-                metadata_state = "refused"
-                log.write("component metadata: refused, COMMAND_ACK "
-                          "result=%s (tolerated, not fatal)\n" % result)
-            elif isinstance(label, tuple) and label[0] == "stream rule":
-                note_stream_ack(label[1], result)
+        elif kind == "COMMAND_ACK":
+            item = pending.take(msg.command)
+            if item is not None:
+                result = _ACK_RESULT.get(msg.result, msg.result)
+                if item.acknowledged == mav.MAV_CMD_REQUEST_MESSAGE:
+                    if item.label == "component metadata" and result not in (
+                            "ACCEPTED", "IN_PROGRESS"):
+                        # The device deliberately has no component-metadata
+                        # row: a refusal is the expected answer, reported.
+                        metadata_state = "refused"
+                        log.write("component metadata: refused, COMMAND_ACK "
+                                  "result=%s (tolerated, not fatal)\n"
+                                  % result)
+                elif item.acknowledged == mav.MAV_CMD_SET_MESSAGE_INTERVAL:
+                    note_stream_ack(item.label, result)
 
     # Re-discovery. The catalogue is rebuilt from the wire when the device
     # changes under the Client: a Payload the catalogue never saw answers, an
@@ -287,6 +348,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     watching = False
     seen_payloads = set()
     last_epoch = {}
+    last_sequence = {}
 
     def request_discovery(cause, reads, key=None, trigger=None):
         nonlocal rediscovery
@@ -321,13 +383,19 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     def watch_for_change(msg):
         """The two readings that rebuild the catalogue on their own, checked
-        against what the Client held before the frame was folded in."""
+        against what the Client held before the frame was folded in. A
+        restarted report_sequence means a new Instance - guide obligation
+        10 - so it moves the catalogue the same way an epoch move does."""
         nonlocal rediscovery
         payload_id = msg.payload_id
         row = (payload_id, msg.function_id)
         epoch = msg.instance_epoch
         previous_epoch = last_epoch.get(row)
         last_epoch[row] = epoch or previous_epoch
+        sequence = getattr(msg, "report_sequence", None)
+        previous_sequence = last_sequence.get(row) if sequence else None
+        if sequence:
+            last_sequence[row] = sequence
         if rediscovery is not None:
             return
         if previous_epoch and epoch and epoch != previous_epoch:
@@ -335,6 +403,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 "instance-epoch",
                 "payload %d function %d Instance epoch moved %d -> %d"
                 % (payload_id, msg.function_id, previous_epoch, epoch),
+                trigger=msg)
+        elif previous_sequence and sequence \
+                and sequence < previous_sequence:
+            request_discovery(
+                "report-sequence",
+                "payload %d function %d report_sequence restarted %d -> %d "
+                "- a restarted sequence means a new Instance"
+                % (payload_id, msg.function_id, previous_sequence, sequence),
                 trigger=msg)
         elif payload_id not in seen_payloads:
             seen_payloads.add(payload_id)
@@ -356,8 +432,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("manager epoch moved %d -> %d - reinstalling %d Stream "
                   "rules\n" % (previous, epoch, len(rules.installed)))
         for rule in rules.reinstall_list():
-            pending.append(("stream rule", rule.kind))
-            send(rule_command(rule, target()))
+            send_rule(rule_command(rule, target()), rule.kind)
 
     def pump(answered=False):
         while True:
@@ -378,9 +453,16 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 census.note(kind)
                 handle(msg, answered)
 
-    send(mav_out.heartbeat_encode(mav.MAV_TYPE_QUADROTOR,
-                                  mav.MAV_AUTOPILOT_GENERIC, 0, 0,
-                                  mav.MAV_STATE_ACTIVE))
+    def beat():
+        return mav_out.heartbeat_encode(mav.MAV_TYPE_QUADROTOR,
+                                        mav.MAV_AUTOPILOT_GENERIC, 0, 0,
+                                        mav.MAV_STATE_ACTIVE)
+
+    # The greeting beat opens the run; the loop keeps it at one hertz from
+    # then on, timed on the injected clock - HEARTBEAT runs both ways at
+    # 1 Hz (pattern deck 08-time), and this half exists for real peers.
+    send(beat())
+    last_beat = [clock()]
     # Whatever is already buffered greeted us on its own: PAYLOAD_INFO in
     # this drain is unsolicited, the rung-two evidence.
     pump()
@@ -389,7 +471,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     # catalogue status, then PAYLOAD_INFO for all Functions. Every spare
     # goes out as zero: a NaN spare is refused with MAV_RESULT_DENIED.
     def request_message(msg_id, label):
-        pending.append(label)
+        pending.queue(mav.MAV_CMD_REQUEST_MESSAGE, label)
         return mav_out.command_long_encode(
             0, 0, mav.MAV_CMD_REQUEST_MESSAGE, 0,
             float(msg_id), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -425,7 +507,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                          cadence)
 
     # The first draw always happens: the screen goes up before the first
-    # key, whether or not any key ever comes.
+    # key, whether or not any key ever comes. The key legend goes up with
+    # it - the commentary print above gets cleared by this draw, so the
+    # legend earns a region of its own and stays on screen (story 51).
+    interface.set_region("keys", legend_rows(), soft=True)
     interface.tick(views(), force=True)
 
     def target():
@@ -449,8 +534,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         log.write("set state Stream rule to %d Hz  interval %d us\n"
                   % (rate, interval))
         rule = rules.install("PAYLOAD_STATE", interval)
-        pending.append(("stream rule", "PAYLOAD_STATE"))
-        send(rule_command(rule, target()), key=key)
+        send_rule(rule_command(rule, target()), "PAYLOAD_STATE", key)
 
     def press_report_toggle(key, kind):
         """Print the kind and its interval, then install or remove that
@@ -465,14 +549,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                       % (kind, DEVICE_TICK_USEC))
             rule = rules.install(kind, DEVICE_TICK_USEC)
             interface.set_region(REGION_TITLES[kind], report_region(kind))
-            pending.append(("stream rule", kind))
-            send(rule_command(rule, target()), key=key)
+            send_rule(rule_command(rule, target()), kind, key)
             return
         log.write("remove Stream rule %s  interval -1\n" % kind)
         rules.remove(kind)
         interface.remove_region(REGION_TITLES[kind])
-        pending.append(("stream rule", kind))
-        send(removal_command(existing, target()), key=key)
+        send_rule(removal_command(existing, target()), kind, key)
 
     def press_rediscover(key):
         """Rebuild the catalogue from the wire after a different payload has
@@ -481,7 +563,16 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                                  "from the wire", key=key)
 
     def press_operation(key, operation, payload_id=None, epoch=None):
-        """Print what is about to go out, then put one request on the wire."""
+        """Print what is about to go out, then put one request on the wire.
+
+        Zero is invalid on both operation target fields, so while the
+        Bench link has named no device the press is held and the reason
+        printed - a zero target never goes out on a request or a cancel.
+        """
+        if device[0] is None:
+            log.write("%s held - the Bench link has not answered yet - no "
+                      "device sys/comp to name\n" % operation)
+            return
         row = controls.selected()
         if row is None:
             log.write("%s: nothing selected - press a digit first\n"
@@ -492,14 +583,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             epoch = catalogue.rows[row].instance_epoch or 0
         exchange = exchanges.begin(operation, payload_id, row[1], epoch,
                                    clock(), ops.SESSION_ID, requester)
-        line = "send %s payload %d function %d epoch %d request %d" % (
-            operation, payload_id, row[1], epoch, exchange.request_id)
-        log.write(line + "\n")
-        interface.note_log(line)
+        announce(log, interface,
+                 "send %s payload %d function %d epoch %d request %d"
+                 % (operation, payload_id, row[1], epoch,
+                    exchange.request_id))
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
-            exchange.command_usec), key=key)
+            clock_sync.stamp_request(exchange.command_usec)), key=key)
         controls.remember_operation(row, operation)
 
     def press_deliberate(key, kind):
@@ -517,13 +608,18 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         if exchange is None:
             log.write("CANCEL: no request running\n")
             return
-        line = "send CANCEL payload %d function %d request %d" % (
-            exchange.payload_id, exchange.function_id, exchange.request_id)
-        log.write(line + "\n")
-        interface.note_log(line)
+        if device[0] is None:
+            log.write("CANCEL held - the Bench link has not answered yet "
+                      "- no device sys/comp to name\n")
+            return
+        announce(log, interface,
+                 "send CANCEL payload %d function %d request %d"
+                 % (exchange.payload_id, exchange.function_id,
+                    exchange.request_id))
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
-                                  clock(), exchange.session_id), key=key)
+                                  clock_sync.stamp_request(clock()),
+                                  exchange.session_id), key=key)
 
     # The clock burst goes out before the operator can press anything, so the
     # run holds an offset with its bound before its first operation. Its
@@ -585,6 +681,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         # the press redraw, which shows the key that was just read.
         if clock_sync.due(clock()):
             ask_timesync(Timesync.INTERVAL)
+        # The heartbeat rides the step too - the loop's own timeout is its
+        # clock - so a held-open run never goes silent to a real peer.
+        now = clock()
+        if now - last_beat[0] >= HEARTBEAT_INTERVAL_USEC:
+            send(beat())
+            last_beat[0] = now
         if observe is not None and observe(key, sent, exchanges) is False:
             exit_status = 1
             break

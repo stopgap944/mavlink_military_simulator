@@ -80,3 +80,15 @@ def legend():
     for key, meaning in LEGEND:
         lines.append("  %-5s %s" % (key, meaning))
     return "\n".join(lines) + "\n"
+
+
+def legend_rows():
+    """The same key map in the few rows the screen layout can spare, each
+    inside the 60-column tight budget, so the legend can sit on screen
+    where the operator reads it instead of only in the commentary."""
+    return (
+        "digits select   p cycle Payload   X cancel",
+        "A arm   T activate   D deactivate   S disarm",
+        "z epoch 0   n bad Payload   r state rate   d re-discover",
+        "-i -r -n -m panels   f freeze   t timesync   q quit",
+    )

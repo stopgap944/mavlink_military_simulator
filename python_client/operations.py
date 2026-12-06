@@ -51,11 +51,18 @@ FINAL_STAGES = frozenset([
 ])
 
 # Results that are not refusals: a stage in progress, a run that finished as
-# declared, and a cancel that landed.
+# declared, and the endings the stage table pairs with a stage rather than a
+# refusal - CANCELLED and PREEMPTED ride stage CANCELLED (a stop that ended
+# the run, whoever sent it), DUPLICATE rides stage UNKNOWN (the manager
+# already holds the recorded outcome of that key). None of them is a
+# refusal; stage CANCELLED carries no other result and stage UNKNOWN
+# carries only UNKNOWN beside this one.
 NOT_A_REFUSAL = frozenset([
     mav.PAYLOAD_OPERATION_RESULT_UNKNOWN,
     mav.PAYLOAD_OPERATION_RESULT_SUCCESS,
     mav.PAYLOAD_OPERATION_RESULT_CANCELLED,
+    mav.PAYLOAD_OPERATION_RESULT_PREEMPTED,
+    mav.PAYLOAD_OPERATION_RESULT_DUPLICATE,
 ])
 
 CLIENT_CAUSED = frozenset([

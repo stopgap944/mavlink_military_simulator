@@ -17,9 +17,14 @@ class ClockEstimate(namedtuple("ClockEstimate", ("offset_usec", "bound_usec",
 
     def device_to_host(self, device_usec):
         """One device timestamp read on the host clock, plus or minus the
-        bound: the offset is device minus host, so reading a device time back
-        subtracts it."""
+        bound: the offset is device minus host, so reading a device time
+        back subtracts it."""
         return device_usec - self.offset_usec
+
+    def host_to_device(self, host_usec):
+        """One host timestamp read on the device clock: the offset is
+        device minus host, so stamping a request adds it."""
+        return host_usec + self.offset_usec
 
 
 def estimate_offset(request_usec, reply_usec, device_nsec):
