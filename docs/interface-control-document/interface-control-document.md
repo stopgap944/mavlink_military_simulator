@@ -1082,6 +1082,16 @@ showed a few unread bytes and the startup run one misframed record
 unaffected; the open-time backlog of #38 is the standing explanation for this
 class.
 
+The same day, a direct CDC probe drove the selector-space pulls the Client
+never sends (`docs/evidence/client-sim/2026-12-06T21-25-58Z`, script included):
+a `PAYLOAD_RESOURCE` pull naming foreign `resource_id` 9 answered the pool —
+`ACCEPTED` with two reports, exactly the wildcard's answer — while a Stream
+rule on the same id answered `FAILED` and its removal `ACCEPTED`, as the
+pull-only deviation of §6 and §15 requires. `PAYLOAD_INHIBIT` pulls proved the
+§6 split live: the defined, never-raised fault record answered `ACCEPTED` with
+nothing sent; the raised link-loss record answered itself; an undefined id
+stayed `FAILED`.
+
 ## 18. Left open
 
 - Which operations each Inhibit record prevents, once a catalogue exists to say so. The gate is
