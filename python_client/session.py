@@ -68,6 +68,12 @@ def report_status(out, interface, exchanges, msg, requester, clock):
                                (msg.requester_system_id,
                                 msg.requester_component_id))
     if exchange is None:
+        interface.note_log(
+            "unmatched status: request %d %s %s from requester "
+            "sys %d comp %d" % (
+                msg.request_id, ops.stage_name(msg.stage),
+                ops.result_name(msg.result), msg.requester_system_id,
+                msg.requester_component_id))
         return
     note = exchanges.note_status(exchange, clock(), msg.stage, msg.result,
                                  msg.current_instance_epoch)
