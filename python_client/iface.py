@@ -244,29 +244,37 @@ def _function_lines(panels, view, now):
 
 
 def _exchange_lines(view):
+    """Always exactly three rows: the region keeps its size as the exchange
+    fills in, so a status never shifts the regions below it."""
     entries = view.exchanges.entries
     if not entries:
-        return ["nothing sent yet"]
-    exchange = entries[-1]
-    lines = ["%s payload %d function %d  request %d  epoch %s"
-             % (exchange.operation, exchange.payload_id,
-                exchange.function_id, exchange.request_id,
-                exchange.instance_epoch)]
-    if not exchange.statuses:
-        lines.append("awaiting acknowledgement")
-        return lines
-    ack = exchange.statuses[0]
-    lines.append("acknowledged %s  command to ack %.1f ms host-side"
-                 % (ack.stage, (ack.host_usec - exchange.command_usec) / 1e3))
-    latest = exchange.statuses[-1]
-    owner = refusal_owner(latest.result_code)
-    if owner is not None:
-        reads = ("refusal caused by this Client: " if owner == "client"
-                 else "refusal owed by the device: ")
-        lines.append("%s%s %s" % (reads, latest.stage, latest.result))
+        lines = ["nothing sent yet"]
     else:
-        lines.append("latest stage %s %s" % (latest.stage, latest.result))
-    return lines
+        exchange = entries[-1]
+        lines = ["%s payload %d function %d  request %d  epoch %s"
+                 % (exchange.operation, exchange.payload_id,
+                    exchange.function_id, exchange.request_id,
+                    exchange.instance_epoch)]
+        if not exchange.statuses:
+            lines.append("awaiting acknowledgement")
+        else:
+            ack = exchange.statuses[0]
+            lines.append(
+                "acknowledged %s  command to ack %.1f ms host-side"
+                % (ack.stage,
+                   (ack.host_usec - exchange.command_usec) / 1e3))
+            latest = exchange.statuses[-1]
+            owner = refusal_owner(latest.result_code)
+            if owner is not None:
+                reads = ("refusal caused by this Client: "
+                         if owner == "client"
+                         else "refusal owed by the device: ")
+                lines.append("%s%s %s" % (reads, latest.stage,
+                                          latest.result))
+            else:
+                lines.append("latest stage %s %s"
+                             % (latest.stage, latest.result))
+    return lines + [""] * (3 - len(lines))
 
 
 def _rate_lines(panels):
