@@ -27,6 +27,12 @@ link has no use for.
 
 There is no tc2 in this dialect, so exactly one device timestamp comes back per
 exchange and the answer is an offset plus a bound, never a bare offset.
+
+The burst is the window the best sample is picked out of. Each later exchange -
+an interval re-estimate or the operator's key - stands on its own with its own
+bound, so the printed offset can move and drift shows up instead of being
+assumed away by a sample that stopped representing the clock the moment it was
+taken.
 """
 import mavlink_military as mav
 from clock import best_estimate, estimate_offset
@@ -76,7 +82,7 @@ class Timesync:
         elif kind == self.KEY:
             self.key_requests += 1
         self._last_request_usec = now_usec
-        self._asked[marker] = now_usec
+        self._asked[marker] = (now_usec, kind)
         return mav.MAVLink_timesync_message(
             ts1=marker, tc1=0, target_system=target[0],
             target_component=target[1])
@@ -93,7 +99,11 @@ class Timesync:
             return False
         if (msg.target_system, msg.target_component) != tuple(self.requester):
             return False
-        sent_usec = self._asked.pop(msg.tc1)
+        sent_usec, kind = self._asked.pop(msg.tc1)
+        if kind != self.BURST:
+            # A later exchange stands on its own, with its own bound. Holding
+            # on to the sharpest sample forever is how drift gets assumed away.
+            self._samples = []
         self._samples.append(estimate_offset(sent_usec, now_usec, msg.ts1))
         self.estimate = best_estimate(self._samples)
         return True
@@ -142,6 +152,7 @@ def describe_estimate(estimate):
     """One estimate the way the operator reads it: offset with its bound, the
     spread beside it, every number host-side."""
     return ("clock offset %+.3f ms, bound +/- %.3f ms, spread %.3f ms over %d "
-            "exchanges (host-side)\n"
+            "exchange%s (host-side)\n"
             % (estimate.offset_usec / 1000.0, estimate.bound_usec / 1000.0,
-               estimate.spread_usec / 1000.0, estimate.samples))
+               estimate.spread_usec / 1000.0, estimate.samples,
+               "" if estimate.samples == 1 else "s"))
