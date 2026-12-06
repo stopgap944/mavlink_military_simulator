@@ -2,7 +2,10 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(teensy_mavlink)
 
-set(DIALECT_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/deps/generated/include/mavlink/v2.0)
+# The application sits beside python_client/ at the repository root, and the
+# dialect is generated once for both of them into deps/ up there.
+get_filename_component(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
+set(DIALECT_INCLUDE_DIR ${REPO_ROOT}/deps/generated/include/mavlink/v2.0)
 if(NOT EXISTS ${DIALECT_INCLUDE_DIR}/military/mavlink.h)
   message(FATAL_ERROR
     "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20.0)
 project(pgm_host_tests C)
 enable_testing()
 
-set(DIALECT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../deps/generated/include/mavlink/v2.0")
+set(DIALECT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../deps/generated/include/mavlink/v2.0")
 if(NOT EXISTS "${DIALECT_INCLUDE_DIR}/military/mavlink.h")
   message(FATAL_ERROR
     "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")

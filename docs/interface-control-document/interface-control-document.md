@@ -11,7 +11,8 @@ Replenishment, Instance, Inhibit record, Stream rule, Renewal duty, Manager epoc
 link, Safe separation timer, Fail-safe, Private function, Display label.
 
 Source of truth for behaviour is the payload manager core
-(`lib/payload_manager/payload_manager.h`, `lib/payload_manager/payload_manager.c`).
+(`payload_manager_firmware/lib/payload_manager/payload_manager.h`,
+`payload_manager_firmware/lib/payload_manager/payload_manager.c`).
 This document records what its fourteen implementation tickets
 decided; the bench captures that backed them are under
 `docs/evidence/generic-payload-manager/`. It also records what the
@@ -677,7 +678,7 @@ out whether a behaviour is a bug, a choice, or a rule.
   with the Renewal duty; what it does emit is a `FAILED` + `STALE_INSTANCE` status on the own key
   of any request the old Instance had accepted and not finished — `ACCEPTED`, `EXECUTING` or
   `CANCELLING` — which is never carried out on the replacement.
-- **Only the Teensy 4.0 has the storage carve.** `boards/teensy40.overlay` splits the 2 MB
+- **Only the Teensy 4.0 has the storage carve.** `payload_manager_firmware/boards/teensy40.overlay` splits the 2 MB
   external quad-SPI NOR (W25Q16, 4 KB erase blocks) — the chip the firmware executes from —
   into `application` (`0x0`–`0x1c0000`) and `settings` (`0x1c0000`, 256 KB), the latter chosen
   as `zephyr,settings-partition`, with ZMS as the settings backend over the flash map. The
@@ -1010,7 +1011,7 @@ off); evidence in `docs/evidence/generic-payload-manager/bench-capture-signing.m
   answered `COMPLETED / SUCCESS` — while **an unsigned pull of the same report is dropped without
   even a `COMMAND_ACK`**, which is the dialect's rule in §5 and §14 rather than a preference;
 - `SETUP_SIGNING` is accepted unsigned, so the handshake itself needs no prior key on the wire;
-- the key in this capture is thirty-two zero bytes, because `bench_secret_key` (`src/main.c:103`)
+- the key in this capture is thirty-two zero bytes, because `bench_secret_key` (`payload_manager_firmware/src/main.c:103`)
   is left for the integrator to fill. That makes it a proof of the wire mechanism, not of key
   distribution, which §15 already keeps out of scope.
 

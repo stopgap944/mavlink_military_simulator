@@ -22,7 +22,7 @@ before its report are things the diagrams drew, not things the protocol demands.
 exactly: Payload Manager, Payload, Function, Mode, Client, Activation, Replenishment, Instance,
 Inhibit record, Stream rule, Renewal duty, Manager epoch, Safe separation timer, Fail-safe.
 `docs/adr/0001`–`0007` for the seven decisions worth defending, each with what it forecloses.
-`tests/*.c` for executable examples of every request and refusal shape — cheaper to read than to
+`payload_manager_firmware/tests/*.c` for executable examples of every request and refusal shape — cheaper to read than to
 reconstruct from a log. And `docs/evidence/generic-payload-manager/bench-capture-*` for the six hardware
 runs this guide's examples were taken from — bomb, firearm, dropper, fault, signing and a power pull,
 four of them written up in markdown with the logs beside them and the other two as logs.

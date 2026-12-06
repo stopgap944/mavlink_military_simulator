@@ -13,7 +13,7 @@
 #
 # The generated tree is not committed. The build adds the output root to its
 # include path, so DIALECT_OUT below and DIALECT_INCLUDE_DIR in CMakeLists.txt and
-# tests/CMakeLists.txt must name the same directory.
+# payload_manager_firmware/tests/CMakeLists.txt must name the same directory.
 #
 # Provenance (re-checkable): both pins are recorded below and verified against the
 # actual checkouts before generating. Override the check with

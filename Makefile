@@ -1,5 +1,10 @@
 # Build entry point for teensy_mavlink.
 #
+# Two applications sit side by side at the root: payload_manager_firmware (the
+# Zephyr image for the device) and python_client (the Bench Client). deps,
+# docs and scripts are shared by both - the dialect is generated once and
+# reaches the C headers and the Python module from the same pinned definitions.
+#
 #   make dialect   generate the MAVLink-M headers from the pinned definition
 #   make test      compile and run the host test binary (needs the headers)
 #   make python-deps  create the pinned venv for the Python client simulator
@@ -24,6 +29,7 @@ export ZEPHYR_TOOLCHAIN_VARIANT ?= zephyr
 export ZEPHYR_SDK_INSTALL_DIR   ?= $(HOME)/zephyr-sdk-1.0.1
 
 BUILD_ROOT ?= $(CURDIR)/build
+FW_DIR       ?= payload_manager_firmware
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
 PYTHON_DIALECT_FLAG := python_client/src/bench_client/mavlink_military.py
 
@@ -39,7 +45,7 @@ $(DIALECT_FLAG):
 	PYMAVLINK_PYTHON=$(PYMAVLINK_PYTHON) ./scripts/generate_dialect.sh
 
 test: $(DIALECT_FLAG)
-	cmake -S tests -B $(BUILD_ROOT)/host-test
+	cmake -S $(FW_DIR)/tests -B $(BUILD_ROOT)/host-test
 	cmake --build $(BUILD_ROOT)/host-test
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
 
@@ -68,13 +74,13 @@ python-run: $(PYTHON_DIALECT_FLAG)
 	cd python_client && PYTHONPATH=src $(PYCLIENT_PYTHON) -m bench_client
 
 teensy40: $(DIALECT_FLAG)
-	$(WEST) build -b teensy40 -d $(BUILD_ROOT)/teensy40 --pristine=always
+	$(WEST) build -b teensy40 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy40 --pristine=always
 
 teensy41: $(DIALECT_FLAG)
-	$(WEST) build -b teensy41 -d $(BUILD_ROOT)/teensy41 --pristine=always
+	$(WEST) build -b teensy41 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy41 --pristine=always
 
 nucleo: $(DIALECT_FLAG)
-	$(WEST) build -b nucleo_f103rb -d $(BUILD_ROOT)/nucleo_f103rb --pristine=always
+	$(WEST) build -b nucleo_f103rb -s $(FW_DIR) -d $(BUILD_ROOT)/nucleo_f103rb --pristine=always
 
 boards: teensy41 nucleo
 

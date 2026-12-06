@@ -1,0 +1,5 @@
+{"metric": "discovery", "rung": 1, "metadata": "silent", "descriptor_revision": null, "catalogue_state": null, "function_count": 1}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INFO", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796585667931980, "last_report_host_usec": 1796585667931980}
+{"metric": "census", "kind": "HEARTBEAT", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_INFO", "count": 1}
+{"metric": "unread_bytes", "bytes": 0, "refusals": 0}
