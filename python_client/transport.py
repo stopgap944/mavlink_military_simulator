@@ -18,6 +18,8 @@ network with no serial cable (story 45):
 Nothing named keeps the serial node auto-discovery at the default baud.
 """
 import glob
+import queue
+import threading
 from collections import namedtuple
 
 PORT_GLOB = "/dev/cu.usbmodem*"
@@ -236,3 +238,50 @@ class TCPLink:
 
     def close(self):
         self._socket.close()
+
+
+class ThreadedReaderLink:
+    """The real Bench link's two threads in one wrapper: a reader thread
+    takes frames off the wrapped link and puts them on a queue, and the
+    run's own thread reads keys, applies the queue, and owns every send.
+    A send lock guards the wrapped link so a keystroke can never
+    interleave with a report mid-frame.
+
+    The wrapper lives outside the session seam: a seam test hands the run
+    a fake link directly and never sees the thread, the queue or the
+    lock. read() answers from the queue and reports idle - None - when
+    the queue has held nothing for its own short timeout, which is what
+    keeps the run's loop stepping while the link is quiet."""
+
+    def __init__(self, inner, idle_timeout_sec=0.05):
+        self._inner = inner
+        self._idle_timeout_sec = idle_timeout_sec
+        self._frames = queue.Queue()
+        self._send_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._reader = threading.Thread(target=self._read_loop,
+                                        daemon=True)
+        self._reader.start()
+
+    def _read_loop(self):
+        while not self._stop.is_set():
+            chunk = self._inner.read()
+            if chunk is not None:
+                self._frames.put(chunk)
+            else:
+                self._stop.wait(0.001)
+
+    def read(self):
+        try:
+            return self._frames.get(timeout=self._idle_timeout_sec)
+        except queue.Empty:
+            return None
+
+    def write(self, frame):
+        with self._send_lock:
+            self._inner.write(frame)
+
+    def close(self):
+        self._stop.set()
+        self._reader.join(timeout=1.0)
+        self._inner.close()

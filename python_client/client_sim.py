@@ -89,8 +89,12 @@ def main(argv=None, out=None, is_terminal=None, link=None, keys=None,
 
     if link is None:
         try:
-            link = transport.open_connection(args.connection or args.port,
-                                             args.baud, opener)
+            # A real Bench link runs the spec's two threads: this reader
+            # thread takes frames off it, and the run's thread owns every
+            # send behind the wrapper's lock.
+            link = transport.ThreadedReaderLink(
+                transport.open_connection(args.connection or args.port,
+                                          args.baud, opener))
         except (transport.LinkNotFound, transport.LinkBusy) as exc:
             out.write("%s\n" % exc)
             return 1
