@@ -2,13 +2,20 @@
 #
 #   make dialect   generate the MAVLink-M headers from the pinned definition
 #   make test      compile and run the host test binary (needs the headers)
+#   make python-deps  create the pinned venv for the Python client simulator
+#   make python-dialect  regenerate the Python dialect module from the same
+#                        pinned definitions the C headers come from
+#   make python-test run the Python suite (standard library runner), alongside
+#                        the host suites rather than inside them
 #   make teensy40  cross-build for the Teensy 4.0
 #   make boards    cross-build for the other supported boards (teensy41, nucleo)
 #   make all       dialect + test + teensy40 + boards
 #
 # Override the build tree location with BUILD_ROOT=<dir>.
+# Override the client simulator interpreter with PYCLIENT_PYTHON=<dir>.
 
 PYMAVLINK_PYTHON ?= /opt/homebrew/Caskroom/miniconda/base/bin/python
+PYCLIENT_PYTHON  ?= $(CURDIR)/python_client/.client_venv/bin/python
 WEST             ?= $(HOME)/zephyrproject/.venv/bin/west
 export ZEPHYR_BASE              ?= $(HOME)/zephyrproject/zephyr
 export ZEPHYR_TOOLCHAIN_VARIANT ?= zephyr
@@ -16,8 +23,9 @@ export ZEPHYR_SDK_INSTALL_DIR   ?= $(HOME)/zephyr-sdk-1.0.1
 
 BUILD_ROOT ?= $(CURDIR)/build
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
+PYTHON_DIALECT_FLAG := python_client/mavlink_military.py
 
-.PHONY: all dialect test teensy40 teensy41 nucleo boards clean
+.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 nucleo boards clean
 
 all: dialect test teensy40 boards
 
@@ -32,6 +40,23 @@ test: $(DIALECT_FLAG)
 	cmake -S tests -B $(BUILD_ROOT)/host-test
 	cmake --build $(BUILD_ROOT)/host-test
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
+
+# One venv, pinned by python_client/requirements.txt; the interpreter the
+# suite and the generator both run on.
+python-deps:
+	python3 -m venv python_client/.client_venv
+	python_client/.client_venv/bin/pip install -r python_client/requirements.txt
+
+python-dialect:
+	PYMAVLINK_PYTHON=$(PYCLIENT_PYTHON) ./scripts/generate_python_dialect.sh
+
+# Regenerate when the module is absent; the script is the single source of
+# truth, same as the C headers above.
+$(PYTHON_DIALECT_FLAG):
+	PYMAVLINK_PYTHON=$(PYCLIENT_PYTHON) ./scripts/generate_python_dialect.sh
+
+python-test: $(PYTHON_DIALECT_FLAG)
+	cd python_client && $(PYCLIENT_PYTHON) -m unittest
 
 teensy40: $(DIALECT_FLAG)
 	$(WEST) build -b teensy40 -d $(BUILD_ROOT)/teensy40 --pristine=always
