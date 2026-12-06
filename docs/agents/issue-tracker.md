@@ -1,11 +1,11 @@
 # Issue tracker: GitHub Issues
 
-Issues are GitHub issues on `stopgap944/teensy_mavlink`. `gh` is authenticated for it. Specs and working
+Issues are GitHub issues on `stopgap944/mavlink_military_simulator`. `gh` is authenticated for it. Specs and working
 notes stay as local markdown under `.scratch/`.
 
 ## Conventions
 
-- **Issue**: one unit of work. Reference it as `stopgap944/teensy_mavlink#12`, or `#12` inside this repo.
+- **Issue**: one unit of work. Reference it as `stopgap944/mavlink_military_simulator#12`, or `#12` inside this repo.
 - **Triage state**: a label. `triage-labels.md` maps the five canonical roles to the label strings, and all
   five exist on this repo. `conformance` marks an issue about the payload protocol's own rules.
 - **Spec**: local, at `.scratch/<feature-slug>/spec.md`. The issue body names that path.
@@ -18,14 +18,14 @@ notes stay as local markdown under `.scratch/`.
 
 Create one issue, with exactly one triage label and one type label:
 
-    gh issue create -R stopgap944/teensy_mavlink --title "..." \
+    gh issue create -R stopgap944/mavlink_military_simulator --title "..." \
       --label conformance --label ready-for-agent --body-file - <<'EOF'
     ...
     EOF
 
 ## When a skill says "fetch the relevant ticket"
 
-    gh issue view <n> -R stopgap944/teensy_mavlink --comments
+    gh issue view <n> -R stopgap944/mavlink_military_simulator --comments
 
 An argument that reads as a path is a file: the specs and the pre-move tickets live under `.scratch/`.
 

@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-GitHub issues on `stopgap944/teensy_mavlink`. Specs and working notes are local markdown under
+GitHub issues on `stopgap944/mavlink_military_simulator`. Specs and working notes are local markdown under
 `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
