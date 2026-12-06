@@ -138,6 +138,18 @@ def report_valid_usec(msg):
     return msec * 1000 if msec else None
 
 
+def report_reading_usec(msg, estimate, arrived_usec):
+    """The time a report is aged from. The client guide's section 9 obliges
+    a Client to age reports from `observation_time_usec` on the
+    instance-monotonic basis: with a clock estimate the observation time
+    reads back onto the host clock through it. Without one there is nothing
+    to convert by, and the age falls back to host arrival."""
+    observed = getattr(msg, "observation_time_usec", None)
+    if estimate is None or not observed:
+        return arrived_usec
+    return estimate.device_to_host(observed)
+
+
 def report_status(log, interface, exchanges, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
     it on the host clock, print it, and hand the line to the exchange log.
@@ -271,8 +283,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             interface.note_device_heartbeat(now)
         elif kind in REPORT_KINDS:
             cadence.note(kind, now)
-            interface.note_report(kind, now, row=report_row(msg),
-                                  valid_usec=report_valid_usec(msg))
+            interface.note_report(
+                kind, report_reading_usec(msg, clock_sync.estimate, now),
+                row=report_row(msg), valid_usec=report_valid_usec(msg))
         if watching and kind in DISCOVERY_WATCH_KINDS:
             watch_for_change(msg)
         if kind == "PAYLOAD_INFO":
@@ -321,6 +334,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     watching = False
     seen_payloads = set()
     last_epoch = {}
+    last_sequence = {}
 
     def request_discovery(cause, reads, key=None, trigger=None):
         nonlocal rediscovery
@@ -355,13 +369,19 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     def watch_for_change(msg):
         """The two readings that rebuild the catalogue on their own, checked
-        against what the Client held before the frame was folded in."""
+        against what the Client held before the frame was folded in. A
+        restarted report_sequence means a new Instance - guide obligation
+        10 - so it moves the catalogue the same way an epoch move does."""
         nonlocal rediscovery
         payload_id = msg.payload_id
         row = (payload_id, msg.function_id)
         epoch = msg.instance_epoch
         previous_epoch = last_epoch.get(row)
         last_epoch[row] = epoch or previous_epoch
+        sequence = getattr(msg, "report_sequence", None)
+        previous_sequence = last_sequence.get(row) if sequence else None
+        if sequence:
+            last_sequence[row] = sequence
         if rediscovery is not None:
             return
         if previous_epoch and epoch and epoch != previous_epoch:
@@ -369,6 +389,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 "instance-epoch",
                 "payload %d function %d Instance epoch moved %d -> %d"
                 % (payload_id, msg.function_id, previous_epoch, epoch),
+                trigger=msg)
+        elif previous_sequence and sequence \
+                and sequence < previous_sequence:
+            request_discovery(
+                "report-sequence",
+                "payload %d function %d report_sequence restarted %d -> %d "
+                "- a restarted sequence means a new Instance"
+                % (payload_id, msg.function_id, previous_sequence, sequence),
                 trigger=msg)
         elif payload_id not in seen_payloads:
             seen_payloads.add(payload_id)
