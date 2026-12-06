@@ -30,8 +30,9 @@ Assertions, all of which must hold for the step:
     refusal=device       the run was refused and reads as owed by the device
 
 The first step with an unmet assertion stops the run, and the exit status is
-non-zero so a regression cannot hide in a log. This is the syntax; wiring it
-onto the command line is the modes ticket.
+non-zero so a regression cannot hide in a log. A link that delivered nothing
+is a failure of the same kind: a replay over a silent Bench link proves
+nothing.
 """
 from collections import namedtuple
 
@@ -148,11 +149,23 @@ class Checker:
 
 def run(link, lines, clock=None, out=None, run_dir=None,
         sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
-        interface=None):
-    """Run one key script through the session seam and hand back its result."""
+        interface=None, commentary=None):
+    """Run one key script through the session seam and hand back its result.
+
+    A replay proves something only if the Bench link answered: a run whose
+    every expectation held over a link that delivered nothing is a failure,
+    not a pass.
+    """
     script_text = lines if isinstance(lines, str) else "\n".join(lines)
     steps = load(script_text)
     checker = Checker(steps, out)
-    return session.run(link=link, keys=[step.key for step in steps],
-                       clock=clock, out=out, run_dir=run_dir, sys_id=sys_id,
-                       comp_id=comp_id, interface=interface, observe=checker)
+    result = session.run(link=link, keys=[step.key for step in steps],
+                         clock=clock, out=out, run_dir=run_dir,
+                         sys_id=sys_id, comp_id=comp_id, interface=interface,
+                         observe=checker, commentary=commentary)
+    if result.silent:
+        out.write("script run not proved: nothing arrived on the Bench "
+                  "link\n")
+        if result.exit_status == 0:
+            return result._replace(exit_status=1)
+    return result

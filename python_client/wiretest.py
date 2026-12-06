@@ -19,6 +19,17 @@ def from_device(msg, v1=False):
     return bytes(msg.pack(dev, force_mavlink1=v1))
 
 
+def unknown_frame(message_id=3, payload=b"\x01\x02\x03", sys_id=DEV_SYS,
+                  comp_id=DEV_COMP, sequence=7):
+    """A v2 frame carrying a message id this dialect does not define, hand
+    built rather than packed: no crc_extra is known for an id the dialect has
+    no row for, so the parser hands it up as an unread message.
+    """
+    return bytes([mav.PROTOCOL_MARKER_V2, len(payload), 0, 0, sequence,
+                  sys_id, comp_id, message_id & 0xFF,
+                  (message_id >> 8) & 0xFF, 0]) + payload + bytes([0, 0])
+
+
 def decode(frames):
     parser = mav.MAVLink(None, srcSystem=1, srcComponent=0)
     decoded = []
