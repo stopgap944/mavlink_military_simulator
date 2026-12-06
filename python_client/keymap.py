@@ -7,10 +7,15 @@ ladder: `z` replays the last operation naming Instance epoch zero, which the
 manager refuses STALE_INSTANCE, and `n` replays it naming Payload 0, a Payload
 that cannot exist, which the manager refuses INVALID_TARGET.
 
-The dash space is reserved for the report-kind toggles and is unassigned
-here, so no other meaning is claimed for it.
+`r` cycles the periodic state rate through the ladder, which is why there is
+no numeric entry and no line editor, and `d` rebuilds the catalogue from the
+wire after a different payload has been plugged in. The dash space belongs to
+the report-kind toggles: one letter per report kind, each installing or
+removing that kind's own Stream rule.
 """
 from collections import namedtuple
+
+from streams import TOGGLE_KEYS
 
 Action = namedtuple("Action", ("kind", "operand"))
 
@@ -20,6 +25,8 @@ KEYS = {"q": Action("quit", None),
         "p": Action("cycle-payload", None),
         "f": Action("freeze", None),
         "t": Action("timesync", None),
+        "r": Action("state-rate", None),
+        "d": Action("re-discover", None),
         "X": Action("cancel", None),
         "z": Action("stale-epoch", None),
         "n": Action("impossible-target", None)}
@@ -36,7 +43,7 @@ def lookup(key):
     if len(key) == 1 and key in "0123456789":
         return Action("select", 10 if key == "0" else int(key))
     if len(key) == 2 and key.startswith("-"):
-        return Action("report-toggle", key[1])
+        return Action("report-toggle", TOGGLE_KEYS.get(key[1]))
     return None
 
 
@@ -51,22 +58,25 @@ LEGEND = (
     ("X", "cancel the running request"),
     ("z", "replay the last operation naming Instance epoch zero"),
     ("n", "replay the last operation on a Payload that cannot exist"),
+    ("r", "cycle the periodic state rate through 50, 25, 10, 1 hertz"),
+    ("-i", "toggle the PAYLOAD_INFO Stream rule and its panel"),
+    ("-r", "toggle the PAYLOAD_RESOURCE Stream rule and its panel"),
+    ("-n", "toggle the PAYLOAD_INHIBIT Stream rule and its panel"),
+    ("-m", "toggle the PAYLOAD_MEASUREMENT Stream rule and its panel"),
+    ("d", "re-discover the Payloads and Functions from the wire"),
     ("f", "freeze the display - the recording keeps running"),
     ("t", "re-request the clock offset at a moment you choose"),
     ("q", "end the run"),
 )
 
-RESERVED_LEGEND = ("-<key>", "reserved for the report-kind toggles")
-
 
 def legend():
     """The key legend, so the tool can be driven without reading its source.
 
-    The dash line names the space without assigning it: the report-kind
-    toggles that fill it arrive with the Stream rules ticket.
+    The dash lines are the report-kind toggles: each one installs or removes
+    its own Stream rule and adds or removes its own panel.
     """
     lines = ["key legend"]
     for key, meaning in LEGEND:
         lines.append("  %-5s %s" % (key, meaning))
-    lines.append("  %-5s %s" % RESERVED_LEGEND)
     return "\n".join(lines) + "\n"

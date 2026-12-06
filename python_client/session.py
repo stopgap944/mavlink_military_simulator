@@ -16,6 +16,7 @@ from keymap import lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
+from streams import (StreamRules, interval_usec, next_rate, rule_command)
 from timesync import Timesync, describe_estimate
 
 DEFAULT_SYS_ID = 1
@@ -124,6 +125,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     sent = []
     warned_kinds = set()
     exchanges = Exchanges()
+    rules = StreamRules()
     requester = (sys_id, comp_id)
     clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
@@ -252,6 +254,18 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         out.write("send TIMESYNC request marker %d\n" % request.ts1)
         send(request, key=key)
 
+    def press_state_rate(key):
+        """Print the rung of the rate ladder about to go out, then put one
+        Stream rule on the wire. The ladder is why there is no numeric entry:
+        one press, one rule, no line editor."""
+        rate = next_rate(rules.hertz("PAYLOAD_STATE"))
+        interval = interval_usec(rate)
+        out.write("set state Stream rule to %d Hz  interval %d us\n"
+                  % (rate, interval))
+        rule = rules.install("PAYLOAD_STATE", interval)
+        pending.append(("stream rule", "PAYLOAD_STATE"))
+        send(rule_command(rule, target()), key=key)
+
     def press_operation(key, operation, payload_id=None, epoch=None):
         """Print what is about to go out, then put one request on the wire."""
         row = controls.selected()
@@ -340,6 +354,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                     out.write("display running again\n")
             elif action.kind == "timesync":
                 press_timesync(key)
+            elif action.kind == "state-rate":
+                press_state_rate(key)
             elif action.kind == "report-toggle":
                 out.write("report-kind toggle -%s is reserved, not assigned "
                           "yet\n" % action.operand)
