@@ -3,6 +3,7 @@ draws follow the injected clock, never the frame count - while the raw
 record keeps every frame at full rate. The clock is walked, so the bound
 is asserted, not measured.
 """
+import io
 import json
 import os
 import tempfile
@@ -35,7 +36,7 @@ def flood_run(at):
     with tempfile.TemporaryDirectory() as run_dir:
         session.run(link=ScheduledLink(flooded_inbound(), at, clock),
                     keys=(session.WAIT,) * FRAMES, clock=clock,
-                    out=open(os.devnull, "w"), run_dir=run_dir,
+                    out=io.StringIO(), run_dir=run_dir,
                     interface=panels)
         with open(os.path.join(run_dir, "events.jsonl")) as fh:
             events = [json.loads(line) for line in fh]
