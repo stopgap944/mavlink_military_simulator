@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Generate the MAVLink-M Python dialect module from the pinned dialect definitions.
+#
+# Sibling of generate_dialect.sh: same two pinned definition checkouts, same
+# provenance pins, same staging trick for the <include>common.xml</include>.
+# The C build reads the C headers; the Python client reads the module produced
+# here. The dialect is generated output either way: never vendored.
+#
+# The module is not committed (python_client/* in .gitignore re-ignores it),
+# so a clean clone runs this one command before the Python suite.
+#
+# Usage: ./scripts/generate_python_dialect.sh
+# Env:   PYMAVLINK_PYTHON  python with pymavlink (default below)
+#        DEPS_ROOT         definitions root (default <repo>/deps; a fresh
+#                          worktree has empty submodule dirs, point this at a
+#                          checkout that has them)
+#        PYTHON_DIALECT_OUT  output module base path without .py
+#                          (default python_client/mavlink_military)
+#        ALLOW_UNPINNED_DIALECT=1  proceed despite a pin mismatch
+set -euo pipefail
+
+PINNED_MILITARY_COMMIT="6375c3447c08ee41efc4803d4533af6d64478c8c"
+PINNED_MILITARY_BLOB="f2398fd6aa7354c1e126bf2404cd69d93019ff56"
+
+# mavlink/mavlink is the mainline standard half. Pinned to its master as of the
+# base swap; the hash is of message_definitions/v1.0/common.xml, the file the
+# military dialect includes.
+PINNED_MAVLINK_COMMIT="4e2d89b80930fcf03b5f55b50adffa43547e1157"
+PINNED_MAVLINK_BLOB="241061a383bf9de7d00504b87f1ba21a334b8842"
+
+PYMAVLINK_PYTHON="${PYMAVLINK_PYTHON:-/opt/homebrew/Caskroom/miniconda/base/bin/python}"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+deps_root="${DEPS_ROOT:-$repo_root/deps}"
+military_dir="$deps_root/mavlink-military"
+mavlink_dir="$deps_root/mavlink"
+std_dir="$mavlink_dir/message_definitions/v1.0"
+out_base="${PYTHON_DIALECT_OUT:-$repo_root/python_client/mavlink_military}"
+
+# --- verify each half's provenance against its pinned commit and definition ---
+verify_pin() {
+  local label="$1" dir="$2" file="$3" want_commit="$4" want_blob="$5"
+  if [ ! -d "$dir/.git" ] && [ ! -f "$dir/.git" ]; then
+    echo "error: $label not checked out at $dir." >&2
+    echo "       Run: git submodule update --init ${dir#"$repo_root"/}" >&2
+    echo "       Or, in a worktree with empty submodule dirs: DEPS_ROOT=<checkout>/deps" >&2
+    exit 1
+  fi
+  local actual_commit actual_blob
+  actual_commit="$(git -C "$dir" rev-parse HEAD)"
+  actual_blob="$(git -C "$dir" hash-object "$file")"
+  if [ "$actual_commit" != "$want_commit" ]; then
+    echo "error: $label is at $actual_commit, not the pinned $want_commit." >&2
+    echo "       Run: git -C ${dir#"$repo_root"/} checkout $want_commit" >&2
+    [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
+  fi
+  if [ "$actual_blob" != "$want_blob" ]; then
+    echo "error: $label/$file hashes to $actual_blob, not the pinned $want_blob." >&2
+    [ "${ALLOW_UNPINNED_DIALECT:-0}" = "1" ] || exit 1
+  fi
+  echo "$label provenance OK: commit $actual_commit, $file blob $actual_blob"
+}
+
+verify_pin "Military dialect" "$military_dir" "military.xml" \
+  "$PINNED_MILITARY_COMMIT" "$PINNED_MILITARY_BLOB"
+verify_pin "Mainline standard half" "$mavlink_dir" \
+  "message_definitions/v1.0/common.xml" "$PINNED_MAVLINK_COMMIT" "$PINNED_MAVLINK_BLOB"
+
+if ! command -v "$PYMAVLINK_PYTHON" >/dev/null 2>&1; then
+  echo "error: python not found: $PYMAVLINK_PYTHON (set PYMAVLINK_PYTHON)." >&2
+  exit 1
+fi
+
+# --- stage so military.xml's <include>common.xml</include> resolves ---
+# The mainline checkout carries its own message_definitions/v1.0/military.xml, the
+# old upstream military dialect, which is not this project's dialect: the
+# Dronecode definition is copied last so it is the one that wins.
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+cp "$std_dir"/*.xml "$stage"/
+cp "$military_dir"/military.xml "$stage"/
+
+mkdir -p "$(dirname "$out_base")"
+"$PYMAVLINK_PYTHON" -m pymavlink.tools.mavgen \
+  --lang=Python --wire-protocol=2.0 --strict-units \
+  --output="$out_base" \
+  "$stage/military.xml" >/dev/null
+
+if [ ! -f "$out_base.py" ]; then
+  echo "error: generation did not produce $out_base.py." >&2
+  exit 1
+fi
+
+echo "Generated Python dialect module: $out_base.py"

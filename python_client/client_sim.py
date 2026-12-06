@@ -1,50 +1,57 @@
-import sys, threading, time
-from pymavlink import mavutil
-from pymavlink.dialects.v10.all import *
-import mavlink_military
+#!/usr/bin/env python3
+"""Bench Client simulator entry point.
 
-mavutil.mavlink = mavlink_military
-teensy = "serial:///dev/tty.usbmodem21213401:115200"
-send_lock = threading.Lock()
+Point it at a connection and it greets the device, runs the dialect's
+discovery sequence, and prints the Payloads and Functions the device
+advertises under their Display labels. The session seam lives in session.py;
+this file only turns arguments into a link and a run.
+"""
+import argparse
+import sys
 
-def send_heartbeat(source):
-    period = 1 # 1 Hz
-    next_time = time.monotonic() + period
+import session
+import transport
 
-    while True:
-        with send_lock:
-            source.mav.heartbeat_send(MAV_TYPE_QUADROTOR,
-                MAV_AUTOPILOT_GENERIC, MAV_MODE_FLAG_STABILIZE_ENABLED | MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
-                2, MAV_STATE_ACTIVE )
 
-        current_time = time.monotonic()
-        wait_time = next_time - current_time
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="MAVLink-M Bench Client simulator.")
+    parser.add_argument("--port", default=None,
+                        help="Bench link node (default: globbed from "
+                             "/dev/cu.usbmodem*)")
+    parser.add_argument("--baud", type=int, default=transport.DEFAULT_BAUD)
+    parser.add_argument("--sys", type=int, default=session.DEFAULT_SYS_ID,
+                        help="system id for every frame this Client sends")
+    parser.add_argument("--comp", type=int,
+                        default=session.DEFAULT_COMP_ID,
+                        help="component id; override it so two simulators "
+                             "can coexist on one link")
+    parser.add_argument("--run-dir", default=None,
+                        help="run artifact directory (default: stamped at "
+                             "start under docs/evidence/client-sim)")
+    parser.add_argument("--script", default=None,
+                        help="key script file, one key press per line")
+    args = parser.parse_args(argv)
 
-        if wait_time > 0:
-            time.sleep(wait_time)
+    try:
+        port = args.port or transport.discover_port()
+        link = transport.open_port(port, args.baud)
+    except (transport.LinkNotFound, transport.LinkBusy) as exc:
+        print(exc)
+        return 1
 
-        next_time += period
+    keys = ()
+    if args.script:
+        with open(args.script) as fh:
+            keys = [line.strip() for line in fh if line.strip()]
+    try:
+        result = session.run(link=link, keys=keys, out=sys.stdout,
+                             run_dir=args.run_dir, sys_id=args.sys,
+                             comp_id=args.comp)
+    finally:
+        link.close()
+    return result.exit_status
 
-try:
-    pld_manager = mavutil.mavlink_connection(teensy, baud=115200,
-        source_system=1,
-        source_component=mavutil.mavlink.MAV_COMP_ID_AUTOPILOT1)
 
-    t = threading.Thread(target=send_heartbeat, args=(pld_manager,))
-    t.start()
-
-    result = pld_manager.wait_heartbeat(timeout=10)
-
-    if result is not None:
-
-        while True:
-            pass
-
-    else:
-        raise RuntimeError("heartbeat not found")
-
-except RuntimeError as e:
-    print(e)
-
-finally:
-    t.join()
+if __name__ == "__main__":
+    sys.exit(main())

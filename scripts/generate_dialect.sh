@@ -36,8 +36,11 @@ PINNED_MAVLINK_BLOB="241061a383bf9de7d00504b87f1ba21a334b8842"
 PYMAVLINK_PYTHON="${PYMAVLINK_PYTHON:-/opt/homebrew/Caskroom/miniconda/base/bin/python}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-military_dir="$repo_root/deps/mavlink-military"
-mavlink_dir="$repo_root/deps/mavlink"
+# A fresh worktree has empty submodule dirs; DEPS_ROOT points at a checkout
+# that has them (the main checkout) without symlinking anything into the worktree.
+deps_root="${DEPS_ROOT:-$repo_root/deps}"
+military_dir="$deps_root/mavlink-military"
+mavlink_dir="$deps_root/mavlink"
 std_dir="$mavlink_dir/message_definitions/v1.0"
 out_dir="${DIALECT_OUT:-$repo_root/deps/generated/include/mavlink/v2.0}"
 

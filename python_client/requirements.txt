@@ -1,0 +1,6 @@
+# Python client simulator dependencies, pinned.
+# pymavlink supplies mavgen (the dialect generator); the client itself runs on
+# the generated mavlink_military module plus pyserial for the Bench link.
+# Install with: make python-deps
+pymavlink==2.4.50
+pyserial==3.5
