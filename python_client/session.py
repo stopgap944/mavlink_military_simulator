@@ -231,10 +231,18 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     recorder = Recorder(run_dir, clock)
     mav_out = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     parser = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
+    # Refuse a garbled frame and carry on reading, rather than raising out of
+    # the run and leaving the next good frame in a dirty buffer.
+    parser.robust_parsing = True
     catalogue = Catalogue()
     census = Census()
     sent = []
     warned_kinds = set()
+    # A live Bench link puts bytes on the wire that are not a frame - a CDC
+    # backlog on open, a frame torn across two reads. The parser refuses them;
+    # a refused chunk is recorded raw so a later re-decode can still read it,
+    # and the run goes on rather than ending on one garbled frame.
+    unread = {"bytes": 0, "refusals": 0, "warned": False}
     exchanges = Exchanges()
     rules = StreamRules()
     cadence = Cadence()
@@ -434,14 +442,35 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         for rule in rules.reinstall_list():
             send_rule(rule_command(rule, target()), rule.kind)
 
+    def note_unread(data, reason):
+        """Take a run of bytes the parser could not read as a frame.
+
+        The count and the raw bytes matter; the warning is said once so a
+        broken link does not shout on every chunk."""
+        unread["bytes"] += len(data)
+        unread["refusals"] += 1
+        if not unread["warned"]:
+            unread["warned"] = True
+            log.write("warning: unread bytes on the Bench link: %s\n" % reason)
+        recorder.event("rx", frame=data, kind="UNREAD")
+
     def pump(answered=False):
         while True:
             chunk = link.read()
             if chunk is None:
                 finish_rediscovery()
                 return
-            for msg in parser.parse_buffer(bytes(chunk)) or []:
+            chunk = bytes(chunk)
+            try:
+                parsed = parser.parse_buffer(chunk) or []
+            except mav.MAVError as exc:
+                note_unread(chunk, exc)
+                continue
+            for msg in parsed:
                 kind = msg.get_type()
+                if kind == "BAD_DATA":
+                    note_unread(bytes(msg.data), msg.reason)
+                    continue
                 if device[0] is None:
                     device[0] = (msg.get_srcSystem(), msg.get_srcComponent())
                 if msg.get_msgbuf()[0] == mav.PROTOCOL_MARKER_V1 and \
@@ -700,6 +729,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         recorder.metric(cadence_row)
     for kind, count in sorted(census.counts().items()):
         recorder.metric({"metric": "census", "kind": kind, "count": count})
+    recorder.metric({"metric": "unread_bytes", "bytes": unread["bytes"],
+                     "refusals": unread["refusals"]})
     if clock_sync.estimate is None:
         log.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():
@@ -708,6 +739,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     report.write("%s\n" % CENSUS_HEADER)
     for line in census.lines():
         report.write("%s\n" % line)
+    if unread["refusals"]:
+        report.write("unread bytes: %d in %d refusals\n"
+                     % (unread["bytes"], unread["refusals"]))
     frames_in = census.total()
     report.write("%s\n" % summary_line(presses, exchanges, clock_sync,
                                        frames_in, device[0]))

@@ -37,17 +37,19 @@ class Recorder:
         self._events = open(os.path.join(self.path, "events.jsonl"), "w")
         self._metrics = open(os.path.join(self.path, "metrics.jsonl"), "w")
 
-    def event(self, direction, msg=None, frame=b"", key=None):
+    def event(self, direction, msg=None, frame=b"", key=None, kind=None):
         self._seq += 1
         fields = None
         if msg is not None:
             fields = msg.to_dict()
             fields.pop("mavpackettype", None)
+        if kind is None and msg is not None:
+            kind = msg.get_type()
         row = {
             "seq": self._seq,
             "t_usec": self._clock(),
             "dir": direction,
-            "msg": msg.get_type() if msg is not None else None,
+            "msg": kind,
             "key": key,
             "fields": fields,
             "hex": bytes(frame).hex(),
