@@ -1,7 +1,7 @@
 # Bench capture — bomb run (ticket 13)
 
 Evidence for ticket 13 (bench-link verification). A capture of the bench link is
-compared against the intended wire surface of `docs/interface-control-document.md` §14.
+compared against the intended wire surface of `docs/interface-control-document/interface-control-document.md` §14.
 
 - Device: Teensy 4.0, system id 2, component id 190, `/dev/cu.usbmodem21213101`.
 - Installed build: integration branch tip, **bomb** payload type
@@ -12,7 +12,7 @@ compared against the intended wire surface of `docs/interface-control-document.m
 ## Method
 
 Standard-library capture only (no pyserial, no pymavlink, no client dialect module):
-`.scratch/generic-payload-manager/bench_capture.py`. It opens the port with
+`docs/evidence/generic-payload-manager/bench_capture.py`. It opens the port with
 `os.open(..., O_RDWR | O_NOCTTY)`, sets raw mode with `termios`
 (`iflag=oflag=lflag=0`, `cflag |= CREAD|CLOCAL|CS8`, B9600 — irrelevant for CDC-ACM),
 reads with `select`, and parses MAVLink v2 frames by hand

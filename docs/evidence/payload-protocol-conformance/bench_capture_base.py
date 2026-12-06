@@ -2,7 +2,7 @@
 """Bench-link capture harness for the payload protocol conformance pass.
 
 Standard library only, and in the style of the prior art this imitates
-(.scratch/generic-payload-manager/bench_capture.py): the CDC-ACM port is opened
+(docs/evidence/generic-payload-manager/bench_capture.py): the CDC-ACM port is opened
 with os.open, put into raw mode with termios, read with select, and MAVLink v2
 frames are parsed and CRC-validated by hand. No pyserial, no pymavlink, no
 generated Python dialect module.

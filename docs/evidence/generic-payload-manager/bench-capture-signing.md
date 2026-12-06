@@ -9,7 +9,7 @@ signing switch raised, which until now was proven only through the host seam.
 - Key: **thirty-two zero bytes**, because `bench_secret_key` (`src/main.c:103`) is left for the
   integrator to fill and this project invents no bench key. So this proves the wire mechanism,
   not key distribution, which stays out of scope (§15).
-- Method: `.scratch/generic-payload-manager/bench_capture_signing.py`, standard library only. It
+- Method: `docs/evidence/generic-payload-manager/bench_capture_signing.py`, standard library only. It
   implements the device's own construction rather than a specification's: a thirteen-byte block of
   link id, six-byte little-endian timestamp, then `SHA256(key32 ‖ STX..msgid ‖ payload ‖ crc2 ‖
   first seven bytes)` truncated to six, mirrored from `mavlink_sign_packet()` in the generated

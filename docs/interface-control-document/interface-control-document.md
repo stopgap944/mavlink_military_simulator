@@ -13,18 +13,19 @@ link, Safe separation timer, Fail-safe, Private function, Display label.
 Source of truth for behaviour is the payload manager core
 (`lib/payload_manager/payload_manager.h`, `lib/payload_manager/payload_manager.c`).
 This document records what its fourteen implementation tickets
-decided; the tickets are under `.scratch/generic-payload-manager/`. It also records what the
-payload protocol conformance pass decided — tickets 01–16 under
-`.scratch/payload-protocol-conformance/`, each read against
+decided; the bench captures that backed them are under
+`docs/evidence/generic-payload-manager/`. It also records what the
+payload protocol conformance pass decided — tickets 01–16, now closed on GitHub, each read against
+`docs/evidence/payload-protocol-conformance/` and
 `deps/mavlink-military/docs/en/services/generic_payload.md`. Every behaviour that pass changed or
 added is named here with the section of that page which requires or permits it; §10 lists the
 places where the page only permits what this device does, with the clause that permits it.
 
 **If you are writing the Client rather than the firmware**, read
-`docs/client-interface-guide.md` first: same contract, ordered by what a client does, with the
+`docs/client-interface-guide/client-interface-guide.md` first: same contract, ordered by what a client does, with the
 flows checked against captured hardware. The map of the forty-five upstream sequence diagrams is
 §19 of this document; the diagram files are tracked under
-`docs/user/Message Handling Flow Examples/generic_payload_sequences_svg/`. This document stays the
+`docs/sequence-diagrams/generic_payload_sequences_svg/`. This document stays the
 authority when the two disagree.
 
 ---
@@ -925,7 +926,7 @@ hardware guard — this Zephyr no longer has a `THREAD_STACK_OVERFLOW_CHECK` opt
 maintainers: nothing may live on the mav thread's 2048 bytes without fitting its budget.
 
 **Proven on the bench link (ticket 13)** — captured on the bomb image (faults off,
-signing off, scale 1.0); evidence in `.scratch/generic-payload-manager/bench-capture-bomb.md`:
+signing off, scale 1.0); evidence in `docs/evidence/generic-payload-manager/bench-capture-bomb.md`:
 
 - the wire surface of a bomb run is exactly the intended set of §14: every one of the ten
   sent kinds appeared with the contract's field values, and no unexpected kind appeared.
@@ -949,7 +950,7 @@ signing off, scale 1.0); evidence in `.scratch/generic-payload-manager/bench-cap
   a raise-then-clear each time the host drops and retakes the port.
 
 **Proven on the bench link — the firearm and dropper images** (both built from the same tip,
-faults off, signing off); evidence in `.scratch/generic-payload-manager/bench-capture-firearm.md`
+faults off, signing off); evidence in `docs/evidence/generic-payload-manager/bench-capture-firearm.md`
 and `bench-capture-dropper.md`:
 
 - one wildcard `PAYLOAD_INFO` request returns one record per Mode, and the firearm's two Modes
@@ -973,7 +974,7 @@ and `bench-capture-dropper.md`:
 
 **Proven on the bench link — the fault image** (`CONFIG_PGM_FAULT_PROFILE=3`, a self-clearing
 fault first and a Fail-safe second); evidence in
-`.scratch/generic-payload-manager/bench-capture-fault-runD.log`:
+`docs/evidence/generic-payload-manager/bench-capture-fault-runD.log`:
 
 - the fault reaches the wire on all three axes at one instant and leaves them at one instant:
   `AVAILABLE`/`NOMINAL` becomes `avail=UNAVAILABLE health=DEGRADED` with
@@ -989,7 +990,7 @@ fault first and a Fail-safe second); evidence in
 
 **Proven on the bench link — a physical power pull** (the bomb image restored, faults off, cable
 pulled and re-seated mid-capture); evidence in
-`.scratch/generic-payload-manager/bench-capture-powercycle.log`:
+`docs/evidence/generic-payload-manager/bench-capture-powercycle.log`:
 
 - the stored epoch survives the de-power rather than only the warm reset: `mepoch=1`/`ep=1` before,
   a 3.83 s gap with no device on the bus at all, then `mepoch=2`/`ep=2`. The settings partition is
@@ -999,7 +1000,7 @@ pulled and re-seated mid-capture); evidence in
   fresh manager rather than a regression.
 
 **Proven on the bench link — signing raised** (`CONFIG_PGM_SIGNING_ENABLED=y`, bomb row, faults
-off); evidence in `.scratch/generic-payload-manager/bench-capture-signing.md` and
+off); evidence in `docs/evidence/generic-payload-manager/bench-capture-signing.md` and
 `bench-capture-signing-runA.log`:
 
 - every outbound dialect frame carried the signature: 54 of 54 inbound frames had
@@ -1016,7 +1017,7 @@ off); evidence in `.scratch/generic-payload-manager/bench-capture-signing.md` an
 **The conformance pass, on the wire.** Every bench capture named above was taken
 before this pass, so each one shows the answers the pass replaced. The pass's own
 wire evidence exists now: the two post-pass runs written up in
-`.scratch/payload-protocol-conformance/bench-capture-conformance.md` were run
+`docs/evidence/payload-protocol-conformance/bench-capture-conformance.md` were run
 against the tip images at `db12b82` and came back green — run A on the dropper
 row, `bench-capture-dropper-runA.log`, 34 claims and 0 failures, and run B on
 the bomb row booted twice, `bench-capture-bomb-surface-runB2.log` at 19 claims /
@@ -1079,7 +1080,7 @@ they draw are illustration rather than requirement, and both were once logged he
 departures: they show an `ACCEPTED` stage as though it were mandated, and they show a command's
 acknowledgement before the reports it acknowledged as though the order were fixed. Neither is
 (§10). `<svg>/` below means
-`docs/user/Message Handling Flow Examples/generic_payload_sequences_svg/`, where all forty-five
+`docs/sequence-diagrams/generic_payload_sequences_svg/`, where all forty-five
 files are tracked.
 
 **Matches, with our identifiers** — the flow is what this device does; proof named:

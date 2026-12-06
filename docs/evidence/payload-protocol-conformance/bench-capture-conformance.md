@@ -75,7 +75,7 @@ on macOS.
 Image: whatever was on the board when this sitting started (flashed in an earlier
 sitting; not identified by commit from the bench, and this build has no reboot or
 info path from the connector). Behaviour matches the pre-pass reference capture in
-`.scratch/generic-payload-manager/bench-capture-bomb.md`, which is what the
+`docs/evidence/generic-payload-manager/bench-capture-bomb.md`, which is what the
 predictions below were written against.
 
 Build and flash of that image: `make teensy40` then
@@ -86,8 +86,8 @@ reports done (§5 has the procedure and why the second press is needed).
 Capture:
 
 ```
-python3 .scratch/payload-protocol-conformance/bench_capture_before_pc.py \
-  > .scratch/payload-protocol-conformance/bench-capture-before-prepass.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_before_pc.py \
+  > docs/evidence/payload-protocol-conformance/bench-capture-before-prepass.log 2>&1
 ```
 
 28.3 s, 118 frames, exit 0. Ten of the nineteen claims are written as
@@ -213,8 +213,8 @@ teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40-dropper/zephyr/zephyr.hex
 #    the loader programs; a second press starts the app, because the loader cannot
 #    soft-reboot on macOS ("Soft reboot is not implemented for OSX")
 
-python3 .scratch/payload-protocol-conformance/bench_capture_dropper_pc.py \
-  > .scratch/payload-protocol-conformance/bench-capture-dropper-runA.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_dropper_pc.py \
+  > docs/evidence/payload-protocol-conformance/bench-capture-dropper-runA.log 2>&1
 ```
 
 Result, 2026-12-04 20:59: exit 0, **34 claims checked, 0 failures**, 360 frames
@@ -239,8 +239,8 @@ make teensy40
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
 # -> one press into the bootloader, program, second press to start the app
 
-python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py surface \
-  > .scratch/payload-protocol-conformance/bench-capture-bomb-runB-surface.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_bomb_pc.py surface \
+  > docs/evidence/payload-protocol-conformance/bench-capture-bomb-runB-surface.log 2>&1
 # ~25 s (measured against the pre-pass image): probe refusal, stale-epoch
 # refusal, FAILED and DENIED command results, the TIMESYNC field change, the
 # whole message set, then the self-activation of proximity (which spends the one
@@ -249,8 +249,8 @@ python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py surface \
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
 # -> same two presses (the store only refills on a fresh boot)
 
-python3 .scratch/payload-protocol-conformance/bench_capture_bomb_pc.py cancel \
-  > .scratch/payload-protocol-conformance/bench-capture-bomb-runB-cancel.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_bomb_pc.py cancel \
+  > docs/evidence/payload-protocol-conformance/bench-capture-bomb-runB-cancel.log 2>&1
 # ~8 s (measured): ARM, then ACTIVATE and PAYLOAD_OPERATION_CANCEL in ONE
 # host write
 ```
@@ -493,8 +493,8 @@ west build -b teensy40 -d build/teensy40-fault --pristine=always -- \
 teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40-fault/zephyr/zephyr.hex
 # -> one press into the bootloader, program, second press to start the app
 
-python3 .scratch/payload-protocol-conformance/bench_capture_fault_pc.py \
-  > .scratch/payload-protocol-conformance/bench-capture-fault-runK.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_fault_pc.py \
+  > docs/evidence/payload-protocol-conformance/bench-capture-fault-runK.log 2>&1
 ```
 
 Result, 2026-12-05: exit 0, **9 claims checked, 0 failures**, 160 frames over
@@ -541,8 +541,8 @@ west build -b teensy40 -d build/teensy40-suspend --pristine=always -- -DCONFIG_P
 ```
 
 ```
-python3 .scratch/payload-protocol-conformance/bench_capture_suspend_pc.py \
-  > .scratch/payload-protocol-conformance/bench-capture-suspend-runC.log 2>&1
+python3 docs/evidence/payload-protocol-conformance/bench_capture_suspend_pc.py \
+  > docs/evidence/payload-protocol-conformance/bench-capture-suspend-runC.log 2>&1
 ```
 
 Result, 2026-12-05: exit 0, **13 claims checked, 0 failures**, 83 frames over

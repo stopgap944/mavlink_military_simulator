@@ -10,9 +10,10 @@ notes stay as local markdown under `.scratch/`.
   five exist on this repo. `conformance` marks an issue about the payload protocol's own rules.
 - **Spec**: local, at `.scratch/<feature-slug>/spec.md`. The issue body names that path.
 - **Conversation**: issue comments. A local file's `## Comments` block holds history from before the move.
-- **Local ticket files**: `.scratch/<feature-slug>/issues/<NN>-<slug>.md` are the record of the
-  payload-protocol-conformance pass. Each carries a `Tracked on GitHub as` line under its title pointing at
-  its mirrored issue. New work opens on GitHub.
+- **Local ticket files**: `.scratch/<feature-slug>/issues/<NN>-<slug>.md` were the pre-move record of a
+  pass. The generic-payload-manager and payload-protocol-conformance tickets are now closed on GitHub and
+  their files retired, leaving only active work under `.scratch/`; the bench captures that backed them
+  are under `docs/evidence/`. New work opens on GitHub.
 
 ## When a skill says "publish to the issue tracker"
 

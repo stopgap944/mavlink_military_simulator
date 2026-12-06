@@ -42,7 +42,7 @@ SELF_DELAY = FNS[1]["self_activation_delay_usec"] * SCALE / 1e6
 CANCEL_BOUND = FNS[0]["cancel_response_usec"] * SCALE / 1e6
 STATE_ID = NAMES["PAYLOAD_STATE"]
 
-# The set the prior pass recorded on this row (.scratch/generic-payload-manager/
+# The set the prior pass recorded on this row (docs/evidence/generic-payload-manager/
 # bench-capture-bomb.md, "Intended wire surface"), minus PAYLOAD_MEASUREMENT,
 # which needs the safe separation window open and so only arrives after the
 # self-activation.

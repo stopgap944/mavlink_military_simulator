@@ -5,13 +5,13 @@ the drone's payload-control server, or a ground station that wants to be a Clien
 way a client meets the device — connect, discover, ask, arm, fire, watch, survive a restart — rather
 the way the firmware is built.
 
-**Two documents, one authority.** `docs/interface-control-document.md` is the contract: it decides
+**Two documents, one authority.** `docs/interface-control-document/interface-control-document.md` is the contract: it decides
 what is true. This guide is how to drive it, with the flows checked against real captures from
 flashed hardware. Where a diagram, a habit, or this guide disagrees with the contract, the contract
 wins.
 
 **Diagrams.** The upstream sequence diagrams live under
-`docs/user/Message Handling Flow Examples/generic_payload_sequences_svg/`. To keep the references
+`docs/sequence-diagrams/generic_payload_sequences_svg/`. To keep the references
 short, `<svg>/` below means that directory. The contract's §19 maps all forty-five of them
 against what this device actually does, so nobody has to guess whether a diagram they have read
 applies; §14 here is what that map means for a client. Read the map knowing what the contract
@@ -23,7 +23,7 @@ exactly: Payload Manager, Payload, Function, Mode, Client, Activation, Replenish
 Inhibit record, Stream rule, Renewal duty, Manager epoch, Safe separation timer, Fail-safe.
 `docs/adr/0001`–`0007` for the seven decisions worth defending, each with what it forecloses.
 `tests/*.c` for executable examples of every request and refusal shape — cheaper to read than to
-reconstruct from a log. And `.scratch/generic-payload-manager/bench-capture-*` for the six hardware
+reconstruct from a log. And `docs/evidence/generic-payload-manager/bench-capture-*` for the six hardware
 runs this guide's examples were taken from — bomb, firearm, dropper, fault, signing and a power pull,
 four of them written up in markdown with the logs beside them and the other two as logs.
 
@@ -287,7 +287,7 @@ PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=3 
 ```
 
 The second block was captured in the post-pass dropper run (§15;
-`.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log`, steps 5c
+`docs/evidence/payload-protocol-conformance/bench-capture-dropper-runA.log`, steps 5c
 and 6.1-6.2). Do not read
 `result=UNKNOWN` alongside `EXECUTING` or `ACCEPTED` as an error either — the result field carries
 nothing until the stage says so. And do not confuse the `COMMAND_ACK` `result=ACCEPTED` (a command
@@ -567,11 +567,11 @@ the previous feature, and nothing the conformance pass changed moves what it
 shows: the pool arithmetic, the lockout, the exhaustion refusal and the stage
 vocabulary all re-read the same on the post-pass wire. What this paragraph used
 to claim — that the two bench runs in
-`.scratch/payload-protocol-conformance/bench-capture-conformance.md` were not
+`docs/evidence/payload-protocol-conformance/bench-capture-conformance.md` were not
 run, and that the pass's wire-visible claims rested on the host suites and
 nothing else — is closed. They have been run against `db12b82` and came back
 green: run A on the dropper row,
-`.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log` (34
+`docs/evidence/payload-protocol-conformance/bench-capture-dropper-runA.log` (34
 claims, 0 failures), and run B on the bomb row booted twice,
 `bench-capture-bomb-surface-runB2.log` (19 claims, 0 failures; the first
 attempt `bench-capture-bomb-surface-runB.log` failed 6, all of them harness bugs
@@ -616,7 +616,7 @@ DISARM fn 2                                         -> COMPLETED / SUCCESS
 ```
 
 A post-pass counterpart, compressed the same way but with the frame lines
-verbatim from `.scratch/payload-protocol-conformance/bench-capture-dropper-runA.log`
+verbatim from `docs/evidence/payload-protocol-conformance/bench-capture-dropper-runA.log`
 (steps 5c-5f — the marker-light start and stop; the bracketed stamps are host
 arrival, 2.002 s grant-to-completion, 1.502 s EXECUTING-to-COMPLETED stop, `ACTIVE`
 held between them on renewal duty):
@@ -630,10 +630,10 @@ held between them on renewal duty):
 ```
 
 The reusable harness that produced these lines — `bench_capture.py` and its siblings under
-`.scratch/generic-payload-manager/` — is standard library only, hand-parses v2 frames and validates
+`docs/evidence/generic-payload-manager/` — is standard library only, hand-parses v2 frames and validates
 every CRC against the generated headers. It is a working reference for the byte-level details this
 guide summarises. The post-pass scripts are `bench_capture_base.py` and its three run scripts under
-`.scratch/payload-protocol-conformance/`; they read the durations out of the payload table, so a
+`docs/evidence/payload-protocol-conformance/`; they read the durations out of the payload table, so a
 changed duration moves what they expect instead of falsifying the claim.
 
 ## 16. The checklist

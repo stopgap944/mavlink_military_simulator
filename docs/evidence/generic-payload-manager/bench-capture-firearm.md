@@ -9,7 +9,7 @@ bench, and the only one with two Modes drawing on a single pool.
 - Row under test: payload id 10, one pool (`resource_id` 1) of capacity 30 shared by
   Function 1 "semi-auto" (`burst_size` 1) and Function 2 "full-auto"
   (`burst_size` 5), safe separation window 5 s, `valid_for_msec` 1000 on each Function.
-- Method: `.scratch/generic-payload-manager/bench_capture_multiuse.py` and
+- Method: `docs/evidence/generic-payload-manager/bench_capture_multiuse.py` and
   `bench_capture_firearm2.py`, same harness as the bomb run — standard library only,
   frames hand-parsed and CRC-validated, backlog burst drained before any rate is read.
 
