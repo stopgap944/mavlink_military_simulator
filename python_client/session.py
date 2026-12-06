@@ -732,6 +732,14 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             exit_status = 1
             break
 
+    # The device holds eight Stream rules and refuses rather than evicting, and
+    # only a manager restart clears them: rules left behind by the last run are
+    # the next run's unexplained refusals.
+    for kind in list(rules.installed):
+        log.write("remove Stream rule %s before leaving the Bench link\n"
+                  % kind)
+        send_rule(removal_command(rules.installed[kind], target()), kind)
+
     for row in exchanges.rows():
         recorder.metric(row)
     for kind in cadence.kinds():

@@ -56,7 +56,8 @@ class ManagerEpochMove(unittest.TestCase):
     def test_every_rule_on_it_goes_back_out_at_its_own_interval(self):
         self.assertEqual(self.rules,
                          [(STATE, 20_000), (MEASUREMENT, 100_000),
-                          (STATE, 20_000), (MEASUREMENT, 100_000)])
+                          (STATE, 20_000), (MEASUREMENT, 100_000),
+                          (STATE, -1), (MEASUREMENT, -1)])
 
     def test_the_reinstalled_rules_are_wildcards_with_zero_spares(self):
         for msg in decode(self.result.sent):
@@ -74,7 +75,8 @@ class FirstEpochSeenIsNotAMove(unittest.TestCase):
             ("r", session.WAIT, session.WAIT),
             [None,
              from_device(payload_catalogue_status(manager_epoch=1)), None])
-        self.assertEqual(rule_frames(result.sent), [(STATE, 20_000)])
+        self.assertEqual(rule_frames(result.sent),
+                         [(STATE, 20_000), (STATE, -1)])
         self.assertNotIn("reinstalling", out)
 
 
@@ -88,7 +90,8 @@ class AnInstanceOnlyRestartKeepsTheRules(unittest.TestCase):
 
     def test_an_instance_only_restart_installs_nothing_new(self):
         self.assertEqual(rule_frames(self.result.sent),
-                         [(STATE, 20_000), (MEASUREMENT, 100_000)])
+                         [(STATE, 20_000), (MEASUREMENT, 100_000),
+                          (STATE, -1), (MEASUREMENT, -1)])
 
     def test_an_instance_only_restart_says_nothing_about_reinstalling(self):
         self.assertNotIn("reinstalling", self.out)

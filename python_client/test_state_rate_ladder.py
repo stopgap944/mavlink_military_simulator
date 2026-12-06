@@ -63,10 +63,11 @@ class RateLadder(unittest.TestCase):
 
     def test_five_presses_cycle_the_ladder_and_wrap(self):
         self.assertEqual([int(cmd.param2) for cmd in self.commands],
-                         list(LADDER_USEC))
+                         list(LADDER_USEC) + [-1])
 
     def test_one_press_is_one_stream_rule(self):
-        self.assertEqual(len(self.commands), 5)
+        # five rungs out, and the rule that ends up installed comes back out
+        self.assertEqual(len(self.commands), 6)
 
     def test_the_ladder_needs_no_typed_number(self):
         # No line editor: the only frames these five presses put on the wire

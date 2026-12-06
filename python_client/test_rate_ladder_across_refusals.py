@@ -26,14 +26,24 @@ STARTUP = [from_device(heartbeat()), None,
 
 
 def ladder_run(keys, answers):
-    link = FakeLink(STARTUP + [None] + answers + [None])
+    # One acknowledgement per press, each in its own batch: the pump stops at
+    # the idle marker, so a batch that holds two acks hands the second one to a
+    # press that has not happened yet.
+    batches = []
+    for answer in answers:
+        batches += [answer, None]
+    link = FakeLink(STARTUP + batches)
     out = io.StringIO()
     with tempfile.TemporaryDirectory() as run_dir:
         result = session.run(link=link, keys=keys, clock=lambda: 0, out=out,
                              run_dir=run_dir)
-    return out.getvalue(), [msg for msg in decode(result.sent)
-                            if msg.get_type() == "COMMAND_LONG"
-                            and msg.command == mav.MAV_CMD_SET_MESSAGE_INTERVAL]
+    # The ladder only: a rule the run takes back off the link at exit is a
+    # different behaviour, pinned in test_stream_rules_leave_with_the_run.
+    return out.getvalue(), [
+        msg for msg in decode(result.sent)
+        if msg.get_type() == "COMMAND_LONG"
+        and msg.command == mav.MAV_CMD_SET_MESSAGE_INTERVAL
+        and int(msg.param2) >= 0]
 
 
 class LadderAcrossRefusals(unittest.TestCase):

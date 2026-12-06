@@ -105,7 +105,7 @@ class RefusedRateChangeKeepsTheInstalledRate(unittest.TestCase):
         rules = [msg for msg in _rule_frames(result.sent)
                  if int(msg.param1) == mav.MAVLINK_MSG_ID_PAYLOAD_STATE]
         self.assertEqual([int(msg.param2) for msg in rules],
-                         [20_000, 40_000, 100_000])
+                         [20_000, 40_000, 100_000, -1])
         self.assertIn("PAYLOAD_STATE  installed 10 Hz", text)
 
 

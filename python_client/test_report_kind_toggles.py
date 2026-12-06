@@ -88,7 +88,8 @@ class ToggleInstallsItsOwnRule(unittest.TestCase):
     def test_each_toggle_installs_its_kinds_own_rule(self):
         self.assertEqual([(int(cmd.param1), int(cmd.param2))
                           for cmd in self.commands],
-                         [(msg_id, 100_000) for _key, msg_id in TOGGLED])
+                         [(msg_id, 100_000) for _key, msg_id in TOGGLED]
+                         + [(msg_id, -1) for _key, msg_id in TOGGLED])
 
     def test_a_toggle_rule_is_a_wildcard_with_zero_spares(self):
         for cmd in self.commands:
