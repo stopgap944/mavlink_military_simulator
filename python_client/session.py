@@ -29,6 +29,10 @@ DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight comput
 # the wire; a live link reads on its own, so only scripted runs need it.
 WAIT = None
 
+# The reports that name a Payload and carry an Instance epoch: the two
+# readings re-discovery watches.
+DISCOVERY_WATCH_KINDS = frozenset(["PAYLOAD_INFO", "PAYLOAD_STATE"])
+
 SessionResult = namedtuple(
     "SessionResult", ("exit_status", "sent", "run_dir", "catalogue"))
 
@@ -193,8 +197,15 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             cadence.note(kind, now)
             interface.note_report(kind, now, row=report_row(msg),
                                   valid_usec=report_valid_usec(msg))
+        if watching and kind in DISCOVERY_WATCH_KINDS:
+            watch_for_change(msg)
         if kind == "PAYLOAD_INFO":
-            catalogue.note_info(msg, answered=answered)
+            # A report arriving while a re-discovery is in flight answers it,
+            # except the frame that triggered the re-discovery itself.
+            catalogue.note_info(
+                msg, answered=answered or (
+                    rediscovery is not None
+                    and id(msg) != rediscovery["trigger"]))
         elif kind == "PAYLOAD_STATE":
             catalogue.note_state(msg)
         elif kind == "PAYLOAD_CATALOGUE_STATUS":
@@ -220,10 +231,76 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             elif isinstance(label, tuple) and label[0] == "stream rule":
                 note_stream_ack(label[1], result)
 
+    # Re-discovery. The catalogue is rebuilt from the wire when the device
+    # changes under the Client: a Payload the catalogue never saw answers, an
+    # Instance epoch moves, or the operator asks after plugging a different
+    # payload in. The chain asked again is the half the Client can act on -
+    # catalogue status, which carries the manager epoch, then PAYLOAD_INFO for
+    # every Function, which is the authority on the rows.
+    rediscovery = None
+    watching = False
+    seen_payloads = set()
+    last_epoch = {}
+
+    def request_discovery(cause, reads, key=None, trigger=None):
+        nonlocal rediscovery
+        out.write("re-discovery: %s\n" % reads)
+        catalogue.reset()
+        rediscovery = {"cause": cause, "answered": False, "batches": 0,
+                       "trigger": id(trigger) if trigger is not None else 0}
+        send(request_message(mav.MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS,
+                             "catalogue status"), key=key)
+        send(request_message(mav.MAVLINK_MSG_ID_PAYLOAD_INFO,
+                             "payload info"), key=key)
+
+    def finish_rediscovery():
+        """The answers a re-discovery asked for have come back, or a second
+        batch has gone by with nothing in it: say what the rebuilt catalogue
+        landed on, and record it."""
+        nonlocal rediscovery
+        if rediscovery is None:
+            return
+        rediscovery["batches"] += 1
+        if not (rediscovery["answered"] or rediscovery["batches"] >= 2):
+            return
+        cause = rediscovery["cause"]
+        rediscovery = None
+        catalogue.resolve_rung()
+        controls.clamp()
+        catalogue.print(out)
+        _announce_selection(out, controls)
+        recorder.metric({"metric": "re-discovery", "cause": cause,
+                         "rung": catalogue.rung,
+                         "function_count": len(catalogue.rows)})
+
+    def watch_for_change(msg):
+        """The two readings that rebuild the catalogue on their own, checked
+        against what the Client held before the frame was folded in."""
+        nonlocal rediscovery
+        payload_id = msg.payload_id
+        row = (payload_id, msg.function_id)
+        epoch = msg.instance_epoch
+        previous_epoch = last_epoch.get(row)
+        last_epoch[row] = epoch or previous_epoch
+        if rediscovery is not None:
+            return
+        if previous_epoch and epoch and epoch != previous_epoch:
+            request_discovery(
+                "instance-epoch",
+                "payload %d function %d Instance epoch moved %d -> %d"
+                % (payload_id, msg.function_id, previous_epoch, epoch),
+                trigger=msg)
+        elif payload_id not in seen_payloads:
+            seen_payloads.add(payload_id)
+            request_discovery("unseen-payload",
+                              "payload %d answered and is not in the "
+                              "catalogue" % payload_id, trigger=msg)
+
     def pump(answered=False):
         while True:
             chunk = link.read()
             if chunk is None:
+                finish_rediscovery()
                 return
             for msg in parser.parse_buffer(bytes(chunk)) or []:
                 kind = msg.get_type()
@@ -261,6 +338,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     pump(answered=True)
 
     catalogue.resolve_rung()
+    seen_payloads.update(payload_id for payload_id, _function
+                         in catalogue.rows)
+    last_epoch.update({(row.payload_id, row.function_id): row.instance_epoch
+                       for row in catalogue.rows.values()})
+    watching = True
+    watching = True
     catalogue.print(out)
     controls = Controls(catalogue)
     _announce_selection(out, controls)
@@ -327,6 +410,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         interface.remove_region(REGION_TITLES[kind])
         pending.append(("stream rule", kind))
         send(removal_command(existing, target()), key=key)
+
+    def press_rediscover(key):
+        """Rebuild the catalogue from the wire after a different payload has
+        been plugged in."""
+        request_discovery("key", "asked by hand - rebuilding the catalogue "
+                                 "from the wire", key=key)
 
     def press_operation(key, operation, payload_id=None, epoch=None):
         """Print what is about to go out, then put one request on the wire."""
@@ -418,6 +507,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 press_timesync(key)
             elif action.kind == "state-rate":
                 press_state_rate(key)
+            elif action.kind == "re-discover":
+                press_rediscover(key)
             elif action.kind == "report-toggle":
                 press_report_toggle(key, action.operand)
             pump()
