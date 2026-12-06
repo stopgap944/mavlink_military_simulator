@@ -15,6 +15,7 @@ from keymap import lookup
 from latency import Exchanges
 import operations as ops
 from recording import Recorder
+from timesync import Timesync, describe_estimate
 
 DEFAULT_SYS_ID = 1
 DEFAULT_COMP_ID = 0  # MAV_COMP_ID_AUTOPILOT1, standing in for the flight computer
@@ -114,6 +115,7 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     warned_kinds = set()
     exchanges = Exchanges()
     requester = (sys_id, comp_id)
+    clock_sync = Timesync(requester)
     # The address of the manager that answers, learned off the source of the
     # first inbound frame, so an operation names the Payload it is aimed at
     # instead of broadcasting.
@@ -142,6 +144,10 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
             catalogue.note_catalogue_status(msg)
         elif kind == "COMPONENT_METADATA":
             metadata_state = "answered"
+        elif kind == "TIMESYNC":
+            if clock_sync.accept(msg, clock()):
+                out.write(describe_estimate(clock_sync.estimate))
+                recorder.metric(clock_sync.estimate_row())
         elif kind == "PAYLOAD_OPERATION_STATUS":
             report_status(out, exchanges, msg, requester, clock)
         elif kind == "COMMAND_ACK" and pending:
@@ -212,6 +218,15 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
     def target():
         return device[0] or (0, 0)
 
+    def ask_timesync(kind, key=None):
+        send(clock_sync.request(target(), clock(), kind), key=key)
+
+    def press_timesync(key):
+        """Print the marker that is about to go out, then ask for the clock."""
+        request = clock_sync.request(target(), clock(), Timesync.KEY)
+        out.write("send TIMESYNC request marker %d\n" % request.ts1)
+        send(request, key=key)
+
     def press_operation(key, operation, payload_id=None, epoch=None):
         """Print what is about to go out, then put one request on the wire."""
         row = controls.selected()
@@ -253,6 +268,13 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                                   exchange.function_id, target(), requester,
                                   clock(), exchange.session_id), key=key)
 
+    # The clock burst goes out before the operator can press anything, so the
+    # run holds an offset with its bound before its first operation. Its
+    # answers land in the next batch the link delivers.
+    out.write("clock: sending %d TIMESYNC requests\n" % clock_sync.burst)
+    for _ in range(clock_sync.burst):
+        ask_timesync(Timesync.BURST)
+
     exit_status = 0
     for key in keys:
         if key is WAIT:
@@ -280,16 +302,27 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 press_cancel(key)
             elif action.kind in ("stale-epoch", "impossible-target"):
                 press_deliberate(key, action.kind)
+            elif action.kind == "timesync":
+                press_timesync(key)
             elif action.kind == "report-toggle":
                 out.write("report-kind toggle -%s is reserved, not assigned "
                           "yet\n" % action.operand)
             pump()
+        # The re-estimate rides the step: the first step past the interval asks
+        # again, so drift shows up rather than being assumed away.
+        if clock_sync.due(clock()):
+            ask_timesync(Timesync.INTERVAL)
         if observe is not None and observe(key, sent, exchanges) is False:
             exit_status = 1
             break
 
     for row in exchanges.rows():
         recorder.metric(row)
+    cadence = clock_sync.cadence_row()
+    if cadence is not None:
+        recorder.metric(cadence)
+    if clock_sync.estimate is None:
+        out.write("no clock offset yet - no TIMESYNC answer came back\n")
     for exchange in exchanges.unanswered():
         out.write("no report yet for %s request %d - the request may have "
                   "been lost\n" % (exchange.operation, exchange.request_id))

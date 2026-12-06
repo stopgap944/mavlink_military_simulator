@@ -89,6 +89,15 @@ def operation_status(request_id=1, stage=None, result=None, session_id=1,
         output=[0] * 255)
 
 
+def timesync_reply(marker, device_usec, target=(1, 0)):
+    """A TIMESYNC answer as this firmware sends one: the request's marker
+    echoed into tc1, the device clock in nanoseconds in ts1, and the target set
+    to the requester it is answering."""
+    return mav.MAVLink_timesync_message(ts1=device_usec * 1000, tc1=marker,
+                                        target_system=target[0],
+                                        target_component=target[1])
+
+
 class ScheduledLink:
     """A fake link that drives the injected host clock, so a receipt lands at
     a time the test chose instead of one it measured.
