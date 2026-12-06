@@ -53,6 +53,66 @@ def drawing(out, clock, interface=None):
     return Panels(AnsiTerminal(out), clock, width=width, height=height)
 
 
+def startup_readings(result):
+    """The readings the unattended run asserts rather than prints: that the
+    Bench link answered at all, that a clock reply echoed a marker this Client
+    asked, and that the answers it read named it as the requester.
+
+    The clock readings are the ones a startup chain cannot leave unasked: a
+    reply that echoes nothing asked, or that names some other requester, means
+    the offset on screen belongs to another Client.
+    """
+    sync = result.timesync
+    if result.silent:
+        link = ("link", False, "nothing arrived on the Bench link")
+    else:
+        link = ("link", True, "device sys %d comp %d answered"
+                % (result.device[0], result.device[1]))
+    if sync.answers:
+        echo = ("clock-echo", True, "%d replies echoed a marker this Client "
+                                    "asked" % sync.answers)
+    else:
+        reasons = sync.reject_reasons()
+        echo = ("clock-echo", False,
+                reasons[0] if reasons else "no TIMESYNC answer came back")
+    if sync.answers and sync.TARGET not in sync.rejections:
+        target = ("clock-target", True,
+                  "%d answers named requester sys %d comp %d"
+                  % (sync.answers, sync.requester[0], sync.requester[1]))
+    else:
+        target = ("clock-target", False,
+                  sync.rejections.get(sync.TARGET)
+                  or "no reply was read as an answer")
+    return [link, echo, target]
+
+
+def startup(link, out, clock=None, run_dir=None,
+            sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
+            interface=None):
+    """Run the startup chain unattended and assert what it saw.
+
+    The name is the one the startup client has always answered to, so the
+    evidence written against a bare invocation still runs against this build:
+    no mode flag, no keys, no screen - greet the device, run the discovery
+    sequence, run the clock burst, then hold or fail.
+    """
+    clock = clock or realtime_usec
+    result = session.run(link=link, keys=(session.WAIT,), clock=clock, out=out,
+                         run_dir=run_dir, sys_id=sys_id, comp_id=comp_id,
+                         interface=interface or NullInterface())
+    readings = startup_readings(result)
+    for name, held, detail in readings:
+        out.write("startup assertion %s: %s - %s\n"
+                  % (name, "held" if held else "FAILED", detail))
+    failed = [name for name, held, _detail in readings if not held]
+    if failed:
+        out.write("== startup FAILED: %s - %d of %d assertions did not hold\n"
+                  % (", ".join(failed), len(failed), len(readings)))
+        return result._replace(exit_status=1)
+    out.write("== startup complete: %d assertions held\n" % len(readings))
+    return result
+
+
 def scripted(link, lines, out, is_terminal, clock=None, run_dir=None,
              sys_id=session.DEFAULT_SYS_ID, comp_id=session.DEFAULT_COMP_ID,
              interface=None):

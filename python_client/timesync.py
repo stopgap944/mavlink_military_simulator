@@ -57,12 +57,21 @@ class Timesync:
     INTERVAL = "interval"
     KEY = "key"
 
+    # Why a TIMESYNC that arrived was not read as the answer to a request this
+    # Client asked: it was asking rather than answering, it echoed a marker
+    # never asked, or it named some other requester.
+    ASKS = "asks"
+    MARKER = "marker"
+    TARGET = "target"
+
     def __init__(self, requester, burst=BURST_REQUESTS,
                  interval_usec=RE_ESTIMATE_INTERVAL_USEC):
         self.requester = requester
         self.burst = burst
         self.interval_usec = interval_usec
         self.estimate = None
+        self.answers = 0
+        self.rejections = {}
         self._samples = []
         self._asked = {}
         self._marker = 0
@@ -70,6 +79,17 @@ class Timesync:
         self._gaps_usec = []
         self.interval_requests = 0
         self.key_requests = 0
+
+    def _rejected(self, reason, detail):
+        """Say why a frame was left unread as an answer, keeping the first
+        reading of each kind so a run reports what it saw first."""
+        self.rejections.setdefault(reason, detail)
+        return False
+
+    def reject_reasons(self):
+        """The reasons a reply was not read as an answer, in the order they
+        first appeared."""
+        return [self.rejections[reason] for reason in self.rejections]
 
     def request(self, target, now_usec, kind=BURST):
         """One request: tc1 zero asks, ts1 carries the marker the device
@@ -93,12 +113,23 @@ class Timesync:
 
         It answers rather than asks, it names this Client as its requester, and
         its tc1 is a marker still outstanding. Anything else belongs to someone
-        else's exchange and is left in the raw record alone.
+        else's exchange and is left in the raw record alone, with the reason it
+        was left there kept for the startup run to assert on.
         """
-        if msg.tc1 == 0 or msg.tc1 not in self._asked:
-            return False
+        if msg.tc1 == 0:
+            return self._rejected(
+                self.ASKS, "a TIMESYNC arrived asking (tc1 zero), not "
+                           "answering")
+        if msg.tc1 not in self._asked:
+            return self._rejected(
+                self.MARKER, "the reply echoes tc1 %d, a marker this Client "
+                             "never asked" % msg.tc1)
         if (msg.target_system, msg.target_component) != tuple(self.requester):
-            return False
+            return self._rejected(
+                self.TARGET, "the reply targets sys %d comp %d, not this "
+                             "Client sys %d comp %d"
+                             % (msg.target_system, msg.target_component,
+                                self.requester[0], self.requester[1]))
         sent_usec, kind = self._asked.pop(msg.tc1)
         if kind != self.BURST:
             # A later exchange stands on its own, with its own bound. Holding
@@ -106,6 +137,7 @@ class Timesync:
             self._samples = []
         self._samples.append(estimate_offset(sent_usec, now_usec, msg.ts1))
         self.estimate = best_estimate(self._samples)
+        self.answers += 1
         return True
 
     def due(self, now_usec):
