@@ -33,6 +33,7 @@ set(PGM_TEST_SUITES
   epoch_probe_refused
   stale_instance_refused
   invalid_target_refused
+  request_freshness_refused
   indefinite_never_completes
   self_activating_function)
 

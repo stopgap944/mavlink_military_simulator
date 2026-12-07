@@ -2872,6 +2872,36 @@ static bool is_generic_stop(uint8_t operation, const struct pm_function_config *
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
 }
 
+/* Whether a request's own freshness fields condemn it as EXPIRED (§ Processing
+ * Order step 9: "EXPIRED when `request_time_usec` is 0, `time_basis` is
+ * `UNKNOWN`, `valid_for_msec` is 0 or greater than 60000, or the request has
+ * expired, is stamped later than the _Payload Manager_'s current time by more
+ * than its tolerance for clock error, or its age cannot be evaluated", and §
+ * Cancellation judges a cancel "as step 9 judges a request"). A generic stop
+ * takes the step-9 exception § Stops gives it — "Rejected only when its
+ * lifetime has demonstrably ended" — so a 0 stamp and an `UNKNOWN` basis, the
+ * pair a requester with no clock estimate sends, leave its age unevaluated
+ * rather than expired, and a lifetime over 60000 ms is clamped to 60000 rather
+ * than refused; it must still be nonzero. This manager keeps no separate
+ * clock-error tolerance, so a stamp in the future is not refused (a request
+ * stamped at receipt, as the bench always sends, is never in the future
+ * beyond zero). */
+static bool request_is_expired(uint64_t request_time_usec, uint8_t time_basis,
+                               uint32_t valid_for_msec, uint64_t now_usec,
+                               bool is_stop)
+{
+    uint32_t lifetime_msec =
+        is_stop && valid_for_msec > 60000u ? 60000u : valid_for_msec;
+    if (lifetime_msec == 0 || lifetime_msec > 60000u) {
+        return true;
+    }
+    if (request_time_usec == 0 || time_basis == PAYLOAD_TIME_BASIS_UNKNOWN) {
+        return !is_stop;
+    }
+    return request_time_usec <= now_usec &&
+           now_usec - request_time_usec >= (uint64_t)lifetime_msec * 1000ULL;
+}
+
 /* Index of a recorded request matching the duplicate key, or -1. */
 static int8_t find_operation_record(const struct payload_manager *pm,
                                     uint8_t req_sys, uint8_t req_comp,
@@ -3240,6 +3270,19 @@ static void handle_operation_request(struct payload_manager *pm,
          * the Function on the same equipment; this bench row does. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_STALE_INSTANCE;
+    } else if (request_is_expired(req.request_time_usec, req.time_basis,
+                                  req.valid_for_msec, now_usec,
+                                  is_generic_stop(req.operation, fn))) {
+        /* Processing Order step 9: an unfresh request is refused before it can
+         * run, answered at the first check that fails — so it outranks the
+         * capability refusal below it, but not steps 6 to 8, which it sits
+         * behind. The refusal executes nothing — no state change, no Unit, no
+         * window — and the record claimed above holds it, so a repeat answers
+         * from the record rather than being re-checked. The stop exception is
+         * the helper's: a recovery DISARM stamped 0 on an `UNKNOWN` basis is
+         * ageless, not expired. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_EXPIRED;
     } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
@@ -3622,22 +3665,11 @@ static void handle_operation_cancel(struct payload_manager *pm,
 
     /* Step 5: EXPIRED when the cancel is not fresh, "judged by its own
      * request_time_usec, time_basis, and valid_for_msec as step 9 judges a
-     * request" (§ Cancellation). This manager keeps no separate clock-error
-     * tolerance, so a stamp in the future is not refused (a fresh cancel
-     * stamped at receipt, as the bench always sends, is never in the future
-     * beyond zero); what is refused is the cancel whose own lifetime has
-     * demonstrably ended, or whose fields are structurally unfit to be fresh:
-     * request_time_usec 0, time_basis UNKNOWN, or valid_for_msec 0 or over
-     * 60000. The answer carries the target's current, non-final stage and
-     * changes nothing, like every answer from steps 4 to 7. */
-    bool stale_cancel =
-        cancel.request_time_usec == 0 ||
-        cancel.time_basis == PAYLOAD_TIME_BASIS_UNKNOWN ||
-        cancel.valid_for_msec == 0 || cancel.valid_for_msec > 60000 ||
-        (cancel.request_time_usec <= now_usec &&
-         now_usec - cancel.request_time_usec >=
-             (uint64_t)cancel.valid_for_msec * 1000ULL);
-    if (stale_cancel) {
+     * request" (§ Cancellation) — the request rule unchanged, a cancel never
+     * being a stop. The answer carries the target's current, non-final stage
+     * and changes nothing, like every answer from steps 4 to 7. */
+    if (request_is_expired(cancel.request_time_usec, cancel.time_basis,
+                           cancel.valid_for_msec, now_usec, false)) {
         emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_EXPIRED, out);
