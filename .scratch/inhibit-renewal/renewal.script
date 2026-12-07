@@ -1,0 +1,67 @@
+# Issue 32 on hardware: arm and separate a store, then let the link deliver.
+# The Safe separation window opens on the Activation, and its inhibit record
+# must keep renewing with no Stream rule installed. The zero-duration bomb row
+# answers EXECUTING at the grant, not ACCEPTED (ICD 14).
+1
+A expect ack=COMPLETED result=SUCCESS
+T expect sent=ACTIVATE ack=EXECUTING
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
