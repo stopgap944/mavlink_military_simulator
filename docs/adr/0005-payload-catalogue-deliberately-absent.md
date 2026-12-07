@@ -1,7 +1,8 @@
 # 0005 — The payload catalogue is deliberately absent
 
 Date: 2026-12-02
-Status: accepted; superseded in part on 2026-12-07 (issue #35) — see Update
+Status: accepted; superseded in part on 2026-12-07 (issue #35) and further on 2026-12-07
+        (issue #36) — see Updates
 
 ## Context
 
@@ -71,3 +72,25 @@ document carries no `prevents` lists or cancel-response declarations, there is s
 runtime switch, and the `PAYLOAD_INFO` fallback remains the documented path — a Client that
 never opens an FTP session sees exactly the wire this ADR described. The ICD (issue #35's
 amendments to §4–§6, §10, §11, §14, §15, §17–§19) is current; the text above is history.
+
+## Update — 2026-12-07 (issue #36)
+
+The foreclosed item "Capability profiles, profile actions and properties" has lifted, in
+the minimum form the served catalogue now makes possible. Each payload row binds one
+capability profile to its first Function — one action with a `lifecycleEffect`, one writable
+integer property, one read-only string property — the manager lists it in the served
+catalogue document, and a `PROFILE` request resolves against it through steps 10 to 12 of
+the *Processing Order*: real `descriptor_revision` enforcement (`PROFILE_MISMATCH` at step
+10, against per-Instance state `PAYLOAD_INFO` reports), `UNKNOWN_ACTION` for whatever does
+not resolve instead of the blanket refusal this ADR deferred, `INVALID_INPUT` for input that
+is not the canonical serialisation the bound schema accepts, and the status `output` field
+carrying a property read's canonical value, `OUTPUT_TOO_LARGE` when it cannot fit. The
+deferral it lifted was the answer, not the wire: the request fields, the result codes and
+the output field were always in the dialect.
+
+What still forecloses: profiles beyond one per row are row data no row asks for; the
+canonical-input stance is complete only for the integer scalars the rows bind — binding a
+string, number, enum or object property, or an action `inputSchema`, needs a full RFC 8785
+validator; and the bench Client still speaks only generic operations, so typed profile
+traffic is proven at the seam, not in the Client's own requests. The ICD (§3, §7, §10,
+§14, §17, §19) is current.

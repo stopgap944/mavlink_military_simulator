@@ -159,6 +159,28 @@ them: a Client can then always make it safe or stop it from `PAYLOAD_INFO` alone
 A burst size of 0 in the configuration reads as 1, so a Function that never heard of the field
 spends one unit.
 
+### The capability profile bound to a Function
+
+Each row binds one capability profile to its first Function — the minimum content that proves
+the mechanism (issue #36): one action with a `lifecycleEffect`, one writable integer property
+and one read-only string property, exactly as the catalogue document lists it (§14) and as
+steps 10 to 12 of *Processing Order* resolve a `PROFILE` request against it. The other
+Functions bind no profile, and a `PROFILE` request to them resolves to "no bound profile
+declares that identifier" — `UNKNOWN_ACTION`, not a blanket refusal (§7).
+
+| Payload | `profileId` | `profileVersion` | actionId / bindingId / lifecycleEffect | propertyId / read / write binding | value |
+| --- | --- | --- | --- | --- | --- |
+| Bomb — command-detonate | `com.teensy-mavlink.bomb` | 1 | 1 / 1 / `activate` | 2 / 2 / 3, `integer` 1–8, boots 3; 3 / 4 / read-only `string` | the string is the row's factory-programmed output setting, deliberately over 64 bytes so reading it answers `OUTPUT_TOO_LARGE` |
+| Firearm — semi-auto | `com.teensy-mavlink.firearm` | 1 | 1 / 1 / `arm` | 2 / 2 / 3, `integer` 1–5, boots 2; 3 / 4 / read-only `string` | the string `firearm-semi-auto-A02` reads whole |
+| Dropper — release | `com.teensy-mavlink.dropper` | 1 | 1 / 1 / `deactivate` (a profile stop) | 2 / 2 / 3, `integer` 1–8, boots 1; 3 / 4 / read-only `string` | the string `dropper-release-A01` reads whole |
+
+Each row's action carries a different effect so the move is shown to be row data, and the
+action is reported exactly as the generic operation its effect names would be (§7). The
+writable property's current value is Instance state: a written value belongs to the Instance
+and the next Instance boots the row's initial again. No action on the shipped rows declares
+an `inputSchema` or a `resultSchema`, and no row declares an action's own `cancelResponseMsec`
+(a cancel of a profile action in flight is therefore `UNSUPPORTED`, §7).
+
 ### Device waits on a Function row
 
 Five waits, each in microseconds, each scaled by the same bench factor that compresses the Safe
@@ -408,6 +430,24 @@ current Instance), `ARM`, `DISARM`, `ACTIVATE`, `DEACTIVATE`, `RESET`, `RUN_SELF
 Anything else is answered unsupported, and a generic operation the addressed Function does not
 advertise is answered unsupported too.
 
+**`PROFILE` is resolved, not refused.** A `PROFILE` request names its meaning by identifier —
+an action or a property, a binding, and the description (`descriptor_revision`) and profile
+version it takes its meaning from — and the manager resolves it against the capability profile
+bound to the addressed Function in the row (§3), the same data the served catalogue document
+lists. A resolved action moves the Function exactly as the generic operation its
+`lifecycleEffect` names would: the bomb's action 1 (`activate`) runs like `ACTIVATE`, the
+firearm's (`arm`) like `ARM`, the dropper's (`deactivate`) is a profile stop, with the step-9
+exception *Stops* gives and steps 8 and 10 checked as usual. A property read answers with the
+value's RFC 8785 serialisation in the status `output` field, and a write takes one as its
+`input`; the manager writes the canonical form itself on the output side, and the input side
+is checked against the grammar the bound schemas make possible — canonical integers within the
+declared bounds, no leading zero, no `+`, no fraction (`"1.0"` is `INVALID_INPUT` like
+anything else that is not the serialisation). A malformed shape is condemned at step 6, a
+wrong description at step 10, anything that does not resolve at step 11, and input that does
+not validate at step 12; none of those refusals has a side effect. The bench Client still
+speaks only generic operations — resolution is on the wire, not yet in the Client's own
+requests.
+
 **The probe is a refusal, and it stands outside the gates.** *Processing Order* step 6 rejects
 `operation = NONE` with `UNSUPPORTED`, and the same section's "steps 5 to 13" sentence reports
 that as stage `REJECTED`: a probe answers `REJECTED` + `UNSUPPORTED`. That is not a failure.
@@ -424,8 +464,10 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
 
 - A repeated request carrying the same requester (system, component), session id and request
   id is answered from the **record** and does not re-run the operation: the current stage of a
-  request still running, or the final stage, result and `result_time_usec` of one that has
-  finished. That is what a Client that lost the final status resends for, and a replay is aged
+  request still running, or the final stage, result, `output` and `result_time_usec` of one
+  that has finished — the recorded `output` is a completed profile read's, replayed even after
+  the property has been written again. That is what a Client that lost the final status
+  resends for, and a replay is aged
   from the time the manager first produced the answer, not from the replay. A request is
    recorded as soon as it passes steps 1 to 3, whether or not any status was sent for it, and a
    repeat under a recorded key is neither executed nor re-checked. A repeat whose
@@ -468,13 +510,27 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   though it must still be nonzero. This manager keeps no separate clock-error tolerance, so a
   stamp in the future is not refused, on this answer or the cancel's.
 - An arm that is already satisfied, arriving under a fresh request key, is accepted rather
-  than reported as a duplicate.
+  than reported as a duplicate. An action that arms is not: the repeat of a state already
+  reached is the generic operation's answer, and the action gets `WRONG_STATE` — "since its
+  input would not be applied" — from `ARMED`, `COMPLETED` or any other state but `DISARMED`.
+  The same split holds of an action that activates a continuous Function already `ACTIVE`.
 - `ACTIVATE` requires the addressed Function to be armed; otherwise it is refused with a
   wrong-state result.
-- Gate order: the operator-control gate (step 5, `NOT_IN_CONTROL`), then the target check (steps 6 and 7, `INVALID_TARGET`), then the epoch check
-  (step 8), then the freshness gate (step 9, `EXPIRED`), then the capability check, then the
-  fault gate (every generic operation but the probe), then the inhibit gate (`ARM` only),
-  then the Activation precondition. A refusal is
+- Gate order: the operator-control gate (step 5, `NOT_IN_CONTROL`), then the step-6 shape
+  check (operation `NONE`, and a `PROFILE` request
+  condemned by its shape — both or neither of `action_id` and `property_id`, a zero
+  `binding_id`, or `input_len` past 64), then the target check (steps 6 and 7,
+  `INVALID_TARGET`), then the epoch check (step 8 — checked of a `PROFILE` request, profile
+  stop included, whose only exception remains the generic stop's), then the freshness gate
+  (step 9, `EXPIRED`, whose stop exception covers a profile stop too), then the descriptor
+  check (step 10, `PROFILE_MISMATCH`, on `PROFILE` requests alone — a generic request's
+  `descriptor_revision` is echoed, not compared, outside the repeat rule), then the
+  capability check (`UNSUPPORTED` for a generic operation, `UNKNOWN_ACTION` at step 11 for a
+  `PROFILE` one that does not resolve, `INVALID_INPUT` at step 12 for input that does not
+  validate), then the property read and write — a read observes, so no gate holds it, and a
+  write waits only behind an outstanding run — then the fault gate (every operation but the
+  probe and the property read and write), then the inhibit gate (`ARM` and an action that
+  arms), then the Activation precondition. A refusal is
   answered at the first check that fails. So a fault reads `INHIBITED` rather than `WRONG_STATE`,
   an unarmed Activation reads `WRONG_STATE`, a request naming an absent target reads
   `INVALID_TARGET` even when its epoch is also stale, and the probe reads `UNSUPPORTED` even
@@ -482,9 +538,11 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   reached. The operator-control gate is **inert until the manager has received a system-manager
   `CONTROL_STATUS`** (§14): with none received it refuses nothing, so a bench that sends none sees
   none of the order shift. Once one has arrived, a request from a system the control protocol does
-  not let act is refused `NOT_IN_CONTROL` before every check below it — a stop, a cancel, and a
-  request from a component of the manager's own system are exempt, and a special controlled
-  operation (a generic `ARM` or `ACTIVATE`, or a protective `DISARM`/`DEACTIVATE`) is refused from
+  not let act is refused `NOT_IN_CONTROL` before every check below it — a stop (generic or by
+  an action), a cancel, a profile property read, and a request from a component of the
+  manager's own system are exempt, and a special controlled
+  operation (a generic `ARM` or `ACTIVATE`, an action that arms or activates, or a protective
+  `DISARM`/`DEACTIVATE`, generic or by an action) is refused from
   any system but `gcs_main`.
 - Arming refused inside the Safe separation window, or while link loss is raised, answers
   `REJECTED` with result `INHIBITED` and the holding records co-issued under the requested
@@ -503,7 +561,9 @@ that declares a bound answers by that bound, measured from the manager's receipt
 `CANCELLED` once the decision lands — and a decision after the bound still takes effect and is
 reported. A Function that declares no bound (§3) is not cancellable: the cancel is answered with
 the target's current stage and result `UNSUPPORTED`, which changes nothing and leaves the run
-running. A cancel naming a request with no record at all gets no status, because no status could
+running. No profile action on the shipped rows declares its own `cancelResponseMsec` (that
+declaration would be the action's, in the catalogue), so a cancel naming a profile action in
+flight answers `UNSUPPORTED` like an operation not declared cancellable. A cancel naming a request with no record at all gets no status, because no status could
 be matched to it. Every answer rides the target request's own key and echoes the cancel's
 `request_time_usec`.
 
@@ -518,9 +578,12 @@ rides, so the stage is named with it:
 | `INVALID_TARGET` | `REJECTED` | Refused at steps 6 and 7: `payload_id` or `function_id` is 0, or the addressed Payload or Function does not exist — a `payload_id` other than this Payload's, or a `function_id` with no entry in the row. Executes nothing, and answers before step 8, so a stale epoch beside an absent target reads this. |
 | `NOT_IN_CONTROL` | `REJECTED` | Refused at step 5, once the manager has received a system-manager `CONTROL_STATUS` naming a controlling GCS (§7, §14): the requesting system is not `gcs_main` (nor a `gcs_secondary` member for a non-special request), and the request is not exempt. A stop, a cancel, and a request from a component of the manager's own system are never refused for control, and a special controlled operation is refused from any system but `gcs_main`. Never reported while no `CONTROL_STATUS` has been received, so a bench that sends none never sees it. |
 | `INHIBITED` | `REJECTED` | An active or indeterminate inhibit record holds the operation — arming inside the Safe separation window or under link loss — or the fault gate is raised. |
-| `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. |
-| `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound. |
-| `PROFILE_MISMATCH` | `REJECTED` | A repeat under a recorded key whose `descriptor_revision` or `profile_version` differs from the recorded request. |
+| `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. And the answer *Lifecycle Preconditions* gives an action where the generic repeat of a reached state would complete: an action that arms a Function not `DISARMED`, or an action that activates one already `ACTIVE`. |
+| `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound — a profile action in flight included, no shipped row declaring one. A resolved `PROFILE` action whose effect the Function does not advertise answers this too, exactly as the generic operation it mirrors would. |
+| `UNKNOWN_ACTION` | `REJECTED` | The `PROFILE` answers of steps 6 and 11: a request whose shape is wrong (both or neither of `action_id` and `property_id`, or `binding_id` 0), and one whose action, property or binding no bound profile declares — including an id of the wrong kind, a binding the matched item does not carry or whose role does not fit (a write on the read-only string), and any `PROFILE` request to a Function with no profile bound. Before issue #36 every `PROFILE` request answered `UNSUPPORTED` here; that blanket refusal is gone. |
+| `INVALID_INPUT` | `REJECTED` | The `PROFILE` answers of steps 6 and 12: `input_len` past the 64-byte field, and input that is not the RFC 8785 serialisation of a value the declared schema accepts — a malformed or out-of-range integer write, or input carried for an action that declares no `inputSchema`. No side effect: the next read shows the old value. |
+| `OUTPUT_TOO_LARGE` | `COMPLETED` | A profile read whose value validated but whose canonical form does not fit the 64-byte `output` field — reading the bomb's factory-programmed string is the reachable case. `output` is not defined; the value is not truncated onto the wire. |
+| `PROFILE_MISMATCH` | `REJECTED` | A `PROFILE` request whose `descriptor_revision` is 0 or not the current descriptor, or whose `profile_version` is not the version of the profile that declares the requested id (step 10); and a repeat under a recorded key whose `descriptor_revision` or `profile_version` differs from the recorded request. |
 | `DUPLICATE` | `UNKNOWN` | The two cases *Repeated Requests and Records* keeps it for: a field other than the key differs, or the key is still recognised and its outcome is no longer held. |
 | `PREEMPTED` | `CANCELLED` | A stop arrived while the Function was Activating, and ended that run. |
 | `CANCELLED` | `CANCELLED` | A cancel of a cancellable run, decided inside the declared bound. |
@@ -674,7 +737,7 @@ out whether a behaviour is a bug, a choice, or a rule.
 | The last Unit of a `MULTIPLE` Function ends that Activation `COMPLETED`, rather than holding the Function `ARMED`. | § Operations, activation-pattern table: after the last unit, "`ARMED` while the function stays armed and `COMPLETED` once it is not". The clause offers both readings; this device takes `COMPLETED`, row by row as §8 states, and the diagram drew the other one. |
 | A Replenished Function lifts from `COMPLETED` to `DISARMED` rather than to `INACTIVE`. | *Stops* and `PAYLOAD_ACTIVATION_STATE` key the resting state off whether the Function can be armed: `DISARMED` is the safe state of an armable Function, `INACTIVE` that of one which cannot. Every Function on the shipped rows advertises `ARM`, so `DISARMED` is the permitted reading — and the reason `INACTIVE` is never reported here. |
 | The catalogue answers `AVAILABLE` with revision 1 and the served document's CRC32, and the definition manifest digest stays all zero. | § Discovery: the status carries the digest, and a Client "uses the runtime reports even when the catalogue is unavailable". The manifest itself is still unfilled (issue #35 serves the catalogue document, not a definition manifest), so an all-zero digest is not a hash a Client has seen, and the `PAYLOAD_INFO` fallback stays the documented path rather than a workaround. |
-| `PAYLOAD_INFO.descriptor_revision` is 1 for every Function, in every epoch. | The revision counts changes to a Function's descriptor within its Instance epoch, and this descriptor table is compile-time constant, its served catalogue byte-stable for the epoch (issue #35), so there is never a change to count. Zero reads as unknown; 1 is the value a Client holds for the life of the device and sends in operation requests, where the §7 `PROFILE_MISMATCH` repeat rule compares it like any other. |
+| `PAYLOAD_INFO.descriptor_revision` is 1 for every Function, in every epoch. | The revision counts changes to a Function's descriptor within its Instance epoch, and this descriptor table is compile-time constant, its served catalogue byte-stable for the epoch (issue #35), so there is never a change to count. Zero reads as unknown; 1 is the value a Client holds for the life of the device and sends in operation requests, where the §7 `PROFILE_MISMATCH` repeat rule compares it like any other. Since issue #36 the number is Instance state, not a macro: it starts at 1 with each Instance, `PAYLOAD_INFO` reports it, and step 10 compares a `PROFILE` request's `descriptor_revision` against it — the field a generic request carries is still only echoed (that half of the generic check stays with #48). |
 | The Inhibit gate stays keyed to arming: a held record refuses `ARM`, and nothing else. | § Processing Order step 13 refuses an operation "when an active or indeterminate inhibition prevents it **and its catalogue entry lists the operation in `prevents`**". Which operations a record covers is therefore catalogue data, and the served catalogue carries no `prevents` list (issue #35 serves identity, inhibit records and measurements), so there is still none to consult. This sits against the evident intent of *Request Refused by an Inhibition*, which refuses an `ACTIVATE` under an active interlock, so it is recorded here rather than passed over. |
 | The per-Function waits `stop_duration_usec` and `cancel_decision_usec` exist at all. | The page fixes the answers that depend on them — *Stops* completes a `CONTINUOUS` stop once the operation "has stopped", *Cancellation* answers `CANCEL_REFUSED` at the declared bound — and fixes no device wait. Without a wait of their own, "has stopped" is the instant of the request and the bound is never crossed, so neither answer could be demonstrated anywhere. `cancel_decision_usec` is set on no shipped row, so the refusal at the bound is proven at the seam only. |
 | A `payload_id` that is not this Payload's is treated as a Payload that does not exist, and refused `INVALID_TARGET` like the Function half. | Step 7 refuses "`INVALID_TARGET` when the addressed payload or function does not exist". The manager presents one Payload (§3), so the only `payload_id` that exists here is the row's own; a Client naming another is addressing a Payload this Instance has never presented. The reading is forced by the single-Payload design, but the alternative — answering any nonzero id as if it named the present Payload — is not excluded by the page, so it is named. |
@@ -836,12 +899,25 @@ passing through the payload manager seam.
 Transfer server over two documents it generates from its own build row at init, byte-stable
 for the manager epoch. `COMPONENT.metadata` is the general metadata file the exchange names;
 `payload_catalogue.json` is the catalogue, carrying the identity of §3, the private type keys
-of §4, the inhibit records and the countdown measurement of §5 — the data this document used
+of §4, the capability profile bound to a Function of §3, the inhibit records and the countdown measurement of §5 — the data this document used
 to carry alone. `PAYLOAD_CATALOGUE_STATUS` reports that document: state `AVAILABLE`, revision
 1, `catalogue_file_crc` its CRC32 (reflected 0xEDB88320, initial 0, no final XOR — the same
 number `CalcFileCRC32` answers and what a Client hashes the downloaded bytes against). A Client
 that never opens an FTP session sees exactly the old wire: no `FILE_TRANSFER_PROTOCOL` frame
 is ever sent unsolicited.
+
+**What issue #36 put on this surface.** The bound profile is now listed in the served
+catalogue document — `profileId`, `profileVersion`, and each action's `actionId`, `bindingId`
+and `lifecycleEffect` beside each property's `propertyId`, read and write binding ids,
+`valueType` and declared bounds — so a Client can build a `PROFILE` request from the document
+alone. On the wire the manager now uses the status `output` field: a completed profile read
+carries the value's RFC 8785 serialisation, and the bomb's factory string is reachable as
+`COMPLETED` + `OUTPUT_TOO_LARGE`. `PROFILE` requests that resolve move the same ladders and
+spend the same Units as their generic twins; the refusals §7 now lists
+(`UNKNOWN_ACTION`, `INVALID_INPUT`, `PROFILE_MISMATCH` at step 10, `OUTPUT_TOO_LARGE`) all
+ride `PAYLOAD_OPERATION_STATUS`. The listing grew the served document — the bomb row's from
+543 bytes to 852 — so its FTP burst is five frames where it was four: a size fact for any
+Client that counted frames, not a protocol change.
 
 ### Accepted inbound
 
@@ -866,7 +942,7 @@ unsigned while signing is on.
 | File Transfer writes and directory surgery — `CreateFile`, `EraseFile`, `CreateDirectory`, `RemoveDirectory`, `SyncFile`, `ListDirectory` and friends | The server is read-only by design (issue #35): it answers the read side over its two documents and NAKs everything else `UnknownCommand`. There is nothing on the device to write into and no tree to walk. |
 | Events, current event sequence, event bindings | Now expressible in the generated dialect and deliberately unimplemented; nothing is emitted (see the note below the table). |
 | The control status message, operator-control arbitration, the gateway trust list | The manager reads an inbound system-manager `CONTROL_STATUS` and applies it at step 5 (§7), but sends none of its own, implements neither the `MAV_CMD_REQUEST_OPERATOR_CONTROL` handshake nor a trust list, and the bench client sends no `CONTROL_STATUS` — so on the live bench link step 5 never fires. |
-| Typed profile traffic — capability profiles, profile actions, properties | Out of scope. A profile operation arriving without a catalogue is answered with the defined unsupported or mismatch result. |
+| Typed profile traffic beyond the payload-operation binding — bindings carried through another service, and profiles beyond the one each row binds | Issue #36 resolved the `payload-operation` binding: the action, the writable integer and the read-only string each row declares (§3) run over `PAYLOAD_OPERATION_REQUEST` and `PAYLOAD_OPERATION_STATUS`, with the ids and schemas listed in the served catalogue. What stays out is any other binding service — used through that service's own checks, "never through this exchange" — and further profiles, which are row data when a row wants them. |
 | `PAYLOAD_OPERATION_*` on a schedule | Operation status answers a request; it is never streamed and no rule can be installed for it. |
 
 **Now expressible, deliberately unimplemented.** The mainline standard half brings seven messages
@@ -928,7 +1004,7 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-six test binaries):
+`make test` (twenty-seven test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
   the "selector matches nothing" case; catalogue status with counts, served state and document
@@ -952,6 +1028,15 @@ of the bench link showing the expected message set.
   result including `COMMAND_LONG_ONLY` and `UNSUPPORTED`;
 - operation duplicate suppression on the correlation key, cancellation, and the refusal results;
   the probe answering the current Instance and standing unaffected by the fault gate;
+- `PROFILE` resolution (issue #36): the lifecycleEffect of each row's action moving the ladder
+  as its generic twin would — activate running the Activation, arm arming and getting
+  `WRONG_STATE` where the generic repeat completes, deactivate taking the stop's step-9
+  exception — the canonical output of a property read and its recorded replay after the
+  property moved on, malformed writes refused `INVALID_INPUT` with nothing executed,
+  `UNKNOWN_ACTION` for everything that does not resolve and for a `PROFILE` request to an
+  unbound Function, `PROFILE_MISMATCH` for the wrong `descriptor_revision` (including 0) and
+  the wrong `profile_version`, `OUTPUT_TOO_LARGE` for the bomb's over-long factory string, and
+  the written value treated as Instance state across a restart;
 - Instance epoch monotonicity across repeated simulated power cycles, a device restart discarding
   the rules and moving the Manager epoch, an instance-only restart keeping both, and reports
   never mixing across an epoch change;
@@ -1219,7 +1304,7 @@ files are tracked.
 | `<svg>/23-restart-during-a-request.svg`, `<svg>/27-payload-replaced-during-a-request.svg` | a stale-epoch request refused, and an accepted request ending when the Instance goes away | seam: `stale_instance_refused` and `epochs_restart` — refused `STALE_INSTANCE`, and `FAILED` + `STALE_INSTANCE` for a run the old Instance had accepted |
 | `<svg>/25-instance-monotonic-time-basis.svg` | the TIMESYNC estimate, the instance-monotonic basis, the probe answering with the current Instance | the echo is captured: `tc1=0` asked, `tc1=4660 ts1=1784683000000` answered; the probe answers `REJECTED` + `UNSUPPORTED` and names the current epoch (§7) |
 | `<svg>/26-two-clients-with-the-same-request-id.svg` | requester identity makes two clients' identical ids distinct requests | proven at the seam (the duplicate key includes the requester); the bench used one requester, so the wire shows one |
-| `<svg>/36-lost-final-status.svg` | a resend after the final status was lost returns the recorded outcome | seam: `resend_recorded_status` — the recorded stage, result and `result_time_usec`, not a fixed `UNKNOWN` + `DUPLICATE`. The diagram's own request is a `PROFILE` action, which this device answers `UNSUPPORTED` |
+| `<svg>/36-lost-final-status.svg` | a resend after the final status was lost returns the recorded outcome | seam: `resend_recorded_status` — the recorded stage, result and `result_time_usec`, not a fixed `UNKNOWN` + `DUPLICATE`. The diagram's own request is a `PROFILE` action, which since issue #36 this device resolves rather than blanket-refusing: a declared action runs and replays its recorded outcome, an undeclared one answers `UNKNOWN_ACTION` (§7) |
 
 **Matches in shape, with named differences:**
 
