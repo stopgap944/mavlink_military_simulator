@@ -1,8 +1,8 @@
 # 0005 — The payload catalogue is deliberately absent
 
 Date: 2026-12-02
-Status: accepted; superseded in part on 2026-12-07 (issue #35) and further on 2026-12-07
-        (issue #36) — see Updates
+Status: accepted; superseded in part on 2026-12-07 (issue #35), further on 2026-12-07
+        (issue #36) and on 2026-12-07 (issue #33) — see Updates
 
 ## Context
 
@@ -94,3 +94,24 @@ string, number, enum or object property, or an action `inputSchema`, needs a ful
 validator; and the bench Client still speaks only generic operations, so typed profile
 traffic is proven at the seam, not in the Client's own requests. The ICD (§3, §7, §10,
 §14, §17, §19) is current.
+
+## Update — 2026-12-07 (issue #33)
+
+The Events deferral §14 had marked "expressible and deliberately unimplemented" has lifted.
+Each row's profile binds three events — an Activation run completing on the Function that
+carries the profile, and the seeded fault landing and clearing — as row data, and the
+manager runs the Events interface over them: `EVENT` goes out broadcast on the output path's
+change-driven reserve, carrying the composed wire id (the eventScope is the sending
+component's own component id) with the identity arguments first; `CURRENT_EVENT_SEQUENCE`
+broadcasts at a regular interval with the latest sequence, the reset flag riding the first
+one after a manager init; `REQUEST_EVENT` is answered per sequence with a verbatim re-send
+from the eight-event retransmit buffer or a `RESPONSE_EVENT_ERROR` with reason
+`UNAVAILABLE`. The served documents are three: `EVENTS.metadata` defines the bound events
+under their composed ids, and the general file lists it under `COMP_METADATA_TYPE_EVENTS`
+beside the catalogue; the catalogue's profile block gained `eventScope` and an `events`
+list. What still defers: events beyond the ones a row binds — the binding is the gate, and
+the simulation observes no other occurrences worth binding — and event arguments beyond
+identity, since events only notify and the state, inhibit and measurement reports stay the
+state of record; and the bench Client does not yet consume events, so the interface is
+proven at the seam, not in the Client's own handling. The ICD (§3, §6, §14, §17) is
+current.

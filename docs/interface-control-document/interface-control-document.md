@@ -181,6 +181,13 @@ and the next Instance boots the row's initial again. No action on the shipped ro
 an `inputSchema` or a `resultSchema`, and no row declares an action's own `cancelResponseMsec`
 (a cancel of a profile action in flight is therefore `UNSUPPORTED`, §7).
 
+The same profile binds three events to that Function (issue #33) — the completion of an
+Activation run and the seeded fault's landing and clearing — as profile eventIds 1, 2 and 3
+with report-role bindings 5, 6 and 7. The eventScope is the sending component's own
+component id, § Event Bindings' default and 190 on every row, so the composed wire ids are
+3187671041, 3187671042 and 3187671043; §14 gives the frame's shape and the third served
+document, `EVENTS.metadata`, defines the three under those ids.
+
 ### Device waits on a Function row
 
 Five waits, each in microseconds, each scaled by the same bench factor that compresses the Safe
@@ -372,9 +379,10 @@ names no Function this Payload has returns nothing rather than a fabricated reco
 
 `REQUEST_MESSAGE` for `COMPONENT_METADATA` is answered too, though that message is not
 streamed: `ACCEPTED`, then one `COMPONENT_METADATA` naming the general metadata file
-(`mftp:///COMPONENT.metadata`) with its CRC32; the file lists the served catalogue and is
-fetched over File Transfer (§14). It has no selector level, so parameters 2 through 7 must
-all be the permitted zero or NaN; a non-zero one is `DENIED` and sends nothing.
+(`mftp:///COMPONENT.metadata`) with its CRC32; the file lists the served catalogue and the
+events metadata file and is fetched over File Transfer (§14). It has no selector level, so
+parameters 2 through 7 must all be the permitted zero or NaN; a non-zero one is `DENIED` and
+sends nothing.
 
 A `PAYLOAD_CATALOGUE_STATUS` pull carries its correlation key in command parameters 4 and 5 —
 `request_id` and `session_id`, whole numbers in 0–16777215, NaN read as 0 — and the one status
@@ -857,7 +865,8 @@ the wire and a Client must handle what they produce.
 
 `HEARTBEAT`, `TIMESYNC`, `COMMAND_ACK`, `STATUSTEXT`, `PAYLOAD_INFO`, `PAYLOAD_STATE`,
 `PAYLOAD_RESOURCE`, `PAYLOAD_INHIBIT`, `PAYLOAD_MEASUREMENT`, `PAYLOAD_CATALOGUE_STATUS`,
-`PAYLOAD_OPERATION_STATUS`, `COMPONENT_METADATA`, `FILE_TRANSFER_PROTOCOL`.
+`PAYLOAD_OPERATION_STATUS`, `COMPONENT_METADATA`, `FILE_TRANSFER_PROTOCOL`, `EVENT`,
+`CURRENT_EVENT_SEQUENCE`, `RESPONSE_EVENT_ERROR`.
 
 Nothing else. The board transmits the core's emit set and nothing of its own — one transmit
 path, no pack or decode call of its own — so no frame of any kind reaches the connector without
@@ -921,12 +930,43 @@ a member comma the entry builder had been dropping before `"label"`, fixed with 
 document parses as JSON now. Its FTP burst is five frames where it was four — a size fact for
 any Client that counted frames, not a protocol change.
 
+**What issue #33 put on this surface.** Events bind through the profile and now flow. `EVENT`
+(410) goes out on the output path's change-driven reserve when a bound occurrence happens —
+an Activation run completing on the Function that carries the profile, and the seeded fault
+landing and clearing — broadcast (`destination_system` 0, `destination_component`
+`MAV_COMP_ID_ALL`) with the composed wire id: the eventScope, which is the sending
+component's own component id (§ Event Bindings' default, 190 on every row), with the profile
+eventId — 3187671041, ...42 and ...43 for `activation_completed`, `fault_raised` and
+`fault_cleared`. The arguments are the identity arguments first and only — `payload_id`,
+`function_id`, `instance_epoch`, little-endian — and the log levels say what kind of
+occurrence it is: completion info, landing warning, clearing notice. A Function with no
+bound profile sends no events, and a `CONTINUOUS` start-interval close is not a completion.
+`CURRENT_EVENT_SEQUENCE` (411) broadcasts at a regular interval (nominally every 3 seconds)
+with the latest sequence, even when nothing new has been sent, so a receiver detects lost
+events; the first broadcast after a manager init carries the reset flag and no later one
+does. The sequence is the sending component's own uint16: increment-before-use, wrapping,
+kept across an instance-only restart — events after it carry the new `instance_epoch` in
+their identity — and reset only by a manager init. `REQUEST_EVENT` (412) is answered per
+sequence over the inclusive requested range (which may wrap): the buffered `EVENT` re-sent
+verbatim from the last eight events, or `RESPONSE_EVENT_ERROR` (413) addressed to the
+requester with reason `UNAVAILABLE` and `sequence_oldest_available` the oldest buffered
+sequence after the requested one, the next to be issued while the buffer holds nothing. The
+served documents are three: `EVENTS.metadata` defines the bound events under their composed
+ids with their identity arguments; the general file lists it under
+`COMP_METADATA_TYPE_EVENTS` (4) beside the catalogue; and the catalogue's profile block
+gains `eventScope` and the `events` list of `eventId`/`bindingId` pairs. The bomb row's
+catalogue document grew from 854 bytes to 966, both as actually served, and its burst is
+six frames where it was five. The bench Client can download the three documents and ask for
+missed events today; making it consume events on arrival is follow-on work.
+
 ### Accepted inbound
 
 `COMMAND_LONG` (`REQUEST_MESSAGE`, `SET_MESSAGE_INTERVAL`), `COMMAND_INT` (answered
 `COMMAND_LONG_ONLY`, changed nothing), `TIMESYNC`, `PAYLOAD_OPERATION_REQUEST`,
 `PAYLOAD_OPERATION_CANCEL`, `FILE_TRANSFER_PROTOCOL` (the read-only server of issue #35; a
-request addressed to another component is ignored), and `SETUP_SIGNING` — the only unsigned
+request addressed to another component is ignored), `REQUEST_EVENT` (issue #33: the
+retransmission request, answered per sequence as §14's exchange describes; one aimed at
+another system or component is ignored), and `SETUP_SIGNING` — the only unsigned
 frame accepted while signing is on, so an unsigned FTP request is dropped like any other
 while signing is on. Anything else is ignored, including an `ESAD_ARMING` that a legacy
 Client puts on the connector. `CONTROL_STATUS` (development.xml id 512) is read too, though it lies outside
@@ -941,8 +981,8 @@ unsigned while signing is on.
 | `ESAD_STATE`, `ESAD_ARMING`, `ESAD_CONFIG`, and any ESAD-specific frame | The ESAD track lives below the connector (ADR-0002). |
 | A status frame of the device's own alongside the generic ones | The generic reports are the state of record; a second one would need deduplicating. |
 | The catalogue's `prevents` lists, cancel-response declarations, and a definition manifest | The served document (issue #35) carries identity, functions, inhibit records and measurements — what §3–§5 fix — and not the rest of what the dialect's metadata schema could hold. The gate of §10 and the cancellation declaration of §7 therefore stay keyed to the build row. |
-| File Transfer writes and directory surgery — `CreateFile`, `EraseFile`, `CreateDirectory`, `RemoveDirectory`, `SyncFile`, `ListDirectory` and friends | The server is read-only by design (issue #35): it answers the read side over its two documents and NAKs everything else `UnknownCommand`. There is nothing on the device to write into and no tree to walk. |
-| Events, current event sequence, event bindings | Now expressible in the generated dialect and deliberately unimplemented; nothing is emitted (see the note below the table). |
+| File Transfer writes and directory surgery — `CreateFile`, `EraseFile`, `CreateDirectory`, `RemoveDirectory`, `SyncFile`, `ListDirectory` and friends | The server is read-only by design (issue #35): it answers the read side over its three documents and NAKs everything else `UnknownCommand`. There is nothing on the device to write into and no tree to walk. |
+| Events beyond the bound ones, and event arguments beyond identity | The binding is the gate (§ Events): the rows bind activation completion and the seeded fault's landing and clearing, and the simulation observes no other occurrences worth binding. Bound events carry the identity arguments alone and only notify — the state, inhibit and measurement reports stay the state of record, and no event replaces one. |
 | The control status message, operator-control arbitration, the gateway trust list | The manager reads an inbound system-manager `CONTROL_STATUS` and applies it at step 5 (§7), but sends none of its own, implements neither the `MAV_CMD_REQUEST_OPERATOR_CONTROL` handshake nor a trust list, and the bench client sends no `CONTROL_STATUS` — so on the live bench link step 5 never fires. |
 | Typed profile traffic beyond the payload-operation binding — bindings carried through another service, and profiles beyond the one each row binds | Issue #36 resolved the `payload-operation` binding: the action, the writable integer and the read-only string each row declares (§3) run over `PAYLOAD_OPERATION_REQUEST` and `PAYLOAD_OPERATION_STATUS`, with the ids and schemas listed in the served catalogue. What stays out is any other binding service — used through that service's own checks, "never through this exchange" — and further profiles, which are row data when a row wants them. |
 | `PAYLOAD_OPERATION_*` on a schedule | Operation status answers a request; it is never streamed and no rule can be installed for it. |
@@ -952,12 +992,13 @@ into the generated dialect that the curated standard copy could not express: the
 `EVENT` (410), `CURRENT_EVENT_SEQUENCE` (411), `REQUEST_EVENT` (412) and `RESPONSE_EVENT_ERROR`
 (413), and the Component-Information messages `COMPONENT_INFORMATION` (395),
 `COMPONENT_INFORMATION_BASIC` (396) and `COMPONENT_METADATA` (397). Of these the device now
-implements and emits `COMPONENT_METADATA` and none of the rest (issue #35), so the remaining
-absence is a choice and not a gap to rediscover. Implementing Events
-means sequence tracking and the request-for-missed-events exchange, and that is follow-on work. The
-payload catalogue document and the component metadata exchange that put `COMPONENT_METADATA` to
-use are served (ADR-0005, updated); `COMPONENT_INFORMATION` and `COMPONENT_INFORMATION_BASIC`
-stay absent.
+implements and emits `COMPONENT_METADATA` (issue #35) and the whole Events family
+(issue #33): `EVENT` and `CURRENT_EVENT_SEQUENCE` are sent, `REQUEST_EVENT` is accepted and
+answered with `EVENT` or `RESPONSE_EVENT_ERROR`, all described above. What stays absent is
+`COMPONENT_INFORMATION` and `COMPONENT_INFORMATION_BASIC`, so the remaining absence is a
+choice and not a gap to rediscover. The payload catalogue document and the component metadata
+exchange that put `COMPONENT_METADATA` to use are served (ADR-0005, updated), as is the
+events metadata document the sequence-tracking and request-for-missed exchange rests on.
 
 **What taking the standard half from mainline did to the wire surface.** It left the set of this
 section exactly as it was — no message kind added and none removed — and changed one message's
@@ -1006,7 +1047,7 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-eight test binaries):
+`make test` (twenty-nine test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
   the "selector matches nothing" case; catalogue status with counts, served state and document
@@ -1017,6 +1058,18 @@ of the bench link showing the expected message set.
   pinned and one number across the document, the status field and `CalcFileCRC32`; the
   `COMPONENT_METADATA` exchange naming the general file; the solicited correlation key echoed
   from command parameters 4 and 5 and gone from the next unsolicited status;
+- the bound events (issue #33): a completion, a fault landing and a fault clearing each put
+  their `EVENT` on the wire from the change-driven reserve — composed id, first-then-rising
+  sequence, broadcast destination, identity arguments with the current `instance_epoch`, and
+  the completion's own status and state report unchanged beside it; an unbound Function
+  completes silently; `CURRENT_EVENT_SEQUENCE` arrives on the 3-second interval and not
+  before, carrying the latest sequence and the reset flag on the first broadcast only;
+  `REQUEST_EVENT` re-sends a buffered `EVENT` verbatim, answers a range per sequence, meets an
+  evicted sequence with `RESPONSE_EVENT_ERROR` `UNAVAILABLE` naming the oldest buffered
+  sequence, and stays silent when aimed at another component; the sequence counts on across
+  an instance-only restart that leaves a new epoch in the arguments (`events`); the third
+  served document `EVENTS.metadata` opens, reads across two chunks, hashes to its own CRC,
+  and names the bound events under their composed ids (`ftp_catalogue`);
 - per-Function arming, including arming one Mode and not the other, and a Mode change emitting
   nothing;
 - Activation spending one unit, a burst, a partial magazine's remainder; exhaustion,
