@@ -25,7 +25,9 @@ static void build_general_metadata(struct payload_manager *pm);
  * property, one read-only string property — and each row's action carries a
  * different effect so the move is shown to be row data: the bomb's
  * `detonate` runs like ACTIVATE, the firearm's `ready` like ARM, the
- * dropper's `stow` like DEACTIVATE (a profile stop). The read-only string
+ * dropper's `stow` like DEACTIVATE (a profile stop) — those three names are
+ * this comment's shorthand for action 1; the row data carries ids and
+ * effects only. The read-only string
  * carries this row's device identity; the bomb's is deliberately longer than
  * 64 bytes so a read of it answers OUTPUT_TOO_LARGE and the other rows read
  * theirs whole. The other Functions bind no profile: a PROFILE request to
@@ -1734,7 +1736,7 @@ static void build_catalogue_document(struct payload_manager *pm)
     for (uint8_t i = 0; i < cfg->function_count; i++) {
         const struct pm_function_config *fn = &cfg->functions[i];
         pm_json_append(buf, cap, &off,
-                       "%s{\"functionId\":%u,\"functionType\":%u%s%s%s"
+                       "%s{\"functionId\":%u,\"functionType\":%u%s%s%s,"
                        "\"label\":\"%s\"",
                        (i != 0) ? "," : "", fn->function_id, fn->function_type,
                        (fn->private_type_key != NULL) ? ",\"privateTypeKey\":\"" : "",
@@ -3207,7 +3209,9 @@ static bool activate_precondition_met(const struct pm_function_config *fn,
  * `deactivate`, of a function that does not advertise `PROTECTIVE`." A
  * protective Function's DISARM/DEACTIVATE removes a protection and gets none
  * of the stop's exceptions, so it keeps the usual step-8 epoch check. This
- * manager has no `PROFILE`, so the generic pair is the whole set. */
+ * helper stays the generic pair; the PROFILE stop beside it is the
+ * classification's p.is_stop (issue #36), which carries the same PROTECTIVE
+ * exclusion. */
 static bool is_generic_stop(uint8_t operation, const struct pm_function_config *fn)
 {
     if (operation != PAYLOAD_OPERATION_DISARM &&
@@ -3215,275 +3219,6 @@ static bool is_generic_stop(uint8_t operation, const struct pm_function_config *
         return false;
     }
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
-}
-
-/* The step-5 control exemption for a stop, classified as § Processing Order
- * defines before step 4: "A generic DISARM or DEACTIVATE is a stop, unless the
- * function exists and advertises PROTECTIVE." § Operator Control keeps a stop,
- * a cancel and a property read out of control: "Stops, cancels, and profile
- * property reads ... are never rejected for control." A cancel is a separate
- * message this step does not reach, and this manager has no PROFILE, so a
- * property read never arrives here either: the stop is the whole exemption. A
- * DISARM or DEACTIVATE naming no function is a stop on this reading too — the
- * function does not exist, so it cannot advertise PROTECTIVE. */
-static bool is_control_exempt_stop(uint8_t operation,
-                                   const struct pm_function_config *fn)
-{
-    if (operation != PAYLOAD_OPERATION_DISARM &&
-        operation != PAYLOAD_OPERATION_DEACTIVATE) {
-        return false;
-    }
-    return fn == NULL ||
-           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
-}
-
-/* The special controlled operations § Operator Control reserves to gcs_main in
- * multi-owner mode: "a generic ARM or ACTIVATE, an action that arms or
- * activates, and a disarm or deactivate of a protective function ... are
- * accepted from another system only when it is gcs_main." With no PROFILE the
- * action case never reaches the manager, so the set is the generic pair plus a
- * protective DISARM or DEACTIVATE. */
-static bool is_special_controlled_operation(uint8_t operation,
-                                            const struct pm_function_config *fn)
-{
-    if (operation == PAYLOAD_OPERATION_ARM ||
-        operation == PAYLOAD_OPERATION_ACTIVATE) {
-        return true;
-    }
-    return (operation == PAYLOAD_OPERATION_DISARM ||
-            operation == PAYLOAD_OPERATION_DEACTIVATE) &&
-           fn != NULL &&
-           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) != 0;
-}
-
-/* Whether step 5 refuses the request NOT_IN_CONTROL (§ Operator Control). The
- * manager applies the protocol only once the system manager's CONTROL_STATUS
- * arrives, so while none has (control_active false) it is permissive and never
- * refuses — the behaviour a bench that sends no CONTROL_STATUS depends on. A
- * requester in the manager's own system is never refused for control. A stop is
- * never refused. While gcs_main is 0 "no GCS is in control, and only stops,
- * cancels, and property reads are accepted from other systems," so every non-
- * stop is refused. Otherwise the requester must be named by gcs_main, or by
- * gcs_secondary for an operation that is not special: "only gcs_main may
- * perform special controlled operations." */
-static bool request_not_in_control(const struct payload_manager *pm,
-                                   uint8_t requester_system_id,
-                                   uint8_t operation,
-                                   const struct pm_function_config *fn)
-{
-    if (!pm->control_active ||
-        requester_system_id == pm->cfg->system_id ||
-        is_control_exempt_stop(operation, fn)) {
-        return false;
-    }
-    if (pm->control_gcs_main == 0) {
-        return true;
-    }
-    if (requester_system_id == pm->control_gcs_main) {
-        return false;
-    }
-    bool in_secondary = false;
-    for (uint8_t i = 0; i < PM_CONTROL_STATUS_SECONDARY; i++) {
-        if (pm->control_gcs_secondary[i] == requester_system_id) {
-            in_secondary = true;
-            break;
-        }
-    }
-    if (!in_secondary) {
-        return true;
-    }
-    return is_special_controlled_operation(operation, fn);
-}
-
-/* Whether a request's own freshness fields condemn it as EXPIRED (§ Processing
- * Order step 9: "EXPIRED when `request_time_usec` is 0, `time_basis` is
- * `UNKNOWN`, `valid_for_msec` is 0 or greater than 60000, or the request has
- * expired, is stamped later than the _Payload Manager_'s current time by more
- * than its tolerance for clock error, or its age cannot be evaluated", and §
- * Cancellation judges a cancel "as step 9 judges a request"). A generic stop
- * takes the step-9 exception § Stops gives it — "Rejected only when its
- * lifetime has demonstrably ended" — so a 0 stamp and an `UNKNOWN` basis, the
- * pair a requester with no clock estimate sends, leave its age unevaluated
- * rather than expired, and a lifetime over 60000 ms is clamped to 60000 rather
- * than refused; it must still be nonzero. This manager keeps no separate
- * clock-error tolerance, so a stamp in the future is not refused (a request
- * stamped at receipt, as the bench always sends, is never in the future
- * beyond zero). */
-static bool request_is_expired(uint64_t request_time_usec, uint8_t time_basis,
-                               uint32_t valid_for_msec, uint64_t now_usec,
-                               bool is_stop)
-{
-    uint32_t lifetime_msec =
-        is_stop && valid_for_msec > 60000u ? 60000u : valid_for_msec;
-    if (lifetime_msec == 0 || lifetime_msec > 60000u) {
-        return true;
-    }
-    if (request_time_usec == 0 || time_basis == PAYLOAD_TIME_BASIS_UNKNOWN) {
-        return !is_stop;
-    }
-    return request_time_usec <= now_usec &&
-           now_usec - request_time_usec >= (uint64_t)lifetime_msec * 1000ULL;
-}
-
-/* Index of a recorded request matching the duplicate key, or -1. */
-static int8_t find_operation_record(const struct payload_manager *pm,
-                                    uint8_t req_sys, uint8_t req_comp,
-                                    uint32_t session, uint32_t request_id)
-{
-    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
-        const struct pm_operation_record *r = &pm->operation_records[i];
-        if (r->used && r->requester_system_id == req_sys &&
-            r->requester_component_id == req_comp && r->session_id == session &&
-            r->request_id == request_id) {
-            return (int8_t)i;
-        }
-    }
-    return -1;
-}
-
-/* Index of the record of this Function's Activation run in flight — the one
- * recorded ACCEPTED at the grant, EXECUTING inside the interval, or
- * CANCELLING while a cancellation the device has agreed to is being applied,
- * and not yet answered — or -1. One run at a time per Function: ACTIVATE is
- * refused while the Function is already ACTIVATING. CANCELLING is not final
- * (§ Cancellation: "A cancellation was accepted and is being applied. The
- * operation has not yet reached a final stage"), so the run it describes is
- * still the run in flight and the cancel duty, a later stop and an Instance
- * restart all have to find it. */
-static int8_t find_running_activation(const struct payload_manager *pm,
-                                      uint16_t function_id)
-{
-    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
-        const struct pm_operation_record *r = &pm->operation_records[i];
-        if (r->used && r->payload_id == pm->cfg->payload_id &&
-            r->function_id == function_id &&
-            (r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING ||
-             r->stage == PAYLOAD_OPERATION_STAGE_ACCEPTED ||
-             r->stage == PAYLOAD_OPERATION_STAGE_CANCELLING)) {
-            return (int8_t)i;
-        }
-    }
-    return -1;
-}
-
-/* Whether the request's key is one the round-robin store dropped its outcome
- * for: still recognised, so a repeat is not run as a new request, but the
- * outcome is no longer held (Repeated Requests and Records). */
-static bool released_key_known(const struct payload_manager *pm,
-                               const mavlink_payload_operation_request_t *req)
-{
-    for (uint8_t i = 0; i < PM_MAX_RELEASED_KEYS; i++) {
-        const struct pm_released_key *k = &pm->released_keys[i];
-        if (k->used && k->requester_system_id == req->requester_system_id &&
-            k->requester_component_id == req->requester_component_id &&
-            k->session_id == req->session_id && k->request_id == req->request_id) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* Move a record's key to the released store so a later repeat is recognised
- * but finds no held outcome, when the round-robin reuses its slot. */
-static void release_record_key(struct payload_manager *pm,
-                               const struct pm_operation_record *rec)
-{
-    uint8_t slot = pm->next_released_key;
-    struct pm_released_key *k = &pm->released_keys[slot];
-    k->used = true;
-    k->requester_system_id = rec->requester_system_id;
-    k->requester_component_id = rec->requester_component_id;
-    k->session_id = rec->session_id;
-    k->request_id = rec->request_id;
-    pm->next_released_key = (uint8_t)((slot + 1) % PM_MAX_RELEASED_KEYS);
-}
-
-/* Every field but the key and the descriptor fields the repeat must match for
- * the recorded outcome to be replayed: a descriptor_revision or
- * profile_version difference answers PROFILE_MISMATCH instead (checked before
- * this), and any difference here answers UNKNOWN + DUPLICATE (Repeated Requests
- * and Records). request_time_usec and time_basis are not compared — a resend
- * re-stamps when it left, so they differ on every genuine repeat — and input is
- * compared only over its first input_len bytes (all 64 when input_len exceeds
- * 64), exactly as the clause reads. */
-static bool request_matches_record(const mavlink_payload_operation_request_t *req,
-                                   const struct pm_operation_record *rec)
-{
-    uint8_t input_bytes = req->input_len > 64u ? 64u : req->input_len;
-    return req->operation == rec->operation &&
-           req->payload_id == rec->payload_id &&
-           req->function_id == rec->function_id &&
-           req->action_id == rec->action_id &&
-           req->property_id == rec->property_id &&
-           req->binding_id == rec->binding_id &&
-           req->instance_epoch == rec->requested_instance_epoch &&
-           req->valid_for_msec == rec->valid_for_msec &&
-           req->input_len == rec->input_len &&
-           memcmp(req->input, rec->input, input_bytes) == 0;
-}
-
-/* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
- * stage and result are passed so the same record answers a fresh request, a
- * duplicate (UNKNOWN/DUPLICATE) and a cancel (recorded outcome, cancel time).
- * The preemption fields ride with the recorded outcome: the message carries
- * preempting_system_id and preempting_component_id in its base block (wire
- * offsets 69 and 70, who sent the stop) and preempting_change_source as its
- * single extension (offset 135, the cause — REQUEST for a stop); left zero
- * they trim off the wire and a receiver reads them back as 0. */
-static void emit_operation_status(const struct payload_manager *pm,
-                                  const struct pm_operation_record *rec,
-                                  uint8_t target_sys, uint8_t target_comp,
-                                  uint64_t now_usec, uint64_t cancel_time_usec,
-                                  uint8_t stage, uint16_t result,
-                                  struct pm_emit *out)
-{
-    if (out->count == PM_MAX_EMIT) {
-        return;
-    }
-    mavlink_payload_operation_status_t s;
-    memset(&s, 0, sizeof(s));
-    s.result_time_usec = now_usec;
-    s.requested_instance_epoch = rec->requested_instance_epoch;
-    s.current_instance_epoch = pm->instance_epoch;
-    s.cancel_time_usec = cancel_time_usec;
-    s.request_id = rec->request_id;
-    s.session_id = rec->session_id;
-    s.descriptor_revision = rec->descriptor_revision;
-    s.payload_id = rec->payload_id;
-    s.function_id = rec->function_id;
-    s.profile_version = rec->profile_version;
-    s.action_id = rec->action_id;
-    s.property_id = rec->property_id;
-    s.binding_id = rec->binding_id;
-    s.result = result;
-    s.responder_system_id = pm->cfg->system_id;
-    s.responder_component_id = pm->cfg->component_id;
-    s.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
-    s.operation = rec->operation;
-    s.stage = stage;
-    s.progress_pct = 255; /* unknown / not applicable */
-    /* The recorded canonical-JSON output rides only the stage/result pair
-     * that defines it — a PROFILE request's COMPLETED with SUCCESS (the
-     * field is "defined only" there) — so a replay of a finished read returns
-     * the output as recorded, even after the property has been written again,
-     * and OUTPUT_TOO_LARGE carries none. */
-    if (stage == PAYLOAD_OPERATION_STAGE_COMPLETED &&
-        result == PAYLOAD_OPERATION_RESULT_SUCCESS) {
-        s.output_len = rec->output_len;
-        memcpy(s.output, rec->output, rec->output_len);
-    } else {
-        s.output_len = 0;
-    }
-    s.target_system = target_sys;
-    s.target_component = target_comp;
-    s.requester_system_id = rec->requester_system_id;
-    s.requester_component_id = rec->requester_component_id;
-    s.preempting_system_id = rec->preempting_system_id;
-    s.preempting_component_id = rec->preempting_component_id;
-    s.preempting_change_source = rec->preempting_change_source;
-    mavlink_msg_payload_operation_status_encode(pm->cfg->system_id,
-                                                pm->cfg->component_id,
-                                                &out->msgs[out->count++], &s);
 }
 
 /* ---- PROFILE requests: resolution and the typed payload (issue #36) ----
@@ -3695,10 +3430,16 @@ static void profile_request_classify(
         }
         p->action = true;
         p->effect = p->entry->lifecycle_effect;
+        /* § Stops again: a stop is a disarm or deactivate "of a function
+         * that does not advertise PROTECTIVE" — the exclusion holds of the
+         * profile form too, so a protective row's deactivate-effect action
+         * gets none of the stop exceptions. Latent today: no bound Function
+         * advertises PROTECTIVE. */
         p->is_stop =
             descriptor_named &&
             (p->entry->lifecycle_effect == PAYLOAD_OPERATION_DISARM ||
-             p->entry->lifecycle_effect == PAYLOAD_OPERATION_DEACTIVATE);
+             p->entry->lifecycle_effect == PAYLOAD_OPERATION_DEACTIVATE) &&
+            (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
         /* Step 12: no action on the rows declares an inputSchema, so a
          * carried input "does not validate". */
         p->bad_input = (req->input_len != 0);
@@ -3725,6 +3466,293 @@ static void profile_request_classify(
     p->bad_input = !canonical_int_value(req->input, req->input_len,
                                         p->entry->minimum, p->entry->maximum,
                                         &p->write_value);
+}
+
+/* The step-5 control exemption for a stop, classified as § Processing Order
+ * defines before step 4: "A generic DISARM or DEACTIVATE is a stop, unless the
+ * function exists and advertises PROTECTIVE." § Operator Control keeps a stop,
+ * a cancel and a property read out of control: "Stops, cancels, and profile
+ * property reads ... are never rejected for control." A cancel is a separate
+ * message this step does not reach; the PROFILE forms of a stop and a property
+ * read are exempted beside this one, from the classification p carries
+ * (issue #36) — this helper stays the generic pair it was.
+ * A DISARM or DEACTIVATE naming no function is a stop on this reading too — the
+ * function does not exist, so it cannot advertise PROTECTIVE. */
+static bool is_control_exempt_stop(uint8_t operation,
+                                   const struct pm_function_config *fn)
+{
+    if (operation != PAYLOAD_OPERATION_DISARM &&
+        operation != PAYLOAD_OPERATION_DEACTIVATE) {
+        return false;
+    }
+    return fn == NULL ||
+           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
+}
+
+/* The special controlled operations § Operator Control reserves to gcs_main in
+ * multi-owner mode: "a generic ARM or ACTIVATE, an action that arms or
+ * activates, and a disarm or deactivate of a protective function, generic or
+ * by an action." This helper decides the generic half; the action half rides on
+ * the classification (issue #36) beside the call in request_not_in_control. */
+static bool is_special_controlled_operation(uint8_t operation,
+                                            const struct pm_function_config *fn)
+{
+    if (operation == PAYLOAD_OPERATION_ARM ||
+        operation == PAYLOAD_OPERATION_ACTIVATE) {
+        return true;
+    }
+    return (operation == PAYLOAD_OPERATION_DISARM ||
+            operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+           fn != NULL &&
+           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) != 0;
+}
+
+/* Whether step 5 refuses the request NOT_IN_CONTROL (§ Operator Control). The
+ * manager applies the protocol only once the system manager's CONTROL_STATUS
+ * arrives, so while none has (control_active false) it is permissive and never
+ * refuses — the behaviour a bench that sends no CONTROL_STATUS depends on. A
+ * requester in the manager's own system is never refused for control. A stop —
+ * generic or by an action — and a profile property read are never refused,
+ * exactly as the classification p classifies them. While gcs_main is 0 "no GCS
+ * is in control, and only stops, cancels, and property reads are accepted from
+ * other systems," so every other request is refused. Otherwise the requester
+ * must be named by gcs_main, or by
+ * gcs_secondary for an operation that is not special: "only gcs_main may
+ * perform special controlled operations." */
+static bool request_not_in_control(const struct payload_manager *pm,
+                                   uint8_t requester_system_id,
+                                   uint8_t operation,
+                                   const struct pm_function_config *fn,
+                                   const struct pm_profile_request *p)
+{
+    if (!pm->control_active ||
+        requester_system_id == pm->cfg->system_id ||
+        is_control_exempt_stop(operation, fn) ||
+        p->is_stop || p->read) {
+        return false;
+    }
+    if (pm->control_gcs_main == 0) {
+        return true;
+    }
+    if (requester_system_id == pm->control_gcs_main) {
+        return false;
+    }
+    bool in_secondary = false;
+    for (uint8_t i = 0; i < PM_CONTROL_STATUS_SECONDARY; i++) {
+        if (pm->control_gcs_secondary[i] == requester_system_id) {
+            in_secondary = true;
+            break;
+        }
+    }
+    if (!in_secondary) {
+        return true;
+    }
+    if (is_special_controlled_operation(operation, fn)) {
+        return true;
+    }
+    /* The action half of the special-controlled set (issue #36): "an action
+     * that arms or activates, and a disarm or deactivate of a protective
+     * function, generic or by an action" — a resolved PROFILE action is
+     * reserved to gcs_main exactly as the generic operation its
+     * lifecycleEffect names would be. */
+    return p->action &&
+           (p->effect == PAYLOAD_OPERATION_ARM ||
+            p->effect == PAYLOAD_OPERATION_ACTIVATE ||
+            ((p->effect == PAYLOAD_OPERATION_DISARM ||
+              p->effect == PAYLOAD_OPERATION_DEACTIVATE) &&
+             fn != NULL &&
+             (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) != 0));
+}
+
+/* Whether a request's own freshness fields condemn it as EXPIRED (§ Processing
+ * Order step 9: "EXPIRED when `request_time_usec` is 0, `time_basis` is
+ * `UNKNOWN`, `valid_for_msec` is 0 or greater than 60000, or the request has
+ * expired, is stamped later than the _Payload Manager_'s current time by more
+ * than its tolerance for clock error, or its age cannot be evaluated", and §
+ * Cancellation judges a cancel "as step 9 judges a request"). A generic stop
+ * takes the step-9 exception § Stops gives it — "Rejected only when its
+ * lifetime has demonstrably ended" — so a 0 stamp and an `UNKNOWN` basis, the
+ * pair a requester with no clock estimate sends, leave its age unevaluated
+ * rather than expired, and a lifetime over 60000 ms is clamped to 60000 rather
+ * than refused; it must still be nonzero. This manager keeps no separate
+ * clock-error tolerance, so a stamp in the future is not refused (a request
+ * stamped at receipt, as the bench always sends, is never in the future
+ * beyond zero). */
+static bool request_is_expired(uint64_t request_time_usec, uint8_t time_basis,
+                               uint32_t valid_for_msec, uint64_t now_usec,
+                               bool is_stop)
+{
+    uint32_t lifetime_msec =
+        is_stop && valid_for_msec > 60000u ? 60000u : valid_for_msec;
+    if (lifetime_msec == 0 || lifetime_msec > 60000u) {
+        return true;
+    }
+    if (request_time_usec == 0 || time_basis == PAYLOAD_TIME_BASIS_UNKNOWN) {
+        return !is_stop;
+    }
+    return request_time_usec <= now_usec &&
+           now_usec - request_time_usec >= (uint64_t)lifetime_msec * 1000ULL;
+}
+
+/* Index of a recorded request matching the duplicate key, or -1. */
+static int8_t find_operation_record(const struct payload_manager *pm,
+                                    uint8_t req_sys, uint8_t req_comp,
+                                    uint32_t session, uint32_t request_id)
+{
+    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
+        const struct pm_operation_record *r = &pm->operation_records[i];
+        if (r->used && r->requester_system_id == req_sys &&
+            r->requester_component_id == req_comp && r->session_id == session &&
+            r->request_id == request_id) {
+            return (int8_t)i;
+        }
+    }
+    return -1;
+}
+
+/* Index of the record of this Function's Activation run in flight — the one
+ * recorded ACCEPTED at the grant, EXECUTING inside the interval, or
+ * CANCELLING while a cancellation the device has agreed to is being applied,
+ * and not yet answered — or -1. One run at a time per Function: ACTIVATE is
+ * refused while the Function is already ACTIVATING. CANCELLING is not final
+ * (§ Cancellation: "A cancellation was accepted and is being applied. The
+ * operation has not yet reached a final stage"), so the run it describes is
+ * still the run in flight and the cancel duty, a later stop and an Instance
+ * restart all have to find it. */
+static int8_t find_running_activation(const struct payload_manager *pm,
+                                      uint16_t function_id)
+{
+    for (uint8_t i = 0; i < PM_MAX_OPERATION_RECORDS; i++) {
+        const struct pm_operation_record *r = &pm->operation_records[i];
+        if (r->used && r->payload_id == pm->cfg->payload_id &&
+            r->function_id == function_id &&
+            (r->stage == PAYLOAD_OPERATION_STAGE_EXECUTING ||
+             r->stage == PAYLOAD_OPERATION_STAGE_ACCEPTED ||
+             r->stage == PAYLOAD_OPERATION_STAGE_CANCELLING)) {
+            return (int8_t)i;
+        }
+    }
+    return -1;
+}
+
+/* Whether the request's key is one the round-robin store dropped its outcome
+ * for: still recognised, so a repeat is not run as a new request, but the
+ * outcome is no longer held (Repeated Requests and Records). */
+static bool released_key_known(const struct payload_manager *pm,
+                               const mavlink_payload_operation_request_t *req)
+{
+    for (uint8_t i = 0; i < PM_MAX_RELEASED_KEYS; i++) {
+        const struct pm_released_key *k = &pm->released_keys[i];
+        if (k->used && k->requester_system_id == req->requester_system_id &&
+            k->requester_component_id == req->requester_component_id &&
+            k->session_id == req->session_id && k->request_id == req->request_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Move a record's key to the released store so a later repeat is recognised
+ * but finds no held outcome, when the round-robin reuses its slot. */
+static void release_record_key(struct payload_manager *pm,
+                               const struct pm_operation_record *rec)
+{
+    uint8_t slot = pm->next_released_key;
+    struct pm_released_key *k = &pm->released_keys[slot];
+    k->used = true;
+    k->requester_system_id = rec->requester_system_id;
+    k->requester_component_id = rec->requester_component_id;
+    k->session_id = rec->session_id;
+    k->request_id = rec->request_id;
+    pm->next_released_key = (uint8_t)((slot + 1) % PM_MAX_RELEASED_KEYS);
+}
+
+/* Every field but the key and the descriptor fields the repeat must match for
+ * the recorded outcome to be replayed: a descriptor_revision or
+ * profile_version difference answers PROFILE_MISMATCH instead (checked before
+ * this), and any difference here answers UNKNOWN + DUPLICATE (Repeated Requests
+ * and Records). request_time_usec and time_basis are not compared — a resend
+ * re-stamps when it left, so they differ on every genuine repeat — and input is
+ * compared only over its first input_len bytes (all 64 when input_len exceeds
+ * 64), exactly as the clause reads. */
+static bool request_matches_record(const mavlink_payload_operation_request_t *req,
+                                   const struct pm_operation_record *rec)
+{
+    uint8_t input_bytes = req->input_len > 64u ? 64u : req->input_len;
+    return req->operation == rec->operation &&
+           req->payload_id == rec->payload_id &&
+           req->function_id == rec->function_id &&
+           req->action_id == rec->action_id &&
+           req->property_id == rec->property_id &&
+           req->binding_id == rec->binding_id &&
+           req->instance_epoch == rec->requested_instance_epoch &&
+           req->valid_for_msec == rec->valid_for_msec &&
+           req->input_len == rec->input_len &&
+           memcmp(req->input, rec->input, input_bytes) == 0;
+}
+
+/* Emit a PAYLOAD_OPERATION_STATUS echoing the record's correlation keys. The
+ * stage and result are passed so the same record answers a fresh request, a
+ * duplicate (UNKNOWN/DUPLICATE) and a cancel (recorded outcome, cancel time).
+ * The preemption fields ride with the recorded outcome: the message carries
+ * preempting_system_id and preempting_component_id in its base block (wire
+ * offsets 69 and 70, who sent the stop) and preempting_change_source as its
+ * single extension (offset 135, the cause — REQUEST for a stop); left zero
+ * they trim off the wire and a receiver reads them back as 0. */
+static void emit_operation_status(const struct payload_manager *pm,
+                                  const struct pm_operation_record *rec,
+                                  uint8_t target_sys, uint8_t target_comp,
+                                  uint64_t now_usec, uint64_t cancel_time_usec,
+                                  uint8_t stage, uint16_t result,
+                                  struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    mavlink_payload_operation_status_t s;
+    memset(&s, 0, sizeof(s));
+    s.result_time_usec = now_usec;
+    s.requested_instance_epoch = rec->requested_instance_epoch;
+    s.current_instance_epoch = pm->instance_epoch;
+    s.cancel_time_usec = cancel_time_usec;
+    s.request_id = rec->request_id;
+    s.session_id = rec->session_id;
+    s.descriptor_revision = rec->descriptor_revision;
+    s.payload_id = rec->payload_id;
+    s.function_id = rec->function_id;
+    s.profile_version = rec->profile_version;
+    s.action_id = rec->action_id;
+    s.property_id = rec->property_id;
+    s.binding_id = rec->binding_id;
+    s.result = result;
+    s.responder_system_id = pm->cfg->system_id;
+    s.responder_component_id = pm->cfg->component_id;
+    s.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    s.operation = rec->operation;
+    s.stage = stage;
+    s.progress_pct = 255; /* unknown / not applicable */
+    /* The recorded canonical-JSON output rides only the stage/result pair
+     * that defines it — a PROFILE request's COMPLETED with SUCCESS (the
+     * field is "defined only" there) — so a replay of a finished read returns
+     * the output as recorded, even after the property has been written again,
+     * and OUTPUT_TOO_LARGE carries none. */
+    if (stage == PAYLOAD_OPERATION_STAGE_COMPLETED &&
+        result == PAYLOAD_OPERATION_RESULT_SUCCESS) {
+        s.output_len = rec->output_len;
+        memcpy(s.output, rec->output, rec->output_len);
+    } else {
+        s.output_len = 0;
+    }
+    s.target_system = target_sys;
+    s.target_component = target_comp;
+    s.requester_system_id = rec->requester_system_id;
+    s.requester_component_id = rec->requester_component_id;
+    s.preempting_system_id = rec->preempting_system_id;
+    s.preempting_component_id = rec->preempting_component_id;
+    s.preempting_change_source = rec->preempting_change_source;
+    mavlink_msg_payload_operation_status_encode(pm->cfg->system_id,
+                                                pm->cfg->component_id,
+                                                &out->msgs[out->count++], &s);
 }
 
 static void handle_operation_request(struct payload_manager *pm,
@@ -3889,7 +3917,8 @@ static void handle_operation_request(struct payload_manager *pm,
     bool report_inhibit = false;
     bool window_opened = false;
 
-    if (request_not_in_control(pm, req.requester_system_id, req.operation, fn)) {
+    if (request_not_in_control(pm, req.requester_system_id, req.operation, fn,
+                               &p)) {
         /* Processing Order step 5: NOT_IN_CONTROL "when Operator Control does
          * not let it request the operation." The manager applies the
          * development.xml operator-control protocol only once the system
@@ -4041,11 +4070,13 @@ static void handle_operation_request(struct payload_manager *pm,
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
     } else if (p.read) {
-        /* A property read observes and changes nothing: it is not held by
-         * the fault gate or by a run in flight ("A property read changes
-         * nothing, so it never makes the function busy" — and this manager's
-         * stance is that a fault holds operations on the store, not reads of
-         * its configuration). The value goes back as the RFC 8785
+        /* A property read observes and changes nothing: no run holds it
+         * ("A property read changes nothing, so it never makes the function
+         * busy") and no control gate does. Its escape from the fault gate is
+         * the manager's prevents-list stance — step 13 refuses an inhibition
+         * only when the catalogue entry lists the operation in `prevents`,
+         * and none is published (ADR-0005, §10) — not an exemption the law
+         * gives a read. The value goes back as the RFC 8785
          * serialisation the manager itself writes; one that cannot fit the
          * 64-byte field is reported OUTPUT_TOO_LARGE with no output defined,
          * the completion the schema validated already stated. */
@@ -4070,7 +4101,11 @@ static void handle_operation_request(struct payload_manager *pm,
          * lifecycle precondition comes from this protocol, but the function
          * is busy for it while an operation is outstanding — § Lifecycle
          * Preconditions counts every request other than a stop or a property
-         * read busy — so the write lands between runs, not across one. */
+         * read busy — so the write lands between runs, not across one. It
+         * sits above the fault gate too — the same prevents-list stance the
+         * read answers by, the law exempting reads from control and busy
+         * rather than from step-13 inhibition, and nothing published making
+         * a fault hold a write back. */
         if (find_running_activation(pm, req.function_id) >= 0) {
             stage = PAYLOAD_OPERATION_STAGE_REJECTED;
             result = PAYLOAD_OPERATION_RESULT_UNAVAILABLE;

@@ -612,6 +612,143 @@ static void test_written_value_is_instance_state(void)
     CHECK(s.output_len == 1 && s.output[0] == '3');
 }
 
+/* ---- what the gates have to say about a PROFILE request (review #54) ---- */
+
+/* A cancel naming the PROFILE run, under the shared session 42 this suite's
+ * requests use. § Cancellation step 6: UNSUPPORTED when the target is a
+ * property request or an operation not declared cancellable — no shipped row
+ * declares a cancel bound for a profile action, so the cancel is refused
+ * with the target's current stage and changes nothing. */
+static void inject_cancel(uint32_t target_request_id, uint16_t function_id,
+                          uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_cancel_t c;
+    memset(&c, 0, sizeof(c));
+    c.request_time_usec = now_usec;
+    c.request_id = target_request_id;
+    c.session_id = 42;
+    c.valid_for_msec = 1000;
+    c.payload_id = pm.cfg->payload_id;
+    c.function_id = function_id;
+    c.target_system = pm.cfg->system_id;
+    c.target_component = pm.cfg->component_id;
+    c.requester_system_id = TEST_REQ_SYSTEM_ID;
+    c.requester_component_id = TEST_REQ_COMPONENT_ID;
+    c.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    mavlink_msg_payload_operation_cancel_encode(TEST_REQ_SYSTEM_ID,
+                                                TEST_REQ_COMPONENT_ID,
+                                                &msg, &c);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+/* A cancel of a profile action in flight: refused UNSUPPORTED at the run's
+ * current stage, and the run carries on to its own COMPLETED — refusing a
+ * cancellation cannot turn a running request into a rejected one. */
+static void test_cancel_of_profile_run_unsupported(void)
+{
+    struct pm_emit out;
+    pm_setup(&pm_config_bomb);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 54, 42,
+                             1000000ULL, &out);
+    memset(&out, 0, sizeof(out));
+    profile_action(301, 1, 1, 1, 1001000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 301, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+
+    memset(&out, 0, sizeof(out));
+    inject_cancel(301, 1, 1001500ULL, &out);
+    CHECK(find_status(&out, 301, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_EXECUTING);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED);
+    CHECK(s.cancel_time_usec == 1001500ULL);
+
+    /* The refused cancel changed nothing: the run completes as if it were
+     * never cancelled. */
+    memset(&out, 0, sizeof(out));
+    payload_manager_tick(&pm, 1002000ULL, &out);
+    CHECK(find_status(&out, 301, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
+/* "while any operation is outstanding, the function is busy for every
+ * request other than a stop or a property read": a write that arrives
+ * mid-Activation is refused UNAVAILABLE and lands nowhere — the read after
+ * the run still answers the old value. */
+static void test_write_while_run_outstanding(void)
+{
+    struct pm_emit out;
+    pm_setup(&pm_config_bomb);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 55, 42,
+                             1000000ULL, &out);
+    memset(&out, 0, sizeof(out));
+    profile_action(311, 1, 1, 1, 1001000ULL, &out);
+    memset(&out, 0, sizeof(out));
+    profile_write(312, 1, 2, 3, "7", 1001500ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 312, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNAVAILABLE);
+
+    memset(&out, 0, sizeof(out));
+    payload_manager_tick(&pm, 1002000ULL, &out);
+    memset(&out, 0, sizeof(out));
+    profile_read(313, 1, 2, 2, 1003000ULL, &out);
+    CHECK(find_status(&out, 313, &s));
+    CHECK(s.output_len == 1 && s.output[0] == '3');
+}
+
+/* The read and write stand above the fault gate by the manager's
+ * prevents-list stance (§10, ADR-0005): with a Fail-safe raised — proven by
+ * the generic ARM refusing INHIBITED beside it — the property read still
+ * answers its value and the write still lands. */
+static void test_property_read_write_escape_fault_gate(void)
+{
+    struct pm_emit out;
+    cfg_local = pm_config_bomb;
+    cfg_local.fault_profile = PM_FAULT_PROFILE_FAIL_SAFE;
+    cfg_local.fault_seed = 1;
+    cfg_local.fault_gap_min_usec = 1000;
+    cfg_local.fault_gap_max_usec = 1000;
+    payload_manager_init(&pm, &cfg_local);
+
+    /* The seeded timer arms on the first tick and lands the fault one gap
+     * later; the Fail-safe then holds until restart. */
+    payload_manager_tick(&pm, 1000000ULL, &out);
+    memset(&out, 0, sizeof(out));
+    payload_manager_tick(&pm, 1002000ULL, &out);
+
+    /* The fault is really up: a generic ARM refuses INHIBITED. */
+    memset(&out, 0, sizeof(out));
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 56, 42,
+                             1003000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 56, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_INHIBITED);
+
+    memset(&out, 0, sizeof(out));
+    profile_read(321, 1, 2, 2, 1004000ULL, &out);
+    CHECK(find_status(&out, 321, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.output_len == 1 && s.output[0] == '3');
+
+    memset(&out, 0, sizeof(out));
+    profile_write(322, 1, 2, 3, "5", 1005000ULL, &out);
+    CHECK(find_status(&out, 322, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    memset(&out, 0, sizeof(out));
+    profile_read(323, 1, 2, 2, 1006000ULL, &out);
+    CHECK(find_status(&out, 323, &s));
+    CHECK(s.output_len == 1 && s.output[0] == '5');
+}
+
 int main(void)
 {
     test_read_answers_canonical_int();
@@ -632,6 +769,9 @@ int main(void)
     test_stale_epoch_refused();
     test_repeat_replays_recorded_output();
     test_written_value_is_instance_state();
+    test_cancel_of_profile_run_unsupported();
+    test_write_while_run_outstanding();
+    test_property_read_write_escape_fault_gate();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

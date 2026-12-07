@@ -153,6 +153,23 @@ static bool json_balanced(const char *s)
     return depth == 0 && !in_str;
 }
 
+/* The comma a JSON object needs between members, which json_balanced cannot
+ * see: the entry builder once emitted "functionType" straight into "label",
+ * valid-looking balance and all. Every "label" member in a catalogue
+ * document follows another member, so every one must be comma-separated. */
+static bool commas_separate_fields(const char *s)
+{
+    static const char needle[] = "\"label\"";
+    const char *p = s;
+    while ((p = strstr(p, needle)) != NULL) {
+        if (p == s || p[-1] != ',') {
+            return false;
+        }
+        p += sizeof(needle) - 1;
+    }
+    return true;
+}
+
 /* MAVLink CRC32, copied into the test so the firmware's field and the
  * bytes on the wire are checked against a second implementation. */
 static uint32_t crc32_local(const uint8_t *bytes, uint16_t len)
@@ -308,6 +325,7 @@ static void test_catalogue_document_names_the_build_row(void)
     CHECK(doc[0] == '{');
     CHECK(doc[bomb_len - 1] == '}');
     CHECK(json_balanced(doc));
+    CHECK(commas_separate_fields(doc));
     CHECK(strstr(doc, "\"payloadId\":11") != NULL);
     CHECK(strstr(doc, "\"label\":\"bomb\"") != NULL);
     CHECK(strstr(doc, "com.teensy-mavlink.command-detonate") != NULL);
@@ -322,6 +340,7 @@ static void test_catalogue_document_names_the_build_row(void)
     CHECK(drop_len == pm.catalogue_len);
     CHECK(pm.catalogue_crc32 != bomb_crc);
     CHECK(json_balanced(doc));
+    CHECK(commas_separate_fields(doc));
     CHECK(strstr(doc, "\"payloadId\":12") != NULL);
     CHECK(strstr(doc, "\"label\":\"release\"") != NULL);
     CHECK(strstr(doc, "\"label\":\"marker-light\"") != NULL);

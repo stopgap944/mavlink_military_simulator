@@ -576,7 +576,7 @@ rides, so the stage is named with it:
 | `UNKNOWN` | any non-final stage, and the released-key `DUPLICATE` | The result carries nothing until the stage says so. A Client must not read it as an error beside `ACCEPTED` or `EXECUTING`. |
 | `STALE_INSTANCE` | `REJECTED`, and `FAILED` | Refused at step 8 when the named epoch is 0 or not current; and the final result of a request the old Instance had accepted when the Instance goes away beneath it. |
 | `INVALID_TARGET` | `REJECTED` | Refused at steps 6 and 7: `payload_id` or `function_id` is 0, or the addressed Payload or Function does not exist — a `payload_id` other than this Payload's, or a `function_id` with no entry in the row. Executes nothing, and answers before step 8, so a stale epoch beside an absent target reads this. |
-| `NOT_IN_CONTROL` | `REJECTED` | Refused at step 5, once the manager has received a system-manager `CONTROL_STATUS` naming a controlling GCS (§7, §14): the requesting system is not `gcs_main` (nor a `gcs_secondary` member for a non-special request), and the request is not exempt. A stop, a cancel, and a request from a component of the manager's own system are never refused for control, and a special controlled operation is refused from any system but `gcs_main`. Never reported while no `CONTROL_STATUS` has been received, so a bench that sends none never sees it. |
+| `NOT_IN_CONTROL` | `REJECTED` | Refused at step 5, once the manager has received a system-manager `CONTROL_STATUS` naming a controlling GCS (§7, §14): the requesting system is not `gcs_main` (nor a `gcs_secondary` member for a non-special request), and the request is not exempt. A stop (generic or by an action), a cancel, a profile property read, and a request from a component of the manager's own system are never refused for control, and a special controlled operation — an arm or activate, generic or by an action, or a protective `DISARM`/`DEACTIVATE`, generic or by an action — is refused from any system but `gcs_main`. Never reported while no `CONTROL_STATUS` has been received, so a bench that sends none never sees it. |
 | `INHIBITED` | `REJECTED` | An active or indeterminate inhibit record holds the operation — arming inside the Safe separation window or under link loss — or the fault gate is raised. |
 | `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. And the answer *Lifecycle Preconditions* gives an action where the generic repeat of a reached state would complete: an action that arms a Function not `DISARMED`, or an action that activates one already `ACTIVE`. |
 | `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound — a profile action in flight included, no shipped row declaring one. A resolved `PROFILE` action whose effect the Function does not advertise answers this too, exactly as the generic operation it mirrors would. |
@@ -916,8 +916,10 @@ carries the value's RFC 8785 serialisation, and the bomb's factory string is rea
 spend the same Units as their generic twins; the refusals §7 now lists
 (`UNKNOWN_ACTION`, `INVALID_INPUT`, `PROFILE_MISMATCH` at step 10, `OUTPUT_TOO_LARGE`) all
 ride `PAYLOAD_OPERATION_STATUS`. The listing grew the served document — the bomb row's from
-543 bytes to 852 — so its FTP burst is five frames where it was four: a size fact for any
-Client that counted frames, not a protocol change.
+542 bytes to 854, both figures as actually served — and the re-read that measured it exposed
+a member comma the entry builder had been dropping before `"label"`, fixed with it: the
+document parses as JSON now. Its FTP burst is five frames where it was four — a size fact for
+any Client that counted frames, not a protocol change.
 
 ### Accepted inbound
 
@@ -1004,7 +1006,7 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-seven test binaries):
+`make test` (twenty-eight test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
   the "selector matches nothing" case; catalogue status with counts, served state and document
@@ -1036,7 +1038,12 @@ of the bench link showing the expected message set.
   `UNKNOWN_ACTION` for everything that does not resolve and for a `PROFILE` request to an
   unbound Function, `PROFILE_MISMATCH` for the wrong `descriptor_revision` (including 0) and
   the wrong `profile_version`, `OUTPUT_TOO_LARGE` for the bomb's over-long factory string, and
-  the written value treated as Instance state across a restart;
+  the written value treated as Instance state across a restart; the same classification in
+  the operator-control gate — profile stop and property read exempt, an arm-effect action
+  reserved to `gcs_main` (`control_refused`) — a cancel of a profile run refused
+  `UNSUPPORTED` with the run carrying on, a write refused `UNAVAILABLE` behind an
+  outstanding run, and the read and write standing through a Fail-safe on the
+  prevents-list stance;
 - Instance epoch monotonicity across repeated simulated power cycles, a device restart discarding
   the rules and moving the Manager epoch, an instance-only restart keeping both, and reports
   never mixing across an epoch change;

@@ -353,6 +353,105 @@ static void test_probe_ordering_step_five_before_step_six(void)
     CHECK(s.result == PAYLOAD_OPERATION_RESULT_UNSUPPORTED);
 }
 
+/* A PROFILE request from an arbitrary requester system at the bound
+ * descriptor revision 1 and the bound profile version 1 (issue #36): the
+ * ids decide the classification § Processing Order makes before step 4, so
+ * step 5 reads them, not just the operation. */
+static void profile_from(uint8_t sysid, uint16_t function_id,
+                         uint16_t action_id, uint16_t property_id,
+                         uint16_t binding_id, uint32_t request_id,
+                         uint64_t now_usec, struct pm_emit *out)
+{
+    mavlink_message_t msg;
+    mavlink_payload_operation_request_t req;
+    memset(&req, 0, sizeof(req));
+    req.request_time_usec = now_usec;
+    req.instance_epoch = pm.instance_epoch;
+    req.request_id = request_id;
+    req.session_id = 77;
+    req.valid_for_msec = 1000;
+    req.descriptor_revision = 1;
+    req.payload_id = pm.cfg->payload_id;
+    req.function_id = function_id;
+    req.profile_version = 1;
+    req.action_id = action_id;
+    req.property_id = property_id;
+    req.binding_id = binding_id;
+    req.requester_system_id = sysid;
+    req.requester_component_id = TEST_REQ_COMPONENT_ID;
+    req.target_system = pm.cfg->system_id;
+    req.target_component = pm.cfg->component_id;
+    req.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
+    req.operation = PAYLOAD_OPERATION_PROFILE;
+    mavlink_msg_payload_operation_request_encode(sysid, TEST_REQ_COMPONENT_ID,
+                                                 &msg, &req);
+    payload_manager_handle_message(&pm, &msg, now_usec, out);
+}
+
+/* The profile forms of the step-5 exemptions (issue #36): "Stops, cancels,
+ * and profile property reads ... are never rejected for control." With no
+ * GCS in control — the strictest reading, where only those are accepted
+ * from other systems — a profile property read and a profile stop from
+ * another system proceed, while a generic ARM beside them is refused. */
+static void test_profile_read_and_stop_exempt_from_control(void)
+{
+    struct pm_emit out;
+    pm_setup();
+    inject_control_status(0, 0, &out);
+
+    profile_from(TEST_REQ_SYSTEM_ID, 1, 0, 2, 2, 801, 2000000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 801, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    /* The dropper's action 1 is the profile stop (deactivate effect). */
+    cfg_local = pm_config_dropper;
+    payload_manager_init(&pm, &cfg_local);
+    inject_control_status(0, 0, &out);
+    profile_from(TEST_REQ_SYSTEM_ID, 1, 1, 0, 1, 802, 2001000ULL, &out);
+    CHECK(find_status(&out, 802, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    /* Not vacuous: a non-exempt request from the same system is refused. */
+    request_from(TEST_REQ_SYSTEM_ID, PAYLOAD_OPERATION_ARM, 1, 803,
+                 2002000ULL, &out);
+    CHECK(find_status(&out, 803, &s));
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
+}
+
+/* The action half of the special-controlled set (issue #36): "an action
+ * that arms ... accepted from another system only when it is gcs_main". In
+ * multi-owner mode the firearm's arm-effect action from a secondary answers
+ * NOT_IN_CONTROL and runs nothing, while gcs_main performs it and a
+ * property read from the secondary still proceeds. */
+static void test_arm_effect_action_needs_gcs_main(void)
+{
+    struct pm_emit out;
+    cfg_local = pm_config_firearm;
+    payload_manager_init(&pm, &cfg_local);
+    inject_control_status(OTHER_SYSTEM_ID, TEST_REQ_SYSTEM_ID, &out);
+
+    profile_from(TEST_REQ_SYSTEM_ID, 1, 1, 0, 1, 811, 2000000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 811, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
+    /* The refusal executes nothing: no state report rides with it. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+
+    profile_from(TEST_REQ_SYSTEM_ID, 1, 0, 2, 2, 812, 2001000ULL, &out);
+    CHECK(find_status(&out, 812, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+
+    profile_from(OTHER_SYSTEM_ID, 1, 1, 0, 1, 813, 2002000ULL, &out);
+    CHECK(find_status(&out, 813, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+}
+
 int main(void)
 {
     test_no_control_status_proceeds();
@@ -366,6 +465,8 @@ int main(void)
     test_protective_stop_needs_gcs_main();
     test_gcs_main_performs_protective_stop();
     test_probe_ordering_step_five_before_step_six();
+    test_profile_read_and_stop_exempt_from_control();
+    test_arm_effect_action_needs_gcs_main();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
