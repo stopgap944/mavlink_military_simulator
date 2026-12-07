@@ -8,6 +8,15 @@
  * catalogue status that reports their CRC. */
 static void build_catalogue_document(struct payload_manager *pm);
 static void build_general_metadata(struct payload_manager *pm);
+static void build_events_document(struct payload_manager *pm);
+
+/* Defined with the events machinery below: puts one bound event on the
+ * change-driven reserve when its occurrence happens, silent when the
+ * Function's profile does not bind it. The seeded faults below are among
+ * its callers. */
+static void emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
+                             uint16_t event_id, uint8_t log_levels,
+                             uint64_t now_usec, struct pm_emit *out);
 
 /* CONTROL_STATUS (id 512) is a development.xml message, and military.xml
  * includes only common.xml, so it is absent from this build's generated
@@ -19,10 +28,28 @@ static void build_general_metadata(struct payload_manager *pm);
 #define PM_CONTROL_STATUS_LEN            12
 #define PM_CONTROL_STATUS_SYSTEM_MANAGER 0x01
 
+/* The events each row's profile binds (issue #33), named by their 24-bit
+ * eventId within the profile; the wire id composes the eventScope — the
+ * sending component's own component id, § Event Bindings' default — with
+ * the eventId. These three are the change-driven occurrences the simulation
+ * can actually observe: an accepted Activation run completing on the
+ * Function that binds them, and the seeded fault landing and clearing. */
+#define PM_EVENT_SUB_ACTIVATION_COMPLETED 1u
+#define PM_EVENT_SUB_FAULT_RAISED         2u
+#define PM_EVENT_SUB_FAULT_CLEARED        3u
+
+/* EVENT.log_levels: 4 bits internal, 4 bits external, the levels the Events
+ * interface names. A completion informs, a fault landing warns, its
+ * clearing is a notice. */
+#define PM_EVENT_LOGS_INFO    ((6u << 4) | 6u)
+#define PM_EVENT_LOGS_WARNING ((4u << 4) | 4u)
+#define PM_EVENT_LOGS_NOTICE  ((5u << 4) | 5u)
+
 /* The capability profiles bound to the rows (issue #36), one per row and
  * bound to that row's first Function: the minimum content that proves the
  * mechanism — one action with a lifecycleEffect, one writable integer
- * property, one read-only string property — and each row's action carries a
+ * property, one read-only string property, and the three bound events of
+ * issue #33, the same in every row — and each row's action carries a
  * different effect so the move is shown to be row data: the bomb's
  * `detonate` runs like ACTIVATE, the firearm's `ready` like ARM, the
  * dropper's `stow` like DEACTIVATE (a profile stop) — those three names are
@@ -32,7 +59,9 @@ static void build_general_metadata(struct payload_manager *pm);
  * 64 bytes so a read of it answers OUTPUT_TOO_LARGE and the other rows read
  * theirs whole. The other Functions bind no profile: a PROFILE request to
  * them resolves to "no bound profile declares that identifier" —
- * UNKNOWN_ACTION, not a blanket UNSUPPORTED. */
+ * UNKNOWN_ACTION, not a blanket UNSUPPORTED — and emits no events, because
+ * § Events lets a payload's events reach a Client only through the profile
+ * that binds them. */
 static const struct pm_profile_entry bomb_profile_entries[] = {
     { .id = 1, .binding_id = 1, .item = PM_PROFILE_ITEM_ACTION,
       .lifecycle_effect = PAYLOAD_OPERATION_ACTIVATE },
@@ -41,6 +70,12 @@ static const struct pm_profile_entry bomb_profile_entries[] = {
       .minimum = 1, .maximum = 8, .initial = 3 },
     { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
       .string_value = "com.teensy-mavlink.bomb.factory-programmed-output-setting-string" },
+    { .id = PM_EVENT_SUB_ACTIVATION_COMPLETED, .binding_id = 5,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_RAISED, .binding_id = 6,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_CLEARED, .binding_id = 7,
+      .item = PM_PROFILE_ITEM_EVENT },
 };
 
 static const struct pm_profile_entry firearm_profile_entries[] = {
@@ -51,6 +86,12 @@ static const struct pm_profile_entry firearm_profile_entries[] = {
       .minimum = 1, .maximum = 5, .initial = 2 },
     { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
       .string_value = "firearm-semi-auto-A02" },
+    { .id = PM_EVENT_SUB_ACTIVATION_COMPLETED, .binding_id = 5,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_RAISED, .binding_id = 6,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_CLEARED, .binding_id = 7,
+      .item = PM_PROFILE_ITEM_EVENT },
 };
 
 static const struct pm_profile_entry dropper_profile_entries[] = {
@@ -61,6 +102,12 @@ static const struct pm_profile_entry dropper_profile_entries[] = {
       .minimum = 1, .maximum = 8, .initial = 1 },
     { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
       .string_value = "dropper-release-A01" },
+    { .id = PM_EVENT_SUB_ACTIVATION_COMPLETED, .binding_id = 5,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_RAISED, .binding_id = 6,
+      .item = PM_PROFILE_ITEM_EVENT },
+    { .id = PM_EVENT_SUB_FAULT_CLEARED, .binding_id = 7,
+      .item = PM_PROFILE_ITEM_EVENT },
 };
 
 /* The bomb payload table: two vendor-defined single-use Functions, each
@@ -506,10 +553,16 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     /* The fault timer starts from the configured seed and arms on the first
      * tick, which is the first clock reading the core is given. */
     pm_fault_state_init(pm);
+    /* A manager init is the component reboot the Events interface resets its
+     * sequence on: the flag rides the next CURRENT_EVENT_SEQUENCE broadcast
+     * so a Client that tracked the old numbers re-initialises instead of
+     * reading the reset as a lost-event gap. */
+    pm->event_reset_flag = true;
     /* The served documents are built last, once the manager epoch they
      * carry is settled. */
     build_catalogue_document(pm);
     build_general_metadata(pm);
+    build_events_document(pm);
 }
 
 /* The signing timestamp rides the same monotonic clock the reports stamp:
@@ -624,6 +677,10 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         memset(&pm->inhibits[i], 0, sizeof(pm->inhibits[i]));
     }
     pm->measurement_report_sequence = 0;
+    /* The Events sequence and its retransmit buffer are not zeroed: the
+     * sequence belongs to the sending component (§ Events), and an
+     * instance-only restart is not that component's reboot — only a
+     * manager init resets it and raises the reset flag (issue #33). */
     /* The new Instance draws its own fault sequence from the same configured
      * seed rather than carrying the old one's half-drawn number. */
     pm_fault_state_init(pm);
@@ -1557,6 +1614,12 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
         pm->fault_state.holds_until_restart = false;
         fault_rec->active = false;
         uint8_t reported_mask = emit_fault_change(pm, now_usec, out);
+        /* The seeded fault is a payload-level condition, and the only
+         * profile bound is the first Function's: its events are sent under
+         * that Function's identity, as the record's own reports are filed
+         * under the Functions that advertise it (issue #33). */
+        emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_CLEARED,
+                         PM_EVENT_LOGS_NOTICE, now_usec, out);
         /* Back in service: the seeded timer runs again for the next surprise. */
         pm->fault_state.next_strike_usec =
             now_usec + pm_fault_draw_gap_usec(pm);
@@ -1591,7 +1654,10 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
     }
     fault_rec->raised = true;
     fault_rec->active = true;
-    return emit_fault_change(pm, now_usec, out);
+    uint8_t reported_mask = emit_fault_change(pm, now_usec, out);
+    emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_RAISED,
+                     PM_EVENT_LOGS_WARNING, now_usec, out);
+    return reported_mask;
 }
 
 bool payload_manager_needs_restart(const struct payload_manager *pm)
@@ -1664,8 +1730,10 @@ static uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_us
  * document says. */
 #define PM_CATALOGUE_NAME "payload_catalogue.json"
 #define PM_METADATA_NAME "COMPONENT.metadata"
+#define PM_EVENTS_NAME "EVENTS.metadata"
 #define PM_CATALOGUE_URI "mftp:///" PM_CATALOGUE_NAME
 #define PM_METADATA_URI "mftp:///" PM_METADATA_NAME
+#define PM_EVENTS_URI "mftp:///" PM_EVENTS_NAME
 
 /* MAVLink CRC32: reflected polynomial 0xEDB88320, initial value 0, no final
  * XOR — the one the PAYLOAD_CATALOGUE_STATUS field names and MAVLink FTP's
@@ -1770,8 +1838,9 @@ static void build_catalogue_document(struct payload_manager *pm)
             first = true;
             for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
                 const struct pm_profile_entry *pe = &fn->profile_entries[e];
-                if (pe->item == PM_PROFILE_ITEM_ACTION) {
-                    continue;
+                if (pe->item != PM_PROFILE_ITEM_INT_READ_WRITE &&
+                    pe->item != PM_PROFILE_ITEM_STR_READ) {
+                    continue; /* actions and events are listed on their own */
                 }
                 if (pe->item == PM_PROFILE_ITEM_STR_READ) {
                     pm_json_append(buf, cap, &off,
@@ -1787,6 +1856,25 @@ static void build_catalogue_document(struct payload_manager *pm)
                                    pe->write_binding_id, (int)pe->minimum,
                                    (int)pe->maximum);
                 }
+                first = false;
+            }
+            /* The bound events and the eventScope that composes their wire
+             * ids (issue #33): § Event Bindings puts the namespace on the
+             * catalogue's profile reference and the eventIds in the
+             * profile — here the scope is this component's own id, the
+             * documented default, and a Client's composed
+             * (scope << 24 | eventId) is what the EVENT frames carry. */
+            pm_json_append(buf, cap, &off, "],\"eventScope\":%u,\"events\":[",
+                           cfg->component_id);
+            first = true;
+            for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
+                const struct pm_profile_entry *pe = &fn->profile_entries[e];
+                if (pe->item != PM_PROFILE_ITEM_EVENT) {
+                    continue;
+                }
+                pm_json_append(buf, cap, &off,
+                               "%s{\"eventId\":%u,\"bindingId\":%u}",
+                               first ? "" : ",", pe->id, pe->binding_id);
                 first = false;
             }
             pm_json_append(buf, cap, &off, "]}");
@@ -1810,8 +1898,10 @@ static void build_catalogue_document(struct payload_manager *pm)
 }
 
 /* The general metadata file COMPONENT_METADATA names: it lists the served
- * catalogue with its URI, the entry the discovery path reads. No CRC on the
- * entry, as the payload metadata service directs for a catalogue. */
+ * catalogue with its URI, the entry the discovery path reads, and the
+ * events metadata file defining the bound events — § Event Bindings sends
+ * a Client to COMP_METADATA_TYPE_EVENTS for exactly that. No CRC on the
+ * entries, as the payload metadata service directs for a catalogue. */
 static void build_general_metadata(struct payload_manager *pm)
 {
     char *buf = (char *)pm->metadata_bytes;
@@ -1819,11 +1909,67 @@ static void build_general_metadata(struct payload_manager *pm)
     size_t off = 0;
     pm_json_append(buf, cap, &off,
                    "{\"version\":1,\"metadataTypes\":[{\"type\":%u,"
-                   "\"uri\":\"%s\"}]}",
+                   "\"uri\":\"%s\"},{\"type\":%u,\"uri\":\"%s\"}]}",
                    (unsigned)COMP_METADATA_TYPE_PAYLOAD_CATALOGUE,
-                   PM_CATALOGUE_URI);
+                   PM_CATALOGUE_URI,
+                   (unsigned)COMP_METADATA_TYPE_EVENTS, PM_EVENTS_URI);
     pm->metadata_len = (uint16_t)off;
     pm->metadata_crc32 = pm_crc32(pm->metadata_bytes, pm->metadata_len);
+}
+
+/* The events metadata file the general file lists: each event the bound
+ * profile declares, defined under its composed wire id — § Event Bindings
+ * requires the sending component's events metadata to define the event
+ * under the ID the eventScope gives — with the identity arguments first
+ * (payload_id, function_id, instance_epoch) and no data argument: the
+ * events bound here notify and carry nothing the reports do not already
+ * state. */
+static const char *event_def_name(uint16_t event_id)
+{
+    switch (event_id) {
+    case PM_EVENT_SUB_ACTIVATION_COMPLETED:
+        return "activation_completed";
+    case PM_EVENT_SUB_FAULT_RAISED:
+        return "fault_raised";
+    case PM_EVENT_SUB_FAULT_CLEARED:
+        return "fault_cleared";
+    default:
+        return NULL; /* an unlisted eventId defines no name */
+    }
+}
+
+static void build_events_document(struct payload_manager *pm)
+{
+    char *buf = (char *)pm->events_bytes;
+    size_t cap = sizeof(pm->events_bytes);
+    size_t off = 0;
+    pm_json_append(buf, cap, &off, "{\"version\":1,\"events\":[");
+    bool first = true;
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
+            const struct pm_profile_entry *pe = &fn->profile_entries[e];
+            if (pe->item != PM_PROFILE_ITEM_EVENT) {
+                continue;
+            }
+            const char *name = event_def_name(pe->id);
+            if (name == NULL) {
+                continue;
+            }
+            pm_json_append(buf, cap, &off,
+                           "%s{\"id\":%u,\"name\":\"%s\",\"arguments\":["
+                           "\"payload_id:uint16\",\"function_id:uint16\","
+                           "\"instance_epoch:uint64\"]}",
+                           first ? "" : ",",
+                           (unsigned)(((uint32_t)pm->cfg->component_id << 24) |
+                                      pe->id),
+                           name);
+            first = false;
+        }
+    }
+    pm_json_append(buf, cap, &off, "]}");
+    pm->events_len = (uint16_t)off;
+    pm->events_crc32 = pm_crc32(pm->events_bytes, pm->events_len);
 }
 
 static void emit_catalogue_status(struct payload_manager *pm,
@@ -1863,6 +2009,117 @@ static void emit_catalogue_status(struct payload_manager *pm,
     mavlink_msg_payload_catalogue_status_encode(pm->cfg->system_id,
                                                 pm->cfg->component_id,
                                                 &out->msgs[out->count++], &cs);
+}
+
+/* ---- Bound events and the Events interface (issue #33) ----
+ *
+ * The profile mechanism binds events as row data, and § Events lets only
+ * bound events reach a Client, over the output path's reserve for
+ * change-driven traffic: the occurrences a profile names put an EVENT on
+ * the wire when they happen — nothing about them is scheduled, so nothing
+ * about them is capacity-suspended. The sequence, the retransmit buffer,
+ * the periodic CURRENT_EVENT_SEQUENCE and the REQUEST_EVENT answer are the
+ * Events interface's own machinery (Sending Events,
+ * https://mavlink.io/en/services/events.html). */
+
+/* Whether the Function's bound profile lists this eventId: the binding is
+ * what lets an event reach a Client at all, so an unbound Function's
+ * occurrences stay silent. */
+static bool profile_declares_event(const struct pm_function_config *fn,
+                                   uint16_t event_id)
+{
+    for (uint8_t i = 0; i < fn->profile_entry_count; i++) {
+        if (fn->profile_entries[i].item == PM_PROFILE_ITEM_EVENT &&
+            fn->profile_entries[i].id == event_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Whether this row binds events anywhere: the checklist sends
+ * CURRENT_EVENT_SEQUENCE "when the Payload Manager sends a function's
+ * events", and a row that binds none sends none. */
+static bool pm_row_sends_events(const struct payload_manager *pm)
+{
+    for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
+        const struct pm_function_config *fn = &pm->cfg->functions[i];
+        for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
+            if (fn->profile_entries[e].item == PM_PROFILE_ITEM_EVENT) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Put one bound event on the wire from the change-driven reserve. The wire
+ * id composes the eventScope — the sending component's own component id,
+ * § Event Bindings' default — with the profile eventId. The arguments are
+ * the identity arguments first and only: payload_id, function_id and
+ * instance_epoch, little-endian, exactly as § Event Bindings lays them out
+ * (§ Events: an event only notifies, and the state, inhibit and measurement
+ * reports stay the state of record, so the events bound here carry no data
+ * arguments of their own). */
+static void emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
+                             uint16_t event_id, uint8_t log_levels,
+                             uint64_t now_usec, struct pm_emit *out)
+{
+    const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
+    if (!profile_declares_event(fn, event_id)) {
+        return;
+    }
+    mavlink_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.destination_system = 0; /* broadcast: every receiver sees every event */
+    ev.destination_component = MAV_COMP_ID_ALL;
+    ev.id = ((uint32_t)pm->cfg->component_id << 24) | event_id;
+    ev.event_time_boot_ms = (uint32_t)(now_usec / 1000ULL);
+    ev.sequence = (uint16_t)(pm->event_sequence + 1u); /* wraps, as required */
+    ev.log_levels = log_levels;
+    uint8_t *a = ev.arguments;
+    a[0] = (uint8_t)(pm->cfg->payload_id & 0xff);
+    a[1] = (uint8_t)(pm->cfg->payload_id >> 8);
+    a[2] = (uint8_t)(fn->function_id & 0xff);
+    a[3] = (uint8_t)(fn->function_id >> 8);
+    for (uint8_t i = 0; i < 8; i++) {
+        a[4 + i] = (uint8_t)((pm->instance_epoch >> (8u * i)) & 0xff);
+    }
+    pm->event_sequence = ev.sequence;
+    mavlink_message_t msg;
+    mavlink_msg_event_encode(pm->cfg->system_id, pm->cfg->component_id, &msg,
+                             &ev);
+    /* The retransmit buffer takes every event the sequence numbered, even
+     * one the emit set had no room for: a Client that missed it asks for it
+     * back and finds it there (Sending Events). */
+    pm->event_ring[pm->event_next] = msg;
+    pm->event_next = (uint8_t)((pm->event_next + 1u) % PM_EVENT_RING);
+    if (pm->event_count < PM_EVENT_RING) {
+        pm->event_count++;
+    }
+    if (out->count < PM_MAX_EMIT) {
+        out->msgs[out->count++] = msg;
+    }
+}
+
+/* The Events interface's regular broadcast: "Broadcast
+ * CURRENT_EVENT_SEQUENCE with the latest sequence number at a regular
+ * interval (nominally every 3 seconds). This allows receivers to detect
+ * lost events even if no new events are sent." Protocol traffic on the
+ * reserve beside the heartbeat; the reset flag rides the first broadcast
+ * after a sequence reset and no later one. */
+static void emit_current_event_sequence(struct payload_manager *pm,
+                                        uint64_t now_usec, struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return; /* the next tick owes it yet */
+    }
+    mavlink_msg_current_event_sequence_pack(
+        pm->cfg->system_id, pm->cfg->component_id, &out->msgs[out->count++],
+        pm->event_sequence,
+        pm->event_reset_flag ? MAV_EVENT_CURRENT_SEQUENCE_FLAGS_RESET : 0);
+    pm->event_reset_flag = false;
+    pm->last_event_seq_usec = now_usec;
 }
 
 static void emit_command_ack(const struct payload_manager *pm, uint16_t command,
@@ -3117,6 +3374,13 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         pm->last_heartbeat_usec = now_usec;
     }
 
+    /* The Events interface's periodic sequence broadcast, on the reserve
+     * beside the heartbeat, whenever this row binds events at all. */
+    if (pm_row_sends_events(pm) &&
+        (now_usec - pm->last_event_seq_usec) >= PM_EVENT_SEQUENCE_INTERVAL_USEC) {
+        emit_current_event_sequence(pm, now_usec, out);
+    }
+
     /* A fault landing or clearing is a change on the health and availability
      * axes, so it runs before the reporting passes: any state report this tick
      * already carries the new reading, and the Functions it reported take that
@@ -3243,6 +3507,9 @@ static const struct pm_profile_entry *profile_declaring(
     }
     for (uint8_t i = 0; i < fn->profile_entry_count; i++) {
         const struct pm_profile_entry *pe = &fn->profile_entries[i];
+        if (pe->item == PM_PROFILE_ITEM_EVENT) {
+            continue; /* a bound eventId is no PROFILE request id (issue #33) */
+        }
         if ((pe->item == PM_PROFILE_ITEM_ACTION) == property_request) {
             continue; /* an action id cannot name a property, nor the reverse */
         }
@@ -4798,6 +5065,17 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
         st->activation_state = interval_close_activation_state(pm, i);
         end_run_record(pm, i, PAYLOAD_OPERATION_STAGE_COMPLETED,
                        PAYLOAD_OPERATION_RESULT_SUCCESS, now_usec, out);
+        /* A completion is an observable occurrence, and on the Function
+         * whose profile binds events it is a bound one: the EVENT rides
+         * this tick out on the change-driven reserve (issue #33). The
+         * CONTINUOUS close of the start interval is not a completion —
+         * that run carries on until a stop ends it — and a Function with
+         * no bound profile, like the bomb's proximity, sends nothing. */
+        if (pm->cfg->functions[i].activation_pattern !=
+            PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS) {
+            emit_bound_event(pm, i, PM_EVENT_SUB_ACTIVATION_COMPLETED,
+                             PM_EVENT_LOGS_INFO, now_usec, out);
+        }
         /* The run ending is a state change: its report is the change-driven
          * one and re-anchors the renewal duty, which then carries the new
          * state — on indefinitely if the ending left it live, for the
@@ -4847,13 +5125,15 @@ static void handle_timesync(const struct payload_manager *pm,
  * the read side over the two served documents: open, read, burst-read,
  * CRC32, terminate. The write and directory opcodes answer NAK
  * UnknownCommand.
- * shortcut: one open read session and no directory; upgrade when a third
- * file or a writer shows up. */
+ * shortcut: one open read session, no directory, and a served-file table
+ * fixed to the three generated documents; upgrade when a writer shows up or
+ * the inventory outgrows the table. */
 #define PM_FTP_HDR_LEN 12
 #define PM_FTP_DATA_MAX \
     (MAVLINK_MSG_FILE_TRANSFER_PROTOCOL_FIELD_PAYLOAD_LEN - PM_FTP_HDR_LEN)
-#define PM_FTP_FILE_METADATA 0
+#define PM_FTP_FILE_METADATA  0
 #define PM_FTP_FILE_CATALOGUE 1
+#define PM_FTP_FILE_EVENTS    2
 
 static void ftp_file(const struct payload_manager *pm, uint8_t idx,
                      const uint8_t **bytes, uint16_t *len, uint32_t *crc)
@@ -4862,6 +5142,10 @@ static void ftp_file(const struct payload_manager *pm, uint8_t idx,
         *bytes = pm->metadata_bytes;
         *len = pm->metadata_len;
         *crc = pm->metadata_crc32;
+    } else if (idx == PM_FTP_FILE_EVENTS) {
+        *bytes = pm->events_bytes;
+        *len = pm->events_len;
+        *crc = pm->events_crc32;
     } else {
         *bytes = pm->catalogue_bytes;
         *len = pm->catalogue_len;
@@ -4884,6 +5168,9 @@ static int ftp_served_file(const uint8_t *data, uint8_t size)
     }
     if (strcmp(name, PM_CATALOGUE_NAME) == 0) {
         return PM_FTP_FILE_CATALOGUE;
+    }
+    if (strcmp(name, PM_EVENTS_NAME) == 0) {
+        return PM_FTP_FILE_EVENTS;
     }
     return -1;
 }
@@ -5078,6 +5365,66 @@ static void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
     }
 }
 
+/* The Events interface's retransmission exchange (issue #33): "Respond to
+ * a REQUEST_EVENT by handling each sequence number from first_sequence to
+ * last_sequence (the range may wrap): if the event is still in the buffer,
+ * re-send it in an EVENT message; otherwise send a RESPONSE_EVENT_ERROR
+ * addressed to the requester" with the requested sequence, reason
+ * UNAVAILABLE, and sequence_oldest_available the oldest buffered sequence
+ * number after the requested one. A buffer holding nothing answers with
+ * the next sequence to be issued.
+ * shortcut: the emit set bounds how many answers one request carries out;
+ * a range beyond it is answered as far as it fits and the Client re-sends
+ * its REQUEST_EVENT after its own timeout, upgrade when a Client asks for
+ * more than PM_MAX_EMIT events at once. */
+static void handle_request_event(struct payload_manager *pm,
+                                 const mavlink_message_t *msg,
+                                 struct pm_emit *out)
+{
+    mavlink_request_event_t rq;
+    mavlink_msg_request_event_decode(msg, &rq);
+    if ((rq.target_system != 0 && rq.target_system != pm->cfg->system_id) ||
+        (rq.target_component != 0 &&
+         rq.target_component != pm->cfg->component_id)) {
+        return; /* someone else's events are not ours to re-send */
+    }
+    uint16_t oldest_available;
+    if (pm->event_count == 0) {
+        oldest_available = (uint16_t)(pm->event_sequence + 1u);
+    } else {
+        oldest_available = mavlink_msg_event_get_sequence(
+            &pm->event_ring[(uint8_t)((pm->event_next + PM_EVENT_RING -
+                                       pm->event_count) % PM_EVENT_RING)]);
+    }
+    uint16_t seq = rq.first_sequence;
+    for (;;) {
+        const mavlink_message_t *stored = NULL;
+        for (uint8_t i = 0; i < pm->event_count; i++) {
+            const mavlink_message_t *cand = &pm->event_ring[(uint8_t)(
+                (pm->event_next + PM_EVENT_RING - 1u - i) % PM_EVENT_RING)];
+            if (mavlink_msg_event_get_sequence(cand) == seq) {
+                stored = cand;
+                break;
+            }
+        }
+        if (out->count == PM_MAX_EMIT) {
+            break; /* the shortcut above: the rest is the Client's to re-ask */
+        }
+        if (stored != NULL) {
+            out->msgs[out->count++] = *stored;
+        } else {
+            mavlink_msg_response_event_error_pack(
+                pm->cfg->system_id, pm->cfg->component_id,
+                &out->msgs[out->count++], msg->sysid, msg->compid, seq,
+                oldest_available, MAV_EVENT_ERROR_REASON_UNAVAILABLE);
+        }
+        if (seq == rq.last_sequence) {
+            break;
+        }
+        seq = (uint16_t)(seq + 1u); /* the requested range may wrap */
+    }
+}
+
 /* The latest system-manager CONTROL_STATUS replaces the control state the
  * manager applies at step 5 (§ Operator Control): "It applies the protocol
  * ... once the system manager's CONTROL_STATUS, the one with
@@ -5141,6 +5488,9 @@ void payload_manager_handle_message(struct payload_manager *pm,
         break;
     case MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL:
         handle_ftp(pm, msg, out);
+        break;
+    case MAVLINK_MSG_ID_REQUEST_EVENT:
+        handle_request_event(pm, msg, out);
         break;
     case PM_MSG_ID_CONTROL_STATUS:
         handle_control_status(pm, msg);

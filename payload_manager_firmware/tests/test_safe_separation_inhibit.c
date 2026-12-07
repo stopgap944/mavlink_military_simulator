@@ -701,7 +701,9 @@ static uint8_t wire_log_count_of(uint32_t msgid)
 
 /* The whole surface this manager is allowed to put on the connector: the
  * generic payload reports, the operation status that answers a request, the
- * command acknowledgement, the heartbeat and time synchronisation. */
+ * command acknowledgement, the heartbeat, time synchronisation, and the
+ * Events interface's traffic the bound profile lets through — the change-
+ * driven EVENT and the periodic CURRENT_EVENT_SEQUENCE (issue #33). */
 static bool wire_message_is_generic(uint32_t msgid)
 {
     switch (msgid) {
@@ -715,6 +717,8 @@ static bool wire_message_is_generic(uint32_t msgid)
     case MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT:
     case MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS:
     case MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS:
+    case MAVLINK_MSG_ID_EVENT:
+    case MAVLINK_MSG_ID_CURRENT_EVENT_SEQUENCE:
         return true;
     default:
         return false;

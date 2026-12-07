@@ -55,8 +55,24 @@
  * per-Function profile listing moved it from 768. shortcut: the generator
  * truncates at the buffer end rather than overflowing; a fourth bound
  * profile or longer labels raise PM_CATALOGUE_BYTES. */
-#define PM_CATALOGUE_BYTES 1024
-#define PM_METADATA_BYTES 128
+#define PM_CATALOGUE_BYTES 1536
+#define PM_METADATA_BYTES 256
+/* The events metadata document the general file lists for
+ * COMP_METADATA_TYPE_EVENTS, generated from the same row: its minimum form
+ * — the bound events with their composed wire ids and the identity
+ * arguments. shortcut: 512 bytes covers three bound events with headroom;
+ * a row binding more or naming them longer raises PM_EVENTS_BYTES. */
+#define PM_EVENTS_BYTES 512
+/* The Events interface's retransmit buffer: "Keep a buffer of the most
+ * recently sent events, so that they can be re-sent if requested" (Sending
+ * Events). shortcut: the last 8 events are held, upgrade when a Client's
+ * recovery window can span more than 8 bound events — the rows fire on run
+ * completions and fault raise/clear, far slower than any such window. */
+#define PM_EVENT_RING 8
+/* The Events interface's regular broadcast of the latest sequence number,
+ * "nominally every 3 seconds" (Sending Events), so a receiver detects lost
+ * events even while no new event is sent. */
+#define PM_EVENT_SEQUENCE_INTERVAL_USEC 3000000ULL
 /* The gcs_secondary list a development.xml CONTROL_STATUS carries is ten
  * system ids; the manager keeps that whole list to decide who may request. */
 #define PM_CONTROL_STATUS_SECONDARY 10
@@ -156,15 +172,21 @@ struct pm_stream_rule {
  * are the payload-operation bindings the wire names: an action carries its
  * request-role binding in binding_id; an integer property carries its read
  * role in binding_id and its write role in write_binding_id; a read-only
- * string property carries its read role alone, and its value is row data. */
+ * string property carries its read role alone, and its value is row data.
+ * An event bound through the profile (issue #33) carries its 24-bit
+ * eventId in id and its report-role binding in binding_id; the 32-bit wire
+ * id composes that eventId with the eventScope, which is the sending
+ * component's MAVLink component id (§ Event Bindings). */
 enum pm_profile_item {
     PM_PROFILE_ITEM_ACTION,   /* actionId; lifecycle_effect moves the ladder */
     PM_PROFILE_ITEM_INT_READ_WRITE, /* propertyId of the writable integer   */
     PM_PROFILE_ITEM_STR_READ,       /* propertyId of the read-only string    */
+    PM_PROFILE_ITEM_EVENT,          /* eventId; the wire id composes the
+                                     * eventScope with it (issue #33) */
 };
 
 struct pm_profile_entry {
-    uint16_t id;               /* actionId / propertyId within the profile */
+    uint16_t id;        /* actionId / propertyId / eventId within the profile */
     uint16_t binding_id;       /* request-role or read-role binding */
     uint16_t write_binding_id; /* INT_READ_WRITE's write-role binding, else 0 */
     uint8_t item;              /* enum pm_profile_item */
@@ -675,13 +697,18 @@ struct payload_manager {
      * COMPONENT_METADATA names, both generated from this row at init and
      * byte-stable for the manager epoch after that, so a Client can cache
      * by CRC. The catalogue carries what ICD §4 and §5 fix: identity, the
-     * private type keys, the inhibit records and the measurement. */
+     * private type keys, the inhibit records and the measurement; the
+     * events metadata file (issue #33) defines the events the bound profile
+     * names, under their composed wire ids. */
     uint8_t catalogue_bytes[PM_CATALOGUE_BYTES];
     uint8_t metadata_bytes[PM_METADATA_BYTES];
+    uint8_t events_bytes[PM_EVENTS_BYTES];
     uint16_t catalogue_len;
     uint16_t metadata_len;
+    uint16_t events_len;
     uint32_t catalogue_crc32;
     uint32_t metadata_crc32;
+    uint32_t events_crc32;
     /* The one open FTP read session: 0 is none, a new OpenFileRO replaces
      * what was open, and session numbers only repeat after 255 opens. */
     uint8_t ftp_session;
@@ -696,6 +723,22 @@ struct payload_manager {
      * separation timer links, one stream, client deduplicates the copies
      * filed under several Functions on (measurement_id, report_sequence). */
     uint32_t measurement_report_sequence;
+    /* ---- Events (issue #33) ----
+     *
+     * The Events interface's state for this component: the sequence every
+     * new EVENT takes, wrapping at 16 bits, and the retransmit buffer of
+     * the frames most recently put on the wire. The sequence belongs to
+     * the sending component, not to an Instance (Events): an instance-only
+     * restart keeps counting, and only a manager init resets it — the
+     * reset flag then rides the next CURRENT_EVENT_SEQUENCE broadcast and
+     * no later one. Events ride the output path's change-driven reserve:
+     * never scheduled, never capacity-suspended. */
+    uint16_t event_sequence;
+    bool event_reset_flag;
+    mavlink_message_t event_ring[PM_EVENT_RING];
+    uint8_t event_next;  /* slot the next event writes */
+    uint8_t event_count; /* events held, saturating at PM_EVENT_RING */
+    uint64_t last_event_seq_usec; /* last CURRENT_EVENT_SEQUENCE broadcast */
     /* Stream rules installed with MAV_CMD_SET_MESSAGE_INTERVAL, inspected on
      * every tick so a rule change takes effect without a restart. */
     struct pm_stream_rule rules[PM_MAX_STREAM_RULES];
@@ -869,8 +912,9 @@ void payload_manager_select_function(struct payload_manager *pm,
 
 /* One inbound MAVLink message from the bench link. The core answers what it
  * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,
- * TIMESYNC, PAYLOAD_OPERATION_REQUEST, PAYLOAD_OPERATION_CANCEL and the
- * read-only FILE_TRANSFER_PROTOCOL server) into out,
+ * TIMESYNC, PAYLOAD_OPERATION_REQUEST, PAYLOAD_OPERATION_CANCEL, the
+ * read-only FILE_TRANSFER_PROTOCOL server and REQUEST_EVENT retransmissions)
+ * into out,
  * answers a command it cannot carry or does not know with the matching
  * COMMAND_ACK result, and ignores the rest — including an ESAD-specific frame
  * a legacy client puts on the connector, which nothing consumes now: the ESAD

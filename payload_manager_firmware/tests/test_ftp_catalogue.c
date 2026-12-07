@@ -26,6 +26,7 @@
 
 #define FTP_PATH_CATALOGUE "mftp:///payload_catalogue.json"
 #define FTP_PATH_METADATA "mftp:///COMPONENT.metadata"
+#define FTP_PATH_EVENTS "mftp:///EVENTS.metadata"
 #define FTP_CHUNK 239 /* the FTP data field's maximum */
 
 static void pm_setup_bomb(void)
@@ -241,10 +242,12 @@ static void test_ftp_open_burst_read_and_terminate(void)
     /* The burst answers with its own ACK, then chunks; the last chunk says
      * burst_complete and the whole concatenates to the served document.
      * Issue #36's profile listing grew the bomb document past one more
-     * chunk boundary, so the burst is five frames where it was four. */
+     * chunk boundary, so the burst was five frames where it was four, and
+     * issue #33's event listing grew it past the next one: six frames now,
+     * another size fact and no protocol change. */
     inject_ftp(2, MAV_FTP_OPCODE_BURSTREADFILE, session, 0, FTP_CHUNK, NULL,
                1010000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) == 5);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) == 6);
     char doc[PM_CATALOGUE_BYTES];
     uint16_t got = 0;
     bool saw_ack = false;
@@ -465,6 +468,11 @@ static void test_component_metadata_names_the_general_file(void)
     CHECK(json_balanced(gen));
     CHECK(strstr(gen, "53000") != NULL);
     CHECK(strstr(gen, FTP_PATH_CATALOGUE) != NULL);
+    /* Issue #33's entry: COMP_METADATA_TYPE_EVENTS (4) pointing at the
+     * events metadata file, so the discovery path that finds the catalogue
+     * finds the event definitions with it. */
+    CHECK(strstr(gen, "\"type\":4") != NULL);
+    CHECK(strstr(gen, FTP_PATH_EVENTS) != NULL);
 
     /* A metadata query with a selector set is DENIED: the message has no
      * selector level here, and a query's spares are zero. */
@@ -478,6 +486,65 @@ static void test_component_metadata_names_the_general_file(void)
     payload_manager_handle_message(&pm, &msg, 2200000ULL, &out);
     CHECK(ack_result(&out) == MAV_RESULT_DENIED);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_COMPONENT_METADATA) == 0);
+}
+
+/* ---- The events metadata file (issue #33) is the third served document:
+ * it opens and reads over FTP like the others, and it defines the bound
+ * events under the composed wire ids the EVENT frames actually carry — the
+ * eventScope (this component's id, 190) with the profile eventIds — with
+ * the identity arguments the Events interface puts first.
+ */
+static void test_events_metadata_file_defines_the_bound_events(void)
+{
+    struct pm_emit out;
+    pm_setup_bomb();
+
+    /* The two reads below assume the document is longer than one data
+     * chunk; if it ever shrinks, the second read's expectations change. */
+    CHECK(pm.events_len > FTP_CHUNK);
+
+    inject_ftp_path(40, MAV_FTP_OPCODE_OPENFILERO, FTP_PATH_EVENTS,
+                    2000000ULL, &out);
+    mavlink_file_transfer_protocol_t r;
+    CHECK(ftp_reply(&out, &r));
+    CHECK(r.payload[3] == MAV_FTP_OPCODE_ACK);
+    uint8_t session = r.payload[2];
+    CHECK(ftp_le32(r.payload + 12) == pm.events_len);
+
+    char doc[PM_EVENTS_BYTES + 1];
+    inject_ftp(41, MAV_FTP_OPCODE_READFILE, session, 0, FTP_CHUNK, NULL,
+               2010000ULL, &out);
+    CHECK(ftp_reply(&out, &r));
+    CHECK(r.payload[3] == MAV_FTP_OPCODE_ACK);
+    CHECK(r.payload[4] == FTP_CHUNK);
+    memcpy(doc, r.payload + 12, FTP_CHUNK);
+    inject_ftp(42, MAV_FTP_OPCODE_READFILE, session, FTP_CHUNK,
+               (uint8_t)(pm.events_len - FTP_CHUNK), NULL, 2020000ULL, &out);
+    CHECK(ftp_reply(&out, &r));
+    CHECK(r.payload[3] == MAV_FTP_OPCODE_ACK);
+    CHECK(r.payload[4] == pm.events_len - FTP_CHUNK);
+    memcpy(doc + FTP_CHUNK, r.payload + 12, pm.events_len - FTP_CHUNK);
+    doc[pm.events_len] = '\0';
+    CHECK(json_balanced(doc));
+
+    /* (190 << 24) | eventId: 3187671041, ...42, ...43 for completion,
+     * raised and cleared; a Client resolving an EVENT frame's id finds its
+     * name here. */
+    CHECK(strstr(doc, "3187671041") != NULL);
+    CHECK(strstr(doc, "activation_completed") != NULL);
+    CHECK(strstr(doc, "fault_raised") != NULL);
+    CHECK(strstr(doc, "fault_cleared") != NULL);
+    CHECK(strstr(doc, "payload_id:uint16") != NULL);
+    CHECK(strstr(doc, "function_id:uint16") != NULL);
+    CHECK(strstr(doc, "instance_epoch:uint64") != NULL);
+
+    /* CalcFileCRC32 answers the events file's own hash, same as the other
+     * two documents. */
+    inject_ftp_path(43, MAV_FTP_OPCODE_CALCFILECRC, FTP_PATH_EVENTS,
+                    2030000ULL, &out);
+    CHECK(ftp_reply(&out, &r));
+    CHECK(r.payload[3] == MAV_FTP_OPCODE_ACK);
+    CHECK(ftp_le32(r.payload + 12) == pm.events_crc32);
 }
 
 /* ---- The CRC is one number across every surface that names it ---- */
@@ -573,6 +640,7 @@ int main(void)
     test_catalogue_status_points_at_the_document();
     test_catalogue_status_echoes_the_correlation_key();
     test_component_metadata_names_the_general_file();
+    test_events_metadata_file_defines_the_bound_events();
     test_crc32_agrees_across_the_surfaces();
     test_unknown_path_and_opcode_are_answered();
     test_a_non_ftp_client_sees_the_same_wire();

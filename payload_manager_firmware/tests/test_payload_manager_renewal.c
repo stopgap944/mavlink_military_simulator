@@ -142,8 +142,10 @@ static void test_rearming_during_the_tail_keeps_renewing(void)
 }
 
 /* A Function that was never live has no renewal duty at all: the unsolicited
- * intervals default to zero, so startup, change and renewal are the only
- * unsolicited traffic, and a disarmed boot stays quiet. */
+ * intervals default to zero, so startup, change, renewal and the Events
+ * interface's own protocol frames (heartbeat and the periodic
+ * CURRENT_EVENT_SEQUENCE of issue #33) are the only unsolicited traffic, and
+ * a disarmed boot stays quiet. */
 static void test_disarmed_at_boot_stays_quiet(void)
 {
     struct pm_emit out;
@@ -154,7 +156,9 @@ static void test_disarmed_at_boot_stays_quiet(void)
         payload_manager_tick(&pm, t, &out);
         if (emit_count_state_for_function(&out, 1) != 0 ||
             emit_count_state_for_function(&out, 2) != 0 ||
-            out.count != emit_count_heartbeat(&out)) {
+            out.count != emit_count_heartbeat(&out) +
+                              emit_count(&out,
+                                  MAVLINK_MSG_ID_CURRENT_EVENT_SEQUENCE)) {
             quiet = false;
         }
     }
