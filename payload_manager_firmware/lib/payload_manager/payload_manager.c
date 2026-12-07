@@ -5086,7 +5086,12 @@ static void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
  * or one that does not set that bit, is one GCS's own view of who is in
  * control and does not steer the manager, so it is ignored. The fields are
  * read straight from the payload because the message is outside this build's
- * generated dialect; a short frame is not trusted and is dropped. */
+ * generated dialect; a short frame is not trusted and is dropped.
+ * shortcut: a frame with a msgid outside the generated dialect arrives at
+ * this pass-through flagged BAD_CRC (the parser keeps no CRC-extra entry for
+ * 512) and is taken unverified, and CONTROL_STATUS is the first such frame
+ * steering an authorisation decision; upgrade by generating 512 into the
+ * dialect. */
 static void handle_control_status(struct payload_manager *pm,
                                   const mavlink_message_t *msg)
 {

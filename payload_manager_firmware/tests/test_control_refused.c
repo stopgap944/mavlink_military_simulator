@@ -327,6 +327,72 @@ static void test_gcs_main_performs_protective_stop(void)
     CHECK(s.result != PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
 }
 
+/* ---- The repeat of a step-5 refusal under the same key answers the recorded
+ * refusal, as every sibling refusal suite proves (see test_stale_instance_
+ * refused.c's replay case): the record claimed at step 4 holds the refusal,
+ * and § Repeated Requests and Records says a repeat of a recorded request
+ * "is never executed or checked again" — so it replays the refusal at the
+ * time it was produced rather than re-deciding control or answering the
+ * duplicate pair.
+ */
+static void test_repeat_of_control_refusal_answers_recorded(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    inject_control_status(OTHER_SYSTEM_ID, 0, &out);
+
+    request_from(TEST_REQ_SYSTEM_ID, PAYLOAD_OPERATION_ARM, 1, 715, 2000000ULL,
+                 &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 715, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
+    CHECK(s.result_time_usec == 2000000ULL);
+
+    /* The identical request again under the same key, later on the clock. */
+    request_from(TEST_REQ_SYSTEM_ID, PAYLOAD_OPERATION_ARM, 1, 715, 2500000ULL,
+                 &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 1);
+    CHECK(find_status(&out, 715, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
+    /* Not the duplicate pair: the recorded refusal is replayed as it was
+     * answered, at the time it was produced. */
+    CHECK(!(s.stage == PAYLOAD_OPERATION_STAGE_UNKNOWN &&
+            s.result == PAYLOAD_OPERATION_RESULT_DUPLICATE));
+    CHECK(s.result_time_usec == 2000000ULL);
+    CHECK(s.result_time_usec != 2500000ULL);
+    /* Answered from the record executes nothing either. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
+/* ---- Mutation-proofing the secondary/special split: RESET is state-changing
+ * but not special, so a gcs_secondary member may send it (above) while a
+ * system in neither gcs_main nor gcs_secondary is refused NOT_IN_CONTROL for
+ * the very same operation — the refusal here turns on list membership alone,
+ * not on the special-controlled test.
+ */
+static void test_outsider_state_changing_refused(void)
+{
+    struct pm_emit out;
+    pm_setup();
+
+    /* gcs_main is OTHER_SYSTEM_ID, the one secondary is the Client's system;
+     * system 4 is in neither list. */
+    inject_control_status(OTHER_SYSTEM_ID, TEST_REQ_SYSTEM_ID, &out);
+
+    request_from(OTHER_SYSTEM_ID + 1, PAYLOAD_OPERATION_RESET, 1, 716,
+                 2000000ULL, &out);
+    mavlink_payload_operation_status_t s;
+    CHECK(find_status(&out, 716, &s));
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL);
+    /* The refusal executes nothing: a refused RESET leaves the Function
+     * disarmed, so no state report rides with the answer. */
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 0);
+}
+
 /* ---- Step 5 runs before step 6: an epoch probe (operation NONE) from a
  * non-controlling system is refused NOT_IN_CONTROL, while the same probe from
  * gcs_main reaches step 6 and answers UNSUPPORTED, naming the current epoch.
@@ -462,6 +528,8 @@ int main(void)
     test_managers_own_system_never_refused();
     test_gcs_main_zero_refuses_non_stop_only();
     test_secondary_sends_state_changing_but_not_special();
+    test_repeat_of_control_refusal_answers_recorded();
+    test_outsider_state_changing_refused();
     test_protective_stop_needs_gcs_main();
     test_gcs_main_performs_protective_stop();
     test_probe_ordering_step_five_before_step_six();
