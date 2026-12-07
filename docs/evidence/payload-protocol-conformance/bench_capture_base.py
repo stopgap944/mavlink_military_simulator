@@ -55,9 +55,14 @@ DEV_SYS = 2
 DEV_COMP = 190
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+# Three levels up: commit 81c744a moved this directory from
+# .scratch/<slug>/ (two levels) to docs/evidence/<slug>/, and the firmware
+# moved under payload_manager_firmware/. With the old two-level REPO every
+# glob missed and the harness parsed with empty id/CRC tables.
+REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 GEN_ROOT = os.path.join(REPO, "deps", "generated", "include")
-TABLE_SRC = os.path.join(REPO, "lib", "payload_manager", "payload_manager.c")
+TABLE_SRC = os.path.join(REPO, "payload_manager_firmware", "lib",
+                         "payload_manager", "payload_manager.c")
 
 
 # ---- message ids and crc_extra, resolved by scanning the generated headers ----
@@ -271,12 +276,13 @@ def decode(msgid, p):
     elif kind == "PAYLOAD_INFO":
         f.update(payload_id=g16(p, 28), function_id=g16(p, 30),
                  pattern=g8(p, 38), instance_epoch=gu64(p, 8),
-                 caps=g32(p, 24),
+                 descriptor_revision=g32(p, 20), caps=g32(p, 24),
                  labels=(gs(p, 39, 32), gs(p, 71, 32)))
-        text = "pl=%d fn=%d caps=%d pat=%d(%s) ep=%d plabel=%r flabel=%r" % (
+        text = ("pl=%d fn=%d caps=%d pat=%d(%s) drev=%d ep=%d plabel=%r "
+                "flabel=%r") % (
             f["payload_id"], f["function_id"], f["caps"], f["pattern"],
-            PATTERN.get(f["pattern"], "?"), f["instance_epoch"],
-            f["labels"][0], f["labels"][1])
+            PATTERN.get(f["pattern"], "?"), f["descriptor_revision"],
+            f["instance_epoch"], f["labels"][0], f["labels"][1])
     elif kind == "PAYLOAD_STATE":
         f.update(function_id=g16(p, 30), instance_epoch=gu64(p, 8),
                  observation_time_usec=gu64(p, 0), report_sequence=g32(p, 16),
@@ -321,13 +327,56 @@ def decode(msgid, p):
         dig = p[46:78] if len(p) >= 78 else b""
         f.update(manager_epoch=gu64(p, 0), payloads=g16(p, 36),
                  functions=g16(p, 38), report_sequence=g32(p, 24),
+                 catalogue_revision=g32(p, 16), catalogue_file_crc=g32(p, 20),
                  state=CAT_STATE.get(g8(p, 44)),
                  requester=(g8(p, 42), g8(p, 43)),
                  digest_zero=dig == b"\x00" * 32)
-        text = "mepoch=%d pc=%d fc=%d seq=%d state=%s req=(%d,%d) digest0=%s" % (
-            f["manager_epoch"], f["payloads"], f["functions"],
+        text = ("mepoch=%d rev=%d fcrc=%08x pc=%d fc=%d seq=%d state=%s "
+                "req=(%d,%d) digest0=%s") % (
+            f["manager_epoch"], f["catalogue_revision"],
+            f["catalogue_file_crc"], f["payloads"], f["functions"],
             f["report_sequence"], f["state"], f["requester"][0],
             f["requester"][1], "allzero" if f["digest_zero"] else dig[:4].hex())
+    elif kind == "COMPONENT_METADATA":
+        f.update(file_crc=g32(p, 4), uri=gs(p, 8, 100))
+        text = "fcrc=%08x uri=%r" % (f["file_crc"], f["uri"])
+    elif kind == "FILE_TRANSFER_PROTOCOL":
+        # 110: 3 target bytes then the 251-byte FTP payload (12-byte header +
+        # data). Decode the header and carry the data bytes; the run script
+        # reassembles bursts.
+        seq = g16(p, 3)
+        session = g8(p, 5)
+        opcode = g8(p, 6)
+        size = g8(p, 7)
+        req_op = g8(p, 8)
+        burst_complete = g8(p, 9)
+        offset = g32(p, 11)
+        f.update(target=(g8(p, 0), g8(p, 1)), ftp_seq=seq, session=session,
+                 opcode=opcode, size=size, req_opcode=req_op,
+                 burst_complete=burst_complete, offset=offset,
+                 data=p[15:15 + size])
+        text = ("tgt=(%d,%d) seq=%d sess=%d op=%d sz=%d req_op=%d burst=%d "
+                "off=%d") % (g8(p, 0), g8(p, 1), seq, session, opcode, size,
+                             req_op, burst_complete, offset)
+    elif kind == "EVENT":
+        f.update(wire_id=g32(p, 0), event_time_boot_ms=g32(p, 4),
+                 sequence=g16(p, 8),
+                 dest=(g8(p, 11), g8(p, 10)),  # system, component
+                 log_levels=g8(p, 12), args=bytes(p[13:53]))
+        text = ("id=%d seq=%d dest=(%d,%d) logs=%d args=%s") % (
+            f["wire_id"], f["sequence"], f["dest"][0], f["dest"][1],
+            f["log_levels"], f["args"][:12].hex())
+    elif kind == "CURRENT_EVENT_SEQUENCE":
+        f.update(sequence=g16(p, 0), flags=g8(p, 2))
+        text = "seq=%d flags=%d%s" % (
+            f["sequence"], f["flags"],
+            " RESET" if f["flags"] & 1 else "")
+    elif kind == "RESPONSE_EVENT_ERROR":
+        f.update(requested_sequence=g16(p, 0), oldest_available=g16(p, 2),
+                 target=(g8(p, 4), g8(p, 5)), reason=g8(p, 6))
+        text = "req_seq=%d oldest=%d tgt=(%d,%d) reason=%d" % (
+            f["requested_sequence"], f["oldest_available"], f["target"][0],
+            f["target"][1], f["reason"])
     elif kind == "PAYLOAD_OPERATION_STATUS":
         f.update(operation=OP.get(g8(p, 61), g8(p, 61)),
                  stage=STAGE.get(g8(p, 62), g8(p, 62)),

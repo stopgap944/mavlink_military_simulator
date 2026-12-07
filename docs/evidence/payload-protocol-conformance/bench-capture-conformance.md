@@ -26,6 +26,13 @@ attempts in front of each with the real cause of each. `make test` is 24 suites 
 `invalid_target_refused` suite came in with 0228bac - and both of these images refuse a `function_id` of
 0 with `INVALID_TARGET`, which the first round's images never had to answer.
 
+**Follow-up, 2026-12-07 (the #33-#36 conformance round):** the served catalogue,
+the Events interface, the FTP read side and step-5 inertness are on the wire,
+against a fresh bomb-row tip `eacaadb`. Section 7 records the two runs - a first
+that caught the live Activation and its `activation_completed` EVENT and named a
+bench transport limit, and the green one: 21 claims, 0 failures. It also records
+the harness repair the evidence-directory move had silently broken.
+
 Scripts and logs in this directory:
 
 | file | what it is |
@@ -54,6 +61,9 @@ Scripts and logs in this directory:
 | `bench-capture-suspend-runB.log` | the same script with the windows moved onto the frames they judge - **green: 13 claims, 0 failures** |
 | `bench-capture-suspend-runC.log` | **green: 13 claims, 0 failures**, 83 frames over 18.79 s - the capture of record for the suspension and resumption texts; its header line names the wrong image, the fault-capable one, because the driver's header string predated the reflash |
 | `bench-capture-suspend-runD.log` | **green: 13 claims, 0 failures** - the same capture repeated on the short-capacity build with the header string corrected, so a reader gets a log whose own header matches the image: epoch 1, no `FAULT` frame |
+| `bench_capture_conformance_round_pc.py` | the #33-#36 conformance round - catalogue boot surface, Events, FTP read side, step-5 inertness; drives FTP and `REQUEST_EVENT` by hand and adapts to a spent store |
+| `bench-capture-conformance-round-runA.log` | first attempt - 23 claims, 5 failures: one claim window too short, four chained off one bench transport limit (section 7) |
+| `bench-capture-conformance-round-runB.log` | after the window fix and the client's `ReadFile` fallback - **green: 21 claims, 0 failures**, 188 frames over 46.14 s |
 
 **Read this first:** the sitting of 2026-12-04 could not reflash the board - every
 flash needs the program button pressed and nobody was at the bench - so its
@@ -645,3 +655,107 @@ flashing any of them takes the two presses above. The port enumerates as
 the recorded `/dev/cu.usbmodem21213101`. The port is idle; no loader and no capture
 script is left running, and the board is cycling on its own. The pass is on the
 wire: sections 2 and 5 have the logs.
+
+---
+
+## 7. The #33-#36 conformance round - the round of 2026-12-07
+
+Board: the bomb row at tip `eacaadb`, hex built 17:01 and running since ~17:05
+(`sys 2 / comp 190`, payload 11, epoch 2 through the settings persistence, fault
+profile off, signing off) on `/dev/cu.usbmodem21213101`. Host suites 29/29 green
+at this tip. `bench_capture_conformance_round_pc.py` claims the round's four
+surfaces on one boot: the served catalogue's boot surface, the Events interface
+(cadence, emission, buffer), the FTP read side, and step-5 inertness. The bench
+Client speaks neither FTP nor the Events interface yet, so the script drives
+those two by hand and reuses the house harness for everything else. Because the
+bomb store holds one unit and only a fresh boot refills it, the script detects
+the store's shape from its `PAYLOAD_STATE` pull and runs the fresh path (ARM,
+ACTIVATE, catch the EVENT as it issues) or the post-activation path (the same
+EVENT from the eight-deep buffer through `REQUEST_EVENT`, step 5 witnessed by an
+ARM of fn 2, which spends nothing and - per the firmware's own rule - completes
+`SUCCESS` again on every later run).
+
+**The harness repair first.** Commit 81c744a moved this directory out of
+`.scratch/` and the firmware under `payload_manager_firmware/`, and
+`bench_capture_base.py` still resolved `REPO` two levels up with the old `lib/`
+path: every generated-header glob missed, and the harness parsed with empty id
+and CRC tables, counting every frame as junk. The paths now point where the
+tree actually is, and the decoder grew, additively, for `EVENT`,
+`CURRENT_EVENT_SEQUENCE`, `RESPONSE_EVENT_ERROR`, `COMPONENT_METADATA`,
+`FILE_TRANSFER_PROTOCOL` (header fields enough to reassemble bursts) and the
+`descriptor_revision` / `catalogue_revision` / `catalogue_file_crc` fields - the
+earlier logs in this directory decode unchanged.
+
+### Run A - the live Activation, and the bench transport limit (23 claims, 5 failures)
+
+`runA` (17:45:42, 41.76 s, 207 frames) caught everything the fresh boot allows.
+The probe was refused `UNSUPPORTED` and named epoch 2; `CURRENT_EVENT_SEQUENCE`
+broadcast sequence 0 at host-measured gaps of 3.003 s; the catalogue status
+answered `AVAILABLE`, revision 1, file crc `82459eb2`; both `PAYLOAD_INFO`
+frames reported `descriptor_revision` 1; `REQUEST_EVENT` for sequence 0 while
+the buffer held nothing answered `RESPONSE_EVENT_ERROR` reason `UNAVAILABLE`
+with `sequence_oldest_available` 1, addressed to the requester; `ARM` was
+accepted `COMPLETED/SUCCESS` although no `CONTROL_STATUS` (512) had ever been
+received on the link - step 5 permissive; `ACTIVATE` went `EXECUTING` at
+15.989 s and `COMPLETED/SUCCESS` at 16.089 s, and the same millisecond carried
+the bound EVENT: id `3187671041` (= `190<<24 | 1`), sequence 1 where the
+broadcasts had said 0, args `0b0001000200000000000000` - payload 11, function
+1, epoch 2 little-endian - `log_levels` `0x66`, destination broadcast. A
+`REQUEST_EVENT` at sequence 1 re-sent it byte-identically, and one at the
+long-lost 0 answered `UNAVAILABLE` naming 1 as the oldest held.
+
+Its five failures were two things. The CEQ claim's 7 s window could hold only
+two broadcasts - the measured median was already exactly 3.003 s - so the window
+widened to 10 s. The other four chained off one wire finding, the operational
+note below.
+
+### Run B - green (21 claims, 0 failures)
+
+`runB` (46.14 s, 188 frames) ran the post path on the same boot, as printed
+after the state pull. The EVENT evidence came from the buffer: `REQUEST_EVENT`
+at the number the broadcast names returned `activation_completed` - composed
+id, the same 12 identity bytes, `0x66`, destination `(0,0)` - and repeat pulls
+answered byte-identically. Step 5 was witnessed by arming fn 2, which spent
+nothing and answered `COMPLETED/SUCCESS` with still no `CONTROL_STATUS` ever
+received. The catalogue came off the wire complete: 966 bytes exactly as the
+ICD sizes it, parsing as JSON, whose CRC32 equals the `CalcFileCRC32` answer
+equals `catalogue_file_crc` - `82459eb2` three ways. `/COMPONENT.metadata`
+listed the catalogue and `/EVENTS.metadata` under `COMP_METADATA_TYPE_EVENTS`
+(4); `/EVENTS.metadata` defines the three bound events under `3187671041`,
+`...42` and `...43`. No `FILE_TRANSFER_PROTOCOL` frame appeared outside the
+fetch windows, before the first request or after the last `TerminateSession`.
+
+### Operational note - the bench CDC link truncates a full-document burst
+
+A `BurstReadFile` of the 966-byte catalogue answers one 262-byte ACK plus five
+more in one tick's flush, and the link lost the last two every time: the first
+three data frames arrive in the ACK's millisecond, and 197 bytes - the same
+197 in all three attempts, a buffer boundary rather than noise - never arrive
+whole, leaving no `burst_complete` on the wire. Documents of two data frames or
+fewer always fit. The bytes died in the bench transport, not in the manager: the
+ACK named the full 966 remaining, the arriving offsets were gapless, and the
+document reassembled through the client's `ReadFile` fallback carries the CRC
+that matches both authorities. The capture therefore claims the truncation
+itself - it passes only when bad resync bytes show frames arriving corrupted
+(a silently missing frame stays a failure) - and finishes the file with
+`ReadFile` at the stopped offset, which is what a MAVLink FTP client does. A
+real link with flow control should not show it; the number is worth knowing if
+someone sizes the board's CDC transmit buffer next.
+
+### Other things the logs show
+
+- Every attach toggles the board's link record with the port's DTR: a
+  link-loss `PAYLOAD_INHIBIT` pair (`reason=COMMUNICATION`) raises and clears
+  around each open, at the renewal rate. The inertness claims count only FTP
+  frames, so renewals cannot fake a violation.
+- The Events cadence measured 3.003 s median against the 3 s nominal,
+  `CURRENT_EVENT_SEQUENCE` riding the change-driven reserve; heartbeats 1 Hz.
+- The boot frame's reset flag stayed unwitnessed, as expected: the board had
+  been up ~40 minutes at every attach, and every broadcast after it carries
+  flags 0 - the half of the claim that no later broadcast repeats it. The link
+  has no reboot command, so the flag itself needs a flash to see.
+
+Board left: the `eacaadb` bomb image post-activation - fn 1 `COMPLETED` with
+its `LOCKOUT` inhibit pair renewing at 2 Hz, fn 2 armed by the run, CEQ
+sequence 1, epoch 2, the store spent until the next boot (two presses of the
+program button). No capture left running.

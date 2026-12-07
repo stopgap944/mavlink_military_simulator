@@ -1,0 +1,307 @@
+# Bench capture - the #33-#36 conformance round (catalogue, Events, FTP, step-5 inertness)
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem21213101
+# image: build/teensy40/zephyr/zephyr.hex, bomb row, built from eacaadb 2026-12-07 17:01, flashed ~17:05 (fault profile off, signing off, bench time scale 100 percent); runA spent this boot's one unit at 17:46, so the activation claims are witnessed post-activation
+# build: make teensy40 && teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
+# branch tip: eacaadb on spec/client-sim
+# row: payload 11 'bomb', bench_time_scale 1.00, budget 200 fps, reserve 0 fps, wildcard inventory 4, safe separation 30.0 s
+#   fn 1 command-detonate: pattern 15, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 500000 us, cancel_decision 0 us
+#   fn 2 proximity: pattern 15, activation 0 us, stop 0 us, self_activation_delay 5000000 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-07 18:06:40 EST
+== drained 30 backlog frame(s) in the first 1.2 s: {'CURRENT_EVENT_SEQUENCE': 1, 'HEARTBEAT': 5, 'PAYLOAD_INHIBIT': 16, 'PAYLOAD_STATE': 8}
+   bad/resync bytes: 43
+
+=== 1. probe: operation=NONE - refused UNSUPPORTED, still names the current epoch ===
+  [  1.441] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=314728743 sess=1 redep=0 curep=2 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.641] PAYLOAD_INHIBIT            fn=1 iid=2 seq=7439 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  1.641] PAYLOAD_INHIBIT            fn=2 iid=2 seq=7439 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  1.742] PAYLOAD_STATE              fn=2 ep=2 seq=558 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  2.142] HEARTBEAT                  custom=COMPLETED status=4
+  [  2.142] PAYLOAD_INHIBIT            fn=1 iid=2 seq=7440 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.142] PAYLOAD_INHIBIT            fn=2 iid=2 seq=7440 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.242] PAYLOAD_STATE              fn=2 ep=2 seq=559 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  2.642] PAYLOAD_INHIBIT            fn=1 iid=2 seq=7441 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.642] PAYLOAD_INHIBIT            fn=2 iid=2 seq=7441 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.743] PAYLOAD_STATE              fn=2 ep=2 seq=560 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  2.843] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  PASS probe refused UNSUPPORTED and named the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=314728743 sess=1 redep=0 curep=2 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0), curep=2
+   adopted Instance epoch: 2
+
+=== 2. watch 10 s of the idle stream: CURRENT_EVENT_SEQUENCE every nominal 3 s, reset flag only on the boot frame ===
+  [  3.143] HEARTBEAT                  custom=COMPLETED status=4
+  [  3.243] PAYLOAD_STATE              fn=2 ep=2 seq=561 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  3.744] PAYLOAD_STATE              fn=2 ep=2 seq=562 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  4.144] HEARTBEAT                  custom=COMPLETED status=4
+  [  4.244] PAYLOAD_STATE              fn=2 ep=2 seq=563 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  4.745] PAYLOAD_STATE              fn=2 ep=2 seq=564 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  5.145] HEARTBEAT                  custom=COMPLETED status=4
+  [  5.245] PAYLOAD_STATE              fn=2 ep=2 seq=565 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  5.746] PAYLOAD_STATE              fn=2 ep=2 seq=566 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  5.846] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [  6.146] HEARTBEAT                  custom=COMPLETED status=4
+  [  6.246] PAYLOAD_STATE              fn=2 ep=2 seq=567 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  6.747] PAYLOAD_STATE              fn=2 ep=2 seq=568 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  7.147] HEARTBEAT                  custom=COMPLETED status=4
+  [  7.247] PAYLOAD_STATE              fn=2 ep=2 seq=569 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  7.748] PAYLOAD_STATE              fn=2 ep=2 seq=570 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  8.148] HEARTBEAT                  custom=COMPLETED status=4
+  [  8.248] PAYLOAD_STATE              fn=2 ep=2 seq=571 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  8.749] PAYLOAD_STATE              fn=2 ep=2 seq=572 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  8.849] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [  9.149] HEARTBEAT                  custom=COMPLETED status=4
+  [  9.249] PAYLOAD_STATE              fn=2 ep=2 seq=573 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [  9.750] PAYLOAD_STATE              fn=2 ep=2 seq=574 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 10.150] HEARTBEAT                  custom=COMPLETED status=4
+  [ 10.250] PAYLOAD_STATE              fn=2 ep=2 seq=575 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 10.751] PAYLOAD_STATE              fn=2 ep=2 seq=576 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 11.151] HEARTBEAT                  custom=COMPLETED status=4
+  [ 11.251] PAYLOAD_STATE              fn=2 ep=2 seq=577 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 11.752] PAYLOAD_STATE              fn=2 ep=2 seq=578 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 11.852] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 12.152] HEARTBEAT                  custom=COMPLETED status=4
+  [ 12.252] PAYLOAD_STATE              fn=2 ep=2 seq=579 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 12.753] PAYLOAD_STATE              fn=2 ep=2 seq=580 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   3 CURRENT_EVENT_SEQUENCE frame(s) in 10 s, host gaps [3.003, 3.003] s, median 3.003 s
+     [  5.846] seq=1 flags=0
+     [  8.849] seq=1 flags=0
+     [ 11.852] seq=1 flags=0
+  PASS CURRENT_EVENT_SEQUENCE broadcasts at the nominal 3 s interval  -> median gap 3.003 s over 3 broadcast(s)
+  PASS no observed CURRENT_EVENT_SEQUENCE carries the reset flag (the board booted long before attach; the flag rides the first broadcast after a manager init and no later one)  -> flags seen: [0, 0, 0]
+
+=== 3. REQUEST_MESSAGE PAYLOAD_STATE: fresh store (ARM and ACTIVATE, spending the unit) or post-activation (the EVENT from the buffer, arm fn 2 to spend nothing) ===
+  [ 12.949] PAYLOAD_STATE              fn=1 ep=2 seq=15 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 12.949] PAYLOAD_STATE              fn=2 ep=2 seq=581 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 12.949] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 13.249] HEARTBEAT                  custom=COMPLETED status=4
+  [ 13.349] PAYLOAD_STATE              fn=2 ep=2 seq=582 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 13.850] PAYLOAD_STATE              fn=2 ep=2 seq=583 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 14.250] HEARTBEAT                  custom=COMPLETED status=4
+  [ 14.350] PAYLOAD_STATE              fn=2 ep=2 seq=584 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+     fn=1 ep=2 seq=15 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+     fn=2 ep=2 seq=581 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+     fn=2 ep=2 seq=582 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+     fn=2 ep=2 seq=583 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+     fn=2 ep=2 seq=584 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   store: post-activation (unit spent by runA on this boot)
+
+=== 4. REQUEST_MESSAGE PAYLOAD_CATALOGUE_STATUS: the served document reports AVAILABLE, revision 1, file CRC ===
+  [ 14.454] PAYLOAD_CATALOGUE_STATUS   mepoch=2 rev=1 fcrc=82459eb2 pc=1 fc=2 seq=6 state=AVAILABLE req=(1,0) digest0=allzero
+  [ 14.454] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 14.855] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 14.855] PAYLOAD_STATE              fn=2 ep=2 seq=585 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 15.255] HEARTBEAT                  custom=COMPLETED status=4
+  [ 15.356] PAYLOAD_STATE              fn=2 ep=2 seq=586 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 15.856] PAYLOAD_STATE              fn=2 ep=2 seq=587 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  PASS PAYLOAD_CATALOGUE_STATUS state=AVAILABLE, catalogue_revision=1  -> mepoch=2 rev=1 fcrc=82459eb2 pc=1 fc=2 seq=6 state=AVAILABLE req=(1,0) digest0=allzero
+  PASS catalogue_file_crc is nonzero (the CRC32 of the served bytes)  -> catalogue_file_crc=82459eb2
+
+=== 5. REQUEST_MESSAGE PAYLOAD_INFO: every Function reports the descriptor revision #36 made per-epoch ===
+  [ 15.956] PAYLOAD_INFO               pl=11 fn=1 caps=511 pat=15(SINGLE) drev=1 ep=2 plabel='bomb' flabel='command-detonate'
+  [ 15.956] PAYLOAD_INFO               pl=11 fn=2 caps=1023 pat=15(SINGLE) drev=1 ep=2 plabel='bomb' flabel='proximity'
+  [ 15.956] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 16.256] HEARTBEAT                  custom=COMPLETED status=4
+  [ 16.357] PAYLOAD_STATE              fn=2 ep=2 seq=588 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 16.857] PAYLOAD_STATE              fn=2 ep=2 seq=589 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 17.258] HEARTBEAT                  custom=COMPLETED status=4
+  [ 17.358] PAYLOAD_STATE              fn=2 ep=2 seq=590 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   2 PAYLOAD_INFO frame(s): [(1, 1, 2), (2, 1, 2)]
+  PASS PAYLOAD_INFO descriptor_revision is 1 - the value eacaadb starts each Instance epoch at (nonzero, per-epoch state)  -> revisions [1] on 2 Function(s)
+
+=== 6. REQUEST_EVENT at the CURRENT_EVENT_SEQUENCE number 1: the activation_completed EVENT runA watched issued on this boot, returned from the buffer ===
+  [ 17.457] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000200000000000000
+  [ 17.858] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 17.858] PAYLOAD_STATE              fn=2 ep=2 seq=591 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 18.258] HEARTBEAT                  custom=COMPLETED status=4
+  [ 18.359] PAYLOAD_STATE              fn=2 ep=2 seq=592 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 18.860] PAYLOAD_STATE              fn=2 ep=2 seq=593 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   buffered event: id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000200000000000000
+  PASS the buffered EVENT is activation_completed with the composed id (component_id<<24)|eventId = 3187671041, at the very sequence the broadcast names (1)  -> id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000200000000000000
+  PASS its arguments are the 12 identity bytes little-endian (payload_id=11, function_id=1, instance_epoch=2) and log_levels is INFO, broadcast destination  -> args[:12]=0b0001000200000000000000 logs=66 dest=(0, 0)
+
+=== 7. REQUEST_EVENT at 1 twice more in one command: the buffer answers every pull with the same frame ===
+  [ 18.961] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000200000000000000
+  [ 18.961] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000200000000000000
+  [ 19.261] HEARTBEAT                  custom=COMPLETED status=4
+  [ 19.364] PAYLOAD_STATE              fn=2 ep=2 seq=594 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 19.866] PAYLOAD_STATE              fn=2 ep=2 seq=595 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 20.264] HEARTBEAT                  custom=COMPLETED status=4
+  [ 20.362] PAYLOAD_STATE              fn=2 ep=2 seq=596 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  PASS the buffered EVENT is returned verbatim (2 identical frame(s) on repeat pulls)  -> 2 EVENT frame(s)
+
+=== 8. ARM proximity (fn 2) - spends no unit and proves step 5 is still permissive: this host has sent no CONTROL_STATUS (512) on this boot ===
+  [ 20.467] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=2 req=314728746 sess=1 redep=2 curep=2 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 20.867] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 20.867] PAYLOAD_STATE              fn=2 ep=2 seq=597 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 21.268] HEARTBEAT                  custom=COMPLETED status=4
+  [ 21.368] PAYLOAD_STATE              fn=2 ep=2 seq=598 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 21.868] PAYLOAD_STATE              fn=2 ep=2 seq=599 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  PASS ARM of a second Function answers COMPLETED/SUCCESS with no CONTROL_STATUS ever received (no NOT_IN_CONTROL on this boot; runA's fn-1 ARM and ACTIVATE were accepted the same way)  -> op=ARM stage=COMPLETED result=SUCCESS fn=2 req=314728746 sess=1 redep=2 curep=2 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== 9. REQUEST_EVENT at sequence 0, which the eight-deep buffer holds no more: reason UNAVAILABLE naming the oldest sequence still held ===
+  [ 21.972] RESPONSE_EVENT_ERROR       req_seq=0 oldest=1 tgt=(1,0) reason=0
+  [ 22.273] HEARTBEAT                  custom=COMPLETED status=4
+  [ 22.373] PAYLOAD_STATE              fn=2 ep=2 seq=600 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 22.873] PAYLOAD_STATE              fn=2 ep=2 seq=601 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 23.274] HEARTBEAT                  custom=COMPLETED status=4
+  [ 23.374] PAYLOAD_STATE              fn=2 ep=2 seq=602 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  PASS REQUEST_EVENT(0,0) answers RESPONSE_EVENT_ERROR with reason UNAVAILABLE and sequence_oldest_available=1, addressed to the requester  -> req_seq=0 oldest=1 tgt=(1,0) reason=0
+
+=== 10. FTP OpenFileRO b'/payload_catalogue.json' ===
+  [ 23.478] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=100 sess=10 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 23.879] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 23.879] PAYLOAD_STATE              fn=2 ep=2 seq=603 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 24.279] HEARTBEAT                  custom=COMPLETED status=4
+  [ 24.380] PAYLOAD_STATE              fn=2 ep=2 seq=604 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   session 10, file size 966 byte(s)
+
+=== 10. FTP BurstReadFile b'/payload_catalogue.json', chunk 239 ===
+  [ 24.684] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=101 sess=10 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 24.684] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=102 sess=10 op=15 sz=239 req_op=15 burst=0 off=0
+  [ 24.684] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=103 sess=10 op=15 sz=239 req_op=15 burst=0 off=239
+  [ 24.684] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=104 sess=10 op=15 sz=239 req_op=15 burst=0 off=478
+  [ 25.285] PAYLOAD_STATE              fn=2 ep=2 seq=605 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 25.285] HEARTBEAT                  custom=COMPLETED status=4
+  [ 25.385] PAYLOAD_STATE              fn=2 ep=2 seq=606 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 25.885] PAYLOAD_STATE              fn=2 ep=2 seq=607 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 26.286] HEARTBEAT                  custom=COMPLETED status=4
+  [ 26.386] PAYLOAD_STATE              fn=2 ep=2 seq=608 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   (+197 bad/resync byte(s) during this step)
+
+=== 10. FTP ReadFile b'/payload_catalogue.json' at 717 (finishing the burst the link cut) ===
+  [ 26.688] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=102 sess=10 op=128 sz=239 req_op=5 burst=0 off=717
+  [ 26.888] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 26.888] PAYLOAD_STATE              fn=2 ep=2 seq=609 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 27.288] HEARTBEAT                  custom=COMPLETED status=4
+  [ 27.388] PAYLOAD_STATE              fn=2 ep=2 seq=610 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+
+=== 10. FTP ReadFile b'/payload_catalogue.json' at 956 (finishing the burst the link cut) ===
+  [ 27.889] PAYLOAD_STATE              fn=2 ep=2 seq=611 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 27.889] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=103 sess=10 op=128 sz=10 req_op=5 burst=0 off=956
+  [ 28.290] HEARTBEAT                  custom=COMPLETED status=4
+  [ 28.390] PAYLOAD_STATE              fn=2 ep=2 seq=612 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 28.890] PAYLOAD_STATE              fn=2 ep=2 seq=613 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+
+=== 10. FTP CalcFileCRC32 b'/payload_catalogue.json' ===
+  [ 29.090] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=104 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 29.290] HEARTBEAT                  custom=COMPLETED status=4
+  [ 29.490] PAYLOAD_STATE              fn=2 ep=2 seq=614 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 29.890] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 29.991] PAYLOAD_STATE              fn=2 ep=2 seq=615 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 30.291] HEARTBEAT                  custom=COMPLETED status=4
+  PASS BurstReadFile of /payload_catalogue.json: ACK names the remaining 966 byte(s); the bench CDC link cut the burst after 3 of 5 data frame(s) (197 bad bytes lost mid-frame) and ReadFile finished it  -> ack remaining=966, 966 of 966 byte(s), document_eof=True, ReadFile finished 2 frame(s), 197 bad bytes
+  PASS every data frame's offset continues where the last one stopped (no gap, no overlap)  -> 3 burst + 2 ReadFile frame(s)
+  PASS the complete document was received: bytes == the size OpenFileRO named (ICD: 966 bytes as served)  -> 966 of 966 byte(s)
+  PASS the reassembled bytes parse as JSON  -> 966 byte(s)
+  PASS the document's CRC32 == the CalcFileCRC32 answer == catalogue_file_crc in the status frame  -> local 82459eb2, CalcFileCRC32 82459eb2, status 82459eb2
+
+=== 10t. FTP TerminateSession, then 2 s of silence ===
+  [ 30.294] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=105 sess=10 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 30.494] PAYLOAD_STATE              fn=2 ep=2 seq=616 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 30.994] PAYLOAD_STATE              fn=2 ep=2 seq=617 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 31.295] HEARTBEAT                  custom=COMPLETED status=4
+  PASS TerminateSession answered with ACK  -> tgt=(0,1) seq=105 sess=10 op=128 sz=0 req_op=1 burst=0 off=0
+
+=== 10w. no fetch running: no unsolicited FTP frames ===
+  [ 31.495] PAYLOAD_STATE              fn=2 ep=2 seq=618 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 31.996] PAYLOAD_STATE              fn=2 ep=2 seq=619 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 32.296] HEARTBEAT                  custom=COMPLETED status=4
+  [ 32.496] PAYLOAD_STATE              fn=2 ep=2 seq=620 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 32.896] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 32.996] PAYLOAD_STATE              fn=2 ep=2 seq=621 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 33.297] HEARTBEAT                  custom=COMPLETED status=4
+  PASS no unsolicited FILE_TRANSFER_PROTOCOL frame while idle (and none at all before the first fetch: 0)  -> 0 FTP frame(s) in the idle 2 s, 0 before any fetch
+
+=== 11. FTP OpenFileRO b'/COMPONENT.metadata' ===
+  [ 33.298] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=106 sess=11 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 33.499] PAYLOAD_STATE              fn=2 ep=2 seq=622 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 33.999] PAYLOAD_STATE              fn=2 ep=2 seq=623 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 34.300] HEARTBEAT                  custom=COMPLETED status=4
+  [ 34.500] PAYLOAD_STATE              fn=2 ep=2 seq=624 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   session 11, file size 128 byte(s)
+
+=== 11. FTP BurstReadFile b'/COMPONENT.metadata', chunk 239 ===
+  [ 34.501] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=107 sess=11 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 34.501] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=108 sess=11 op=15 sz=128 req_op=15 burst=1 off=0
+  [ 35.002] PAYLOAD_STATE              fn=2 ep=2 seq=625 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 35.302] HEARTBEAT                  custom=COMPLETED status=4
+  [ 35.502] PAYLOAD_STATE              fn=2 ep=2 seq=626 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 35.903] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 36.003] PAYLOAD_STATE              fn=2 ep=2 seq=627 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 36.303] HEARTBEAT                  custom=COMPLETED status=4
+  [ 36.504] PAYLOAD_STATE              fn=2 ep=2 seq=628 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+
+=== 11. FTP CalcFileCRC32 b'/COMPONENT.metadata' ===
+  [ 36.505] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=108 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 37.006] PAYLOAD_STATE              fn=2 ep=2 seq=629 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 37.306] HEARTBEAT                  custom=COMPLETED status=4
+  [ 37.507] PAYLOAD_STATE              fn=2 ep=2 seq=630 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   metadataTypes listed: [(53000, 'mftp:///payload_catalogue.json'), (4, 'mftp:///EVENTS.metadata')]
+  PASS /COMPONENT.metadata: burst completes, parses as JSON, and lists /EVENTS.metadata under COMP_METADATA_TYPE_EVENTS (4) beside the catalogue  -> 128 byte(s), types [(53000, 'mftp:///payload_catalogue.json'), (4, 'mftp:///EVENTS.metadata')]
+
+=== 11t. FTP TerminateSession ===
+  [ 37.715] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=109 sess=11 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 38.015] PAYLOAD_STATE              fn=2 ep=2 seq=631 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 38.314] HEARTBEAT                  custom=COMPLETED status=4
+  [ 38.514] PAYLOAD_STATE              fn=2 ep=2 seq=632 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+
+=== 12. FTP OpenFileRO b'/EVENTS.metadata' ===
+  [ 38.718] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=110 sess=12 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 38.918] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 39.018] PAYLOAD_STATE              fn=2 ep=2 seq=633 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 39.319] HEARTBEAT                  custom=COMPLETED status=4
+  [ 39.519] PAYLOAD_STATE              fn=2 ep=2 seq=634 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   session 12, file size 390 byte(s)
+
+=== 12. FTP BurstReadFile b'/EVENTS.metadata', chunk 239 ===
+  [ 39.923] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=111 sess=12 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 39.923] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=112 sess=12 op=15 sz=239 req_op=15 burst=0 off=0
+  [ 39.923] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=113 sess=12 op=15 sz=151 req_op=15 burst=1 off=239
+  [ 40.024] PAYLOAD_STATE              fn=2 ep=2 seq=635 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 40.324] HEARTBEAT                  custom=COMPLETED status=4
+  [ 40.524] PAYLOAD_STATE              fn=2 ep=2 seq=636 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 41.025] PAYLOAD_STATE              fn=2 ep=2 seq=637 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 41.325] HEARTBEAT                  custom=COMPLETED status=4
+  [ 41.525] PAYLOAD_STATE              fn=2 ep=2 seq=638 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 41.926] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+
+=== 12. FTP CalcFileCRC32 b'/EVENTS.metadata' ===
+  [ 41.928] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=112 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 42.028] PAYLOAD_STATE              fn=2 ep=2 seq=639 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 42.329] HEARTBEAT                  custom=COMPLETED status=4
+  [ 42.528] PAYLOAD_STATE              fn=2 ep=2 seq=640 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 43.029] PAYLOAD_STATE              fn=2 ep=2 seq=641 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+   events document defines ids: [3187671041, 3187671042, 3187671043]
+  PASS /EVENTS.metadata: burst completes, parses as JSON, and defines the bound events under their composed ids (3187671041, 3187671042, 3187671043)  -> 390 byte(s), ids [3187671041, 3187671042, 3187671043]
+
+=== 12t. FTP TerminateSession ===
+  [ 43.132] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=113 sess=12 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 43.332] HEARTBEAT                  custom=COMPLETED status=4
+  [ 43.533] PAYLOAD_STATE              fn=2 ep=2 seq=642 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 44.033] PAYLOAD_STATE              fn=2 ep=2 seq=643 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+
+=== 12w. fetches done: 2 s with no FTP on the wire ===
+  [ 44.333] HEARTBEAT                  custom=COMPLETED status=4
+  [ 44.534] PAYLOAD_STATE              fn=2 ep=2 seq=644 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 44.934] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 45.034] PAYLOAD_STATE              fn=2 ep=2 seq=645 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 45.334] HEARTBEAT                  custom=COMPLETED status=4
+  [ 45.535] PAYLOAD_STATE              fn=2 ep=2 seq=646 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  [ 46.035] PAYLOAD_STATE              fn=2 ep=2 seq=647 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=ENABLED
+  PASS no FILE_TRANSFER_PROTOCOL frame after the last Terminate  -> 0 FTP frame(s)
+
+################ SUMMARY ################
+capture span: 46.14 s, 188 frames total, 240 bad/resync byte(s) (43 of them in the backlog burst, 197 after it)
+message kinds seen (count):
+  COMMAND_ACK                    3
+  CURRENT_EVENT_SEQUENCE         15
+  EVENT                          3
+  FILE_TRANSFER_PROTOCOL         20
+  HEARTBEAT                      44
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                6
+  PAYLOAD_OPERATION_STATUS       2
+  PAYLOAD_STATE                  91
+  RESPONSE_EVENT_ERROR           1
+  STATUSTEXT: never seen in this capture
+heartbeat count: 44, intervals: [1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.097, 1.001, 1.005, 1.001, 1.001, 1.0, 1.003, 1.003, 1.004, 1.005, 1.001, 1.006, 1.006, 1.001, 1.002, 1.002, 1.0, 1.001, 1.004, 1.001, 1.001, 1.003, 1.003, 1.001, 1.003, 1.007, 1.005, 1.006, 1.001, 1.003, 1.004, 1.001, 1.001]
+claims checked: 21, failures: 0 []
