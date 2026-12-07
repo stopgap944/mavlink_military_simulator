@@ -471,7 +471,7 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   than reported as a duplicate.
 - `ACTIVATE` requires the addressed Function to be armed; otherwise it is refused with a
   wrong-state result.
-- Gate order: the target check (steps 6 and 7, `INVALID_TARGET`), then the epoch check
+- Gate order: the operator-control gate (step 5, `NOT_IN_CONTROL`), then the target check (steps 6 and 7, `INVALID_TARGET`), then the epoch check
   (step 8), then the freshness gate (step 9, `EXPIRED`), then the capability check, then the
   fault gate (every generic operation but the probe), then the inhibit gate (`ARM` only),
   then the Activation precondition. A refusal is
@@ -479,7 +479,13 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   an unarmed Activation reads `WRONG_STATE`, a request naming an absent target reads
   `INVALID_TARGET` even when its epoch is also stale, and the probe reads `UNSUPPORTED` even
   when it addresses function 0 — step 6 answers the operation half before the target half is
-  reached.
+  reached. The operator-control gate is **inert until the manager has received a system-manager
+  `CONTROL_STATUS`** (§14): with none received it refuses nothing, so a bench that sends none sees
+  none of the order shift. Once one has arrived, a request from a system the control protocol does
+  not let act is refused `NOT_IN_CONTROL` before every check below it — a stop, a cancel, and a
+  request from a component of the manager's own system are exempt, and a special controlled
+  operation (a generic `ARM` or `ACTIVATE`, or a protective `DISARM`/`DEACTIVATE`) is refused from
+  any system but `gcs_main`.
 - Arming refused inside the Safe separation window, or while link loss is raised, answers
   `REJECTED` with result `INHIBITED` and the holding records co-issued under the requested
   Function. A fault refuses every generic operation but the probe, `RESET` included — a
@@ -510,6 +516,7 @@ rides, so the stage is named with it:
 | `UNKNOWN` | any non-final stage, and the released-key `DUPLICATE` | The result carries nothing until the stage says so. A Client must not read it as an error beside `ACCEPTED` or `EXECUTING`. |
 | `STALE_INSTANCE` | `REJECTED`, and `FAILED` | Refused at step 8 when the named epoch is 0 or not current; and the final result of a request the old Instance had accepted when the Instance goes away beneath it. |
 | `INVALID_TARGET` | `REJECTED` | Refused at steps 6 and 7: `payload_id` or `function_id` is 0, or the addressed Payload or Function does not exist — a `payload_id` other than this Payload's, or a `function_id` with no entry in the row. Executes nothing, and answers before step 8, so a stale epoch beside an absent target reads this. |
+| `NOT_IN_CONTROL` | `REJECTED` | Refused at step 5, once the manager has received a system-manager `CONTROL_STATUS` naming a controlling GCS (§7, §14): the requesting system is not `gcs_main` (nor a `gcs_secondary` member for a non-special request), and the request is not exempt. A stop, a cancel, and a request from a component of the manager's own system are never refused for control, and a special controlled operation is refused from any system but `gcs_main`. Never reported while no `CONTROL_STATUS` has been received, so a bench that sends none never sees it. |
 | `INHIBITED` | `REJECTED` | An active or indeterminate inhibit record holds the operation — arming inside the Safe separation window or under link loss — or the fault gate is raised. |
 | `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. |
 | `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound. |
@@ -844,7 +851,10 @@ is ever sent unsolicited.
 request addressed to another component is ignored), and `SETUP_SIGNING` — the only unsigned
 frame accepted while signing is on, so an unsigned FTP request is dropped like any other
 while signing is on. Anything else is ignored, including an `ESAD_ARMING` that a legacy
-Client puts on the connector.
+Client puts on the connector. `CONTROL_STATUS` (development.xml id 512) is read too, though it lies outside
+the generated military dialect: the manager decodes the latest system-manager status from the raw
+payload and applies it at step 5 (§7), and — like every frame but `SETUP_SIGNING` — drops it
+unsigned while signing is on.
 
 ### Deliberately not sent
 
@@ -855,7 +865,7 @@ Client puts on the connector.
 | The catalogue's `prevents` lists, cancel-response declarations, and a definition manifest | The served document (issue #35) carries identity, functions, inhibit records and measurements — what §3–§5 fix — and not the rest of what the dialect's metadata schema could hold. The gate of §10 and the cancellation declaration of §7 therefore stay keyed to the build row. |
 | File Transfer writes and directory surgery — `CreateFile`, `EraseFile`, `CreateDirectory`, `RemoveDirectory`, `SyncFile`, `ListDirectory` and friends | The server is read-only by design (issue #35): it answers the read side over its two documents and NAKs everything else `UnknownCommand`. There is nothing on the device to write into and no tree to walk. |
 | Events, current event sequence, event bindings | Now expressible in the generated dialect and deliberately unimplemented; nothing is emitted (see the note below the table). |
-| Operator control arbitration, the control status message, the gateway trust list | Out of scope; inbound ones are ignored and nothing is emitted. |
+| The control status message, operator-control arbitration, the gateway trust list | The manager reads an inbound system-manager `CONTROL_STATUS` and applies it at step 5 (§7), but sends none of its own, implements neither the `MAV_CMD_REQUEST_OPERATOR_CONTROL` handshake nor a trust list, and the bench client sends no `CONTROL_STATUS` — so on the live bench link step 5 never fires. |
 | Typed profile traffic — capability profiles, profile actions, properties | Out of scope. A profile operation arriving without a catalogue is answered with the defined unsupported or mismatch result. |
 | `PAYLOAD_OPERATION_*` on a schedule | Operation status answers a request; it is never streamed and no rule can be installed for it. |
 
@@ -1231,8 +1241,10 @@ is served now (issue #35), this gap-finding exchange is not); `<svg>/12-payload-
 `<svg>/38-…`, `<svg>/41-…` and `<svg>/42-…` (multi-Client pre-emption and the cancellation
 nuances past the bound: an accepted `ARM` and an accepted `RUN_SELF_TEST` both complete at once,
 so neither is ever outstanding to be disarmed or cancelled, and one Client on the bench link has
-no peer to pre-empt); `<svg>/22-request-from-a-station-not-in-control.svg` (no control
-arbitration); `<svg>/24-stop-without-a-return-path.svg`; `<svg>/28-…`, `<svg>/29-…`,
+no peer to pre-empt); `<svg>/22-request-from-a-station-not-in-control.svg` (the manager applies the
+step-5 `NOT_IN_CONTROL` refusal once it has read a system-manager `CONTROL_STATUS`, proven at the
+seam (`control_refused`), but the bench sends none and the `MAV_CMD_REQUEST_OPERATOR_CONTROL`
+handshake the diagram's client performs is not implemented); `<svg>/24-stop-without-a-return-path.svg`; `<svg>/28-…`, `<svg>/29-…`,
 `<svg>/30-…`, `<svg>/32-…`–`<svg>/35-…`, `<svg>/37-…`, `<svg>/43-…` (typed profile actions,
 properties, bound services, relays — off the connector); `<svg>/44-…` (needs
 `EXTENDED_SYS_STATE`); `<svg>/45-disarming-a-store-armed-through-esad.svg` (ESAD is below the
