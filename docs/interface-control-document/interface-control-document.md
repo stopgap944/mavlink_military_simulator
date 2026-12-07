@@ -1106,6 +1106,18 @@ pull-only deviation of §6 and §15 requires. `PAYLOAD_INHIBIT` pulls proved the
 nothing sent; the raised link-loss record answered itself; an undefined id
 stayed `FAILED`.
 
+Re-checked on the bench the same day for the inhibit half of the Renewal duty
+(bomb image at `4fbf59b`, faults off, a scripted arm and activate with **no
+Stream rule installed**; `docs/evidence/client-sim/inhibit-renewal`): the
+link-loss record opened at `report_sequence` 1 and renewed every 500 ms, half its
+`valid_for_msec` 1000, and its sequence ran from 7 to 35 while no host held the
+port, so the duty does not depend on a reader being there; the Safe separation
+record opened on the `ACTIVATE` with its countdown link filled and renewed
+`ACTIVE` at the same cadence through sequence 8. Every observation is filed under
+both Functions that advertise `INHIBIT` on one shared `report_sequence`, as §5
+requires, and the link-loss `CLEAR` still arrived at its own observation instant —
+the renewal adds to the wire rather than standing in for the change report.
+
 ## 18. Left open
 
 - The bench CDC link is a stand-in: the plan is for the payload link to be

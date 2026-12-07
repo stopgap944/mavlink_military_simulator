@@ -1,0 +1,23 @@
+{"metric": "discovery", "rung": 1, "metadata": "silent", "descriptor_revision": 1, "catalogue_state": 60, "function_count": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517139.0, "bound_usec": 601.0, "round_trip_usec": 1202, "spread_usec": 0, "samples": 1}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517194.5, "bound_usec": 575.5, "round_trip_usec": 1151, "spread_usec": 51, "samples": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517242.5, "bound_usec": 544.5, "round_trip_usec": 1089, "spread_usec": 113, "samples": 3}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517242.5, "bound_usec": 544.5, "round_trip_usec": 1089, "spread_usec": 113, "samples": 4}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517366.5, "bound_usec": 519.5, "round_trip_usec": 1039, "spread_usec": 163, "samples": 5}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796602544517411.0, "bound_usec": 488.0, "round_trip_usec": 976, "spread_usec": 226, "samples": 6}
+{"metric": "exchange", "request_id": 1, "operation": "ARM", "payload_id": 11, "function_id": 1, "instance_epoch": 1, "clock": "host-side", "command_host_usec": 1796602561535708, "ack_host_usec": 1796602561537406, "command_to_ack_host_usec": 1698, "ack_stage": "COMPLETED", "ack_result": "SUCCESS", "first_stage_report_host_usec": null, "command_to_first_stage_report_host_usec": null, "stage_deltas_host_usec": [], "stage_reports": []}
+{"metric": "exchange", "request_id": 2, "operation": "ACTIVATE", "payload_id": 11, "function_id": 1, "instance_epoch": 1, "clock": "host-side", "command_host_usec": 1796602561591678, "ack_host_usec": 1796602561593401, "command_to_ack_host_usec": 1723, "ack_stage": "EXECUTING", "ack_result": "UNKNOWN", "first_stage_report_host_usec": 1796602561694336, "command_to_first_stage_report_host_usec": 102658, "stage_deltas_host_usec": [], "stage_reports": [{"host_usec": 1796602561694336, "stage": "COMPLETED", "result": "SUCCESS"}]}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_CATALOGUE_STATUS", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796602561424428, "last_report_host_usec": 1796602561424428}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INFO", "installed_interval_usec": null, "installed_hz": null, "reports": 2, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796602561424447, "last_report_host_usec": 1796602561424465}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INHIBIT", "installed_interval_usec": null, "installed_hz": null, "reports": 39, "delivered_hz": 10.119225783361223, "jitter_usec": 413794.2105263158, "first_report_host_usec": 1796602561424478, "last_report_host_usec": 1796602565179706}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_STATE", "installed_interval_usec": null, "installed_hz": null, "reports": 8, "delivered_hz": 2.5648306753748775, "jitter_usec": 333898.28571428574, "first_report_host_usec": 1796602561537432, "last_report_host_usec": 1796602564266657}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_RESOURCE", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796602561593440, "last_report_host_usec": 1796602561593440}
+{"metric": "census", "kind": "HEARTBEAT", "count": 7}
+{"metric": "census", "kind": "PAYLOAD_CATALOGUE_STATUS", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_INFO", "count": 2}
+{"metric": "census", "kind": "PAYLOAD_INHIBIT", "count": 39}
+{"metric": "census", "kind": "PAYLOAD_OPERATION_STATUS", "count": 3}
+{"metric": "census", "kind": "PAYLOAD_RESOURCE", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_STATE", "count": 8}
+{"metric": "census", "kind": "TIMESYNC", "count": 6}
+{"metric": "unread_bytes", "bytes": 70, "refusals": 2}
