@@ -32,6 +32,7 @@ set(PGM_TEST_SUITES
   state_change_source
   epoch_probe_refused
   stale_instance_refused
+  control_refused
   invalid_target_refused
   request_freshness_refused
   indefinite_never_completes

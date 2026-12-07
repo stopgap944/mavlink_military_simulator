@@ -56,6 +56,9 @@
  * fourth Function or longer labels raise PM_CATALOGUE_BYTES. */
 #define PM_CATALOGUE_BYTES 768
 #define PM_METADATA_BYTES 128
+/* The gcs_secondary list a development.xml CONTROL_STATUS carries is ten
+ * system ids; the manager keeps that whole list to decide who may request. */
+#define PM_CONTROL_STATUS_SECONDARY 10
 
 /* The reports a client can install a stream rule for, in the order
  * pm_config.default_interval_usec is filled in. PAYLOAD_OPERATION_* messages
@@ -660,6 +663,18 @@ struct payload_manager {
      * a due PAYLOAD_INHIBIT rule takes the renewal's copy as its scheduled
      * observation, as §10 records for PAYLOAD_STATE. */
     uint8_t renewed_inhibit_mask;
+    /* Operator control (development.xml CONTROL_STATUS), applied at step 5 of
+     * the Processing Order (§ Operator Control). military.xml includes only
+     * common.xml, so CONTROL_STATUS is not in this build's generated dialect
+     * and the core decodes the latest system-manager status by hand from the
+     * raw payload. control_active is false until that status arrives, and for
+     * as long as it is the manager applies no control and never reports
+     * NOT_IN_CONTROL — a bench that never sends CONTROL_STATUS is unaffected.
+     * control_gcs_main names the system in control (0: none); the list is the
+     * secondary controlling systems kept with it for multi-owner mode. */
+    bool control_active;
+    uint8_t control_gcs_main;
+    uint8_t control_gcs_secondary[PM_CONTROL_STATUS_SECONDARY];
 };
 
 /* Starts the manager against a configuration. Emits nothing yet: unsolicited

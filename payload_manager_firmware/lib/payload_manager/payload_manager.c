@@ -9,6 +9,16 @@
 static void build_catalogue_document(struct payload_manager *pm);
 static void build_general_metadata(struct payload_manager *pm);
 
+/* CONTROL_STATUS (id 512) is a development.xml message, and military.xml
+ * includes only common.xml, so it is absent from this build's generated
+ * dialect: the message id and the fields the manager needs are named here and
+ * read from the raw payload (§ Operator Control). The wire layout is flags at
+ * 0, gcs_main at 1, and the ten gcs_secondary system ids at 2, twelve bytes
+ * in all; the SYSTEM_MANAGER bit marks the system manager's own status. */
+#define PM_MSG_ID_CONTROL_STATUS         512
+#define PM_CONTROL_STATUS_LEN            12
+#define PM_CONTROL_STATUS_SYSTEM_MANAGER 0x01
+
 /* The bomb payload table: two vendor-defined single-use Functions, each
  * accepting arm, disarm, activate, deactivate, reset, self-test and
  * resource, sharing a one-unit resource pool. */
@@ -3052,6 +3062,84 @@ static bool is_generic_stop(uint8_t operation, const struct pm_function_config *
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
 }
 
+/* The step-5 control exemption for a stop, classified as § Processing Order
+ * defines before step 4: "A generic DISARM or DEACTIVATE is a stop, unless the
+ * function exists and advertises PROTECTIVE." § Operator Control keeps a stop,
+ * a cancel and a property read out of control: "Stops, cancels, and profile
+ * property reads ... are never rejected for control." A cancel is a separate
+ * message this step does not reach, and this manager has no PROFILE, so a
+ * property read never arrives here either: the stop is the whole exemption. A
+ * DISARM or DEACTIVATE naming no function is a stop on this reading too — the
+ * function does not exist, so it cannot advertise PROTECTIVE. */
+static bool is_control_exempt_stop(uint8_t operation,
+                                   const struct pm_function_config *fn)
+{
+    if (operation != PAYLOAD_OPERATION_DISARM &&
+        operation != PAYLOAD_OPERATION_DEACTIVATE) {
+        return false;
+    }
+    return fn == NULL ||
+           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) == 0;
+}
+
+/* The special controlled operations § Operator Control reserves to gcs_main in
+ * multi-owner mode: "a generic ARM or ACTIVATE, an action that arms or
+ * activates, and a disarm or deactivate of a protective function ... are
+ * accepted from another system only when it is gcs_main." With no PROFILE the
+ * action case never reaches the manager, so the set is the generic pair plus a
+ * protective DISARM or DEACTIVATE. */
+static bool is_special_controlled_operation(uint8_t operation,
+                                            const struct pm_function_config *fn)
+{
+    if (operation == PAYLOAD_OPERATION_ARM ||
+        operation == PAYLOAD_OPERATION_ACTIVATE) {
+        return true;
+    }
+    return (operation == PAYLOAD_OPERATION_DISARM ||
+            operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+           fn != NULL &&
+           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) != 0;
+}
+
+/* Whether step 5 refuses the request NOT_IN_CONTROL (§ Operator Control). The
+ * manager applies the protocol only once the system manager's CONTROL_STATUS
+ * arrives, so while none has (control_active false) it is permissive and never
+ * refuses — the behaviour a bench that sends no CONTROL_STATUS depends on. A
+ * requester in the manager's own system is never refused for control. A stop is
+ * never refused. While gcs_main is 0 "no GCS is in control, and only stops,
+ * cancels, and property reads are accepted from other systems," so every non-
+ * stop is refused. Otherwise the requester must be named by gcs_main, or by
+ * gcs_secondary for an operation that is not special: "only gcs_main may
+ * perform special controlled operations." */
+static bool request_not_in_control(const struct payload_manager *pm,
+                                   uint8_t requester_system_id,
+                                   uint8_t operation,
+                                   const struct pm_function_config *fn)
+{
+    if (!pm->control_active ||
+        requester_system_id == pm->cfg->system_id ||
+        is_control_exempt_stop(operation, fn)) {
+        return false;
+    }
+    if (pm->control_gcs_main == 0) {
+        return true;
+    }
+    if (requester_system_id == pm->control_gcs_main) {
+        return false;
+    }
+    bool in_secondary = false;
+    for (uint8_t i = 0; i < PM_CONTROL_STATUS_SECONDARY; i++) {
+        if (pm->control_gcs_secondary[i] == requester_system_id) {
+            in_secondary = true;
+            break;
+        }
+    }
+    if (!in_secondary) {
+        return true;
+    }
+    return is_special_controlled_operation(operation, fn);
+}
+
 /* Whether a request's own freshness fields condemn it as EXPIRED (§ Processing
  * Order step 9: "EXPIRED when `request_time_usec` is 0, `time_basis` is
  * `UNKNOWN`, `valid_for_msec` is 0 or greater than 60000, or the request has
@@ -3381,7 +3469,20 @@ static void handle_operation_request(struct payload_manager *pm,
     bool report_inhibit = false;
     bool window_opened = false;
 
-    if (req.operation == PAYLOAD_OPERATION_NONE) {
+    if (request_not_in_control(pm, req.requester_system_id, req.operation, fn)) {
+        /* Processing Order step 5: NOT_IN_CONTROL "when Operator Control does
+         * not let it request the operation." The manager applies the
+         * development.xml operator-control protocol only once the system
+         * manager's CONTROL_STATUS has arrived, so a bench that never sends one
+         * never sees this refusal (see request_not_in_control). The refusal
+         * executes nothing — no state change, no Unit, no report — and the
+         * record claimed at step 4 holds it, so a repeat of the refused request
+         * answers the recorded refusal like any other. § Operator Control makes
+         * a stop, a cancel and a property read exempt, and a requester in the
+         * manager's own system is never refused. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_NOT_IN_CONTROL;
+    } else if (req.operation == PAYLOAD_OPERATION_NONE) {
         /* The probe is a refusal, not a completion: § Processing Order step 6
          * — "Any other structurally invalid request is rejected: `UNSUPPORTED`
          * for operation `NONE` or an unrecognised operation" — and "Steps 5 to
@@ -4404,6 +4505,31 @@ static void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
     }
 }
 
+/* The latest system-manager CONTROL_STATUS replaces the control state the
+ * manager applies at step 5 (§ Operator Control): "It applies the protocol
+ * ... once the system manager's CONTROL_STATUS, the one with
+ * GCS_CONTROL_STATUS_FLAGS_SYSTEM_MANAGER set, arrives, and it keeps the
+ * latest one until a newer one replaces it." A status from any other system,
+ * or one that does not set that bit, is one GCS's own view of who is in
+ * control and does not steer the manager, so it is ignored. The fields are
+ * read straight from the payload because the message is outside this build's
+ * generated dialect; a short frame is not trusted and is dropped. */
+static void handle_control_status(struct payload_manager *pm,
+                                  const mavlink_message_t *msg)
+{
+    if (msg->len < PM_CONTROL_STATUS_LEN) {
+        return;
+    }
+    const uint8_t *payload = (const uint8_t *)_MAV_PAYLOAD(msg);
+    if ((payload[0] & PM_CONTROL_STATUS_SYSTEM_MANAGER) == 0) {
+        return;
+    }
+    pm->control_gcs_main = payload[1];
+    memcpy(pm->control_gcs_secondary, &payload[2],
+           sizeof(pm->control_gcs_secondary));
+    pm->control_active = true;
+}
+
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,
                                     uint64_t now_usec, struct pm_emit *out)
@@ -4437,6 +4563,9 @@ void payload_manager_handle_message(struct payload_manager *pm,
         break;
     case MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL:
         handle_ftp(pm, msg, out);
+        break;
+    case PM_MSG_ID_CONTROL_STATUS:
+        handle_control_status(pm, msg);
         break;
     default:
         break;
