@@ -377,6 +377,35 @@ static void test_ring_eviction_answers_unavailable(void)
 
     inject_request_event(10, 10, 2400000ULL, &out); /* the newest */
     CHECK(emit_count(&out, MAVLINK_MSG_ID_EVENT) == 1);
+
+    /* The wrap the range request is named for: first > last walks forward
+     * from 9 past the top of the uint16 space and around to 2, each
+     * sequence answered in turn. The held 9 and 10 re-send verbatim; from
+     * 11 the walk answers sequences that were never issued, each with an
+     * error naming the oldest held sequence, and the full range is longer
+     * than one emit set, so the answer stops at PM_MAX_EMIT frames with
+     * the rest left for the Client to re-ask (the handler's shortcut).
+     * A walk that read first..last as ascending would answer none of this. */
+    inject_request_event(9, 2, 2500000ULL, &out);
+    mavlink_event_t ev;
+    CHECK(out.count == PM_MAX_EMIT);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_EVENT) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_RESPONSE_EVENT_ERROR) ==
+          PM_MAX_EMIT - 2);
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (i < 2) {
+            CHECK(out.msgs[i].msgid == MAVLINK_MSG_ID_EVENT);
+            mavlink_msg_event_decode(&out.msgs[i], &ev);
+            CHECK(ev.sequence == (uint16_t)(9u + i));
+            CHECK(ev.id == EVENT_ID_ACTIVATION_COMPLETED);
+        } else {
+            CHECK(out.msgs[i].msgid == MAVLINK_MSG_ID_RESPONSE_EVENT_ERROR);
+            mavlink_msg_response_event_error_decode(&out.msgs[i], &er);
+            CHECK(er.sequence == (uint16_t)(9u + i));
+            CHECK(er.reason == MAV_EVENT_ERROR_REASON_UNAVAILABLE);
+            CHECK(er.sequence_oldest_available == 3);
+        }
+    }
 }
 
 /* ---- REQUEST_EVENT aimed at another component is silence: the sequence
