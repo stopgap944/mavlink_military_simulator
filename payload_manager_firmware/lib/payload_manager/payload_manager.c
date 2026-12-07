@@ -19,6 +19,48 @@ static void build_general_metadata(struct payload_manager *pm);
 #define PM_CONTROL_STATUS_LEN            12
 #define PM_CONTROL_STATUS_SYSTEM_MANAGER 0x01
 
+/* The capability profiles bound to the rows (issue #36), one per row and
+ * bound to that row's first Function: the minimum content that proves the
+ * mechanism — one action with a lifecycleEffect, one writable integer
+ * property, one read-only string property — and each row's action carries a
+ * different effect so the move is shown to be row data: the bomb's
+ * `detonate` runs like ACTIVATE, the firearm's `ready` like ARM, the
+ * dropper's `stow` like DEACTIVATE (a profile stop). The read-only string
+ * carries this row's device identity; the bomb's is deliberately longer than
+ * 64 bytes so a read of it answers OUTPUT_TOO_LARGE and the other rows read
+ * theirs whole. The other Functions bind no profile: a PROFILE request to
+ * them resolves to "no bound profile declares that identifier" —
+ * UNKNOWN_ACTION, not a blanket UNSUPPORTED. */
+static const struct pm_profile_entry bomb_profile_entries[] = {
+    { .id = 1, .binding_id = 1, .item = PM_PROFILE_ITEM_ACTION,
+      .lifecycle_effect = PAYLOAD_OPERATION_ACTIVATE },
+    { .id = 2, .binding_id = 2, .write_binding_id = 3,
+      .item = PM_PROFILE_ITEM_INT_READ_WRITE,
+      .minimum = 1, .maximum = 8, .initial = 3 },
+    { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
+      .string_value = "com.teensy-mavlink.bomb.factory-programmed-output-setting-string" },
+};
+
+static const struct pm_profile_entry firearm_profile_entries[] = {
+    { .id = 1, .binding_id = 1, .item = PM_PROFILE_ITEM_ACTION,
+      .lifecycle_effect = PAYLOAD_OPERATION_ARM },
+    { .id = 2, .binding_id = 2, .write_binding_id = 3,
+      .item = PM_PROFILE_ITEM_INT_READ_WRITE,
+      .minimum = 1, .maximum = 5, .initial = 2 },
+    { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
+      .string_value = "firearm-semi-auto-A02" },
+};
+
+static const struct pm_profile_entry dropper_profile_entries[] = {
+    { .id = 1, .binding_id = 1, .item = PM_PROFILE_ITEM_ACTION,
+      .lifecycle_effect = PAYLOAD_OPERATION_DEACTIVATE },
+    { .id = 2, .binding_id = 2, .write_binding_id = 3,
+      .item = PM_PROFILE_ITEM_INT_READ_WRITE,
+      .minimum = 1, .maximum = 8, .initial = 1 },
+    { .id = 3, .binding_id = 4, .item = PM_PROFILE_ITEM_STR_READ,
+      .string_value = "dropper-release-A01" },
+};
+
 /* The bomb payload table: two vendor-defined single-use Functions, each
  * accepting arm, disarm, activate, deactivate, reset, self-test and
  * resource, sharing a one-unit resource pool. */
@@ -73,6 +115,11 @@ const struct pm_config pm_config_bomb = {
             .valid_for_msec = 1000,
             .function_label = "command-detonate",
             .private_type_key = "com.teensy-mavlink.command-detonate",
+            .profile_id = "com.teensy-mavlink.bomb",
+            .profile_version = 1,
+            .profile_entries = bomb_profile_entries,
+            .profile_entry_count =
+                sizeof(bomb_profile_entries) / sizeof(bomb_profile_entries[0]),
             /* The device's own cancellation declaration: an answer to a cancel
              * is owed within 500 ms of receiving it, and the detonator answers
              * a stop request as the cancel is processed. § Cancellation puts
@@ -153,6 +200,11 @@ const struct pm_config pm_config_firearm = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "semi-auto",
+            .profile_id = "com.teensy-mavlink.firearm",
+            .profile_version = 1,
+            .profile_entries = firearm_profile_entries,
+            .profile_entry_count = sizeof(firearm_profile_entries) /
+                                   sizeof(firearm_profile_entries[0]),
             .burst_size = 1,
         },
         {
@@ -230,6 +282,12 @@ const struct pm_config pm_config_dropper = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "release",
+            .profile_id = "com.teensy-mavlink.dropper",
+            .profile_version = 1,
+            .profile_entries = dropper_profile_entries,
+            .profile_entry_count =
+                sizeof(dropper_profile_entries) /
+                sizeof(dropper_profile_entries[0]),
             .burst_size = 1,
         },
         {
@@ -373,6 +431,27 @@ static bool self_activation_may_act(const struct payload_manager *pm,
     }
 }
 
+/* ---- Capability profile machinery (issue #36) ----
+ *
+ * The revision every Function's descriptor carries within one Instance
+ * epoch: it starts at 1 and rises with each change to a description; the
+ * shipped table is compile-time constant, so it stays 1 — the same number
+ * PAYLOAD_INFO reports, and the number step 10 compares a PROFILE request's
+ * descriptor_revision against. */
+#define PM_DESCRIPTOR_REVISION 1U
+
+/* The value a Function's writable profile property boots with, or 0 for a
+ * Function with no writable property bound. */
+static int32_t profile_initial_value(const struct pm_function_config *fn)
+{
+    for (uint8_t i = 0; i < fn->profile_entry_count; i++) {
+        if (fn->profile_entries[i].item == PM_PROFILE_ITEM_INT_READ_WRITE) {
+            return fn->profile_entries[i].initial;
+        }
+    }
+    return 0;
+}
+
 void payload_manager_init(struct payload_manager *pm, const struct pm_config *cfg)
 {
     memset(pm, 0, sizeof(*pm));
@@ -392,6 +471,9 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
          * DISARMED for a Function that has an arming to hold, INACTIVE for one
          * that never has. */
         pm->functions[i].activation_state = resting_activation_state(&cfg->functions[i]);
+        /* The writable profile property boots at the value the entry names:
+         * Instance state, started fresh with the Instance (issue #36). */
+        pm->functions[i].profile_value = profile_initial_value(&cfg->functions[i]);
     }
     /* The Instance epoch rises from the highest value the board's storage
      * ever held and is handed straight back to the board to persist, before
@@ -405,6 +487,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
         cfg->persist_instance_epoch(pm->instance_epoch);
     }
     pm->manager_epoch = pm->instance_epoch;
+    /* The descriptor revision is per-Instance state: it starts at 1 within
+     * each epoch, PAYLOAD_INFO reports it, and step 10 compares PROFILE
+     * requests against it (issue #36). */
+    pm->descriptor_revision = PM_DESCRIPTOR_REVISION;
     /* The pool starts full at the epoch the board reports for the loaded
      * store, scoped to the Instance epoch raised just above; a fresh store
      * is a fresh Replenishment epoch, never a refund. */
@@ -446,6 +532,9 @@ void payload_manager_restart_instance(struct payload_manager *pm,
      * asked to persist it. The stream rules and the manager epoch stay —
      * that is what keeps a scripted run's schedule and log intact. */
     pm->instance_epoch++;
+    /* The descriptor revision counts within the new epoch and starts at 1
+     * there, like every report that re-anchors to the Instance (issue #36). */
+    pm->descriptor_revision = PM_DESCRIPTOR_REVISION;
     if (pm->cfg->persist_instance_epoch != NULL) {
         pm->cfg->persist_instance_epoch(pm->instance_epoch);
     }
@@ -483,6 +572,10 @@ void payload_manager_restart_instance(struct payload_manager *pm,
         pm->functions[i].activation_state =
             resting_activation_state(&pm->cfg->functions[i]);
         pm->functions[i].report_sequence = 0;
+        /* The writable profile property boots with the new Instance too: its
+         * written value belonged to the Instance that just went away. */
+        pm->functions[i].profile_value =
+            profile_initial_value(&pm->cfg->functions[i]);
         /* The renewal duty and the Activation run are per-Instance state
          * too: the new Instance boots quiet the way a fresh boot does, with
          * no tail carried over and no run left in flight. Startup reports
@@ -630,13 +723,6 @@ static void copy_label(char *dst, size_t dst_len, const char *src)
         (r)->valid_for_msec = (fn)->valid_for_msec; \
     } while (0)
 
-/* The revision PAYLOAD_INFO.descriptor_revision carries. A function's
- * descriptor revision counts descriptor changes within its Instance epoch,
- * and this table is compile-time constant with the catalogue off
- * (ADR-0005), so there is never a change to count: the value is 1, and a
- * Client holds that one value for the life of the device. */
-#define PM_DESCRIPTOR_REVISION 1U
-
 static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
                               uint64_t now_usec, struct pm_emit *out)
 {
@@ -647,7 +733,7 @@ static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index
     mavlink_payload_info_t info;
     memset(&info, 0, sizeof(info));
     PM_FILL_REPORT_IDENTITY(&info, pm, fn, now_usec);
-    info.descriptor_revision = PM_DESCRIPTOR_REVISION;
+    info.descriptor_revision = pm->descriptor_revision;
     info.capability_flags = fn->capability_flags;
     info.function_type = fn->function_type;
     info.payload_category = pm->cfg->payload_category;
@@ -1611,6 +1697,26 @@ static void pm_json_append(char *buf, size_t cap, size_t *off, const char *fmt, 
     }
 }
 
+/* The lifecycleEffect of a profile action as the catalogue document names
+ * it: the capability-profile schema fixes these strings, and the row's entry
+ * carries the generic operation the action mirrors (§ Operations: the action
+ * is reported exactly as that operation would be). */
+static const char *profile_effect_name(uint8_t effect)
+{
+    switch (effect) {
+    case PAYLOAD_OPERATION_ARM:
+        return "arm";
+    case PAYLOAD_OPERATION_ACTIVATE:
+        return "activate";
+    case PAYLOAD_OPERATION_DISARM:
+        return "disarm";
+    case PAYLOAD_OPERATION_DEACTIVATE:
+        return "deactivate";
+    default:
+        return "none";
+    }
+}
+
 static void build_catalogue_document(struct payload_manager *pm)
 {
     const struct pm_config *cfg = pm->cfg;
@@ -1629,12 +1735,61 @@ static void build_catalogue_document(struct payload_manager *pm)
         const struct pm_function_config *fn = &cfg->functions[i];
         pm_json_append(buf, cap, &off,
                        "%s{\"functionId\":%u,\"functionType\":%u%s%s%s"
-                       "\"label\":\"%s\"}",
+                       "\"label\":\"%s\"",
                        (i != 0) ? "," : "", fn->function_id, fn->function_type,
                        (fn->private_type_key != NULL) ? ",\"privateTypeKey\":\"" : "",
                        (fn->private_type_key != NULL) ? fn->private_type_key : "",
                        (fn->private_type_key != NULL) ? "\"" : "",
                        fn->function_label);
+        /* The bound capability profile (issue #36): what a Client needs to
+         * build a PROFILE request — the version to name at step 10, and the
+         * ids and payload-operation bindings step 11 resolves against, with
+         * the effect and the value schema beside them. The read-only
+         * property's value is runtime state, so the document names the
+         * property, not its value. */
+        if (fn->profile_id != NULL) {
+            pm_json_append(buf, cap, &off, ",\"profile\":{\"profileId\":\"%s\","
+                           "\"profileVersion\":%u,\"actions\":[",
+                           fn->profile_id, fn->profile_version);
+            bool first = true;
+            for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
+                const struct pm_profile_entry *pe = &fn->profile_entries[e];
+                if (pe->item != PM_PROFILE_ITEM_ACTION) {
+                    continue;
+                }
+                pm_json_append(buf, cap, &off,
+                               "%s{\"actionId\":%u,\"bindingId\":%u,"
+                               "\"lifecycleEffect\":\"%s\"}",
+                               first ? "" : ",", pe->id, pe->binding_id,
+                               profile_effect_name(pe->lifecycle_effect));
+                first = false;
+            }
+            pm_json_append(buf, cap, &off, "],\"properties\":[");
+            first = true;
+            for (uint8_t e = 0; e < fn->profile_entry_count; e++) {
+                const struct pm_profile_entry *pe = &fn->profile_entries[e];
+                if (pe->item == PM_PROFILE_ITEM_ACTION) {
+                    continue;
+                }
+                if (pe->item == PM_PROFILE_ITEM_STR_READ) {
+                    pm_json_append(buf, cap, &off,
+                                   "%s{\"propertyId\":%u,\"readBindingId\":%u,"
+                                   "\"valueType\":\"string\"}",
+                                   first ? "" : ",", pe->id, pe->binding_id);
+                } else {
+                    pm_json_append(buf, cap, &off,
+                                   "%s{\"propertyId\":%u,\"readBindingId\":%u,"
+                                   "\"writeBindingId\":%u,\"valueType\":\"integer\","
+                                   "\"minimum\":%d,\"maximum\":%d}",
+                                   first ? "" : ",", pe->id, pe->binding_id,
+                                   pe->write_binding_id, (int)pe->minimum,
+                                   (int)pe->maximum);
+                }
+                first = false;
+            }
+            pm_json_append(buf, cap, &off, "]}");
+        }
+        pm_json_append(buf, cap, &off, "}");
     }
     pm_json_append(buf, cap, &off, "],\"inhibitRecords\":[");
     for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
@@ -3307,7 +3462,18 @@ static void emit_operation_status(const struct payload_manager *pm,
     s.operation = rec->operation;
     s.stage = stage;
     s.progress_pct = 255; /* unknown / not applicable */
-    s.output_len = 0;     /* generic operations carry no output */
+    /* The recorded canonical-JSON output rides only the stage/result pair
+     * that defines it — a PROFILE request's COMPLETED with SUCCESS (the
+     * field is "defined only" there) — so a replay of a finished read returns
+     * the output as recorded, even after the property has been written again,
+     * and OUTPUT_TOO_LARGE carries none. */
+    if (stage == PAYLOAD_OPERATION_STAGE_COMPLETED &&
+        result == PAYLOAD_OPERATION_RESULT_SUCCESS) {
+        s.output_len = rec->output_len;
+        memcpy(s.output, rec->output, rec->output_len);
+    } else {
+        s.output_len = 0;
+    }
     s.target_system = target_sys;
     s.target_component = target_comp;
     s.requester_system_id = rec->requester_system_id;
@@ -3318,6 +3484,247 @@ static void emit_operation_status(const struct payload_manager *pm,
     mavlink_msg_payload_operation_status_encode(pm->cfg->system_id,
                                                 pm->cfg->component_id,
                                                 &out->msgs[out->count++], &s);
+}
+
+/* ---- PROFILE requests: resolution and the typed payload (issue #36) ----
+ *
+ * The stance on RFC 8785: the dialect demands the input be the canonical
+ * serialisation of a value that conforms to the declared schema, and the
+ * output be one the manager reports. The output side is canonical by
+ * construction here — the manager serialises every value itself. The input
+ * side is checked by the grammar the bound schemas make possible (below). */
+
+/* The profile entry that declares the action_id or property_id the request
+ * names — action requests look among the action entries, property requests
+ * among the property entries. Step 10 uses this as "finds the profile that
+ * declares action_id or property_id" (one profile is bound per Function, so
+ * the declaring profile is the bound one), and step 11 to check the binding
+ * against the entry. NULL when nothing declares it. */
+static const struct pm_profile_entry *profile_declaring(
+    const struct pm_function_config *fn, bool property_request, uint16_t id)
+{
+    if (fn == NULL || fn->profile_id == NULL) {
+        return NULL;
+    }
+    for (uint8_t i = 0; i < fn->profile_entry_count; i++) {
+        const struct pm_profile_entry *pe = &fn->profile_entries[i];
+        if ((pe->item == PM_PROFILE_ITEM_ACTION) == property_request) {
+            continue; /* an action id cannot name a property, nor the reverse */
+        }
+        if (pe->id == id) {
+            return pe;
+        }
+    }
+    return NULL;
+}
+
+/* Whether the input bytes are the RFC 8785 serialisation of one integer
+ * within the declared range — the whole of step 12 for the properties bound
+ * here, whose effective value schema is `integer` with minimum and maximum.
+ * A canonical integer is '-'? digits, no leading zero (and not "-0", whose
+ * canonical form is "0"): no whitespace, no '+', no fraction or exponent —
+ * "1.0" decodes to the value but is not its canonical form, so it gets
+ * INVALID_INPUT like anything else that is not the serialisation.
+ * shortcut: complete only for the integer scalars bound; binding a string,
+ * number, enum or object property, or any action inputSchema, needs a full
+ * RFC 8785 canonical-input validator, when upgrade this grammar. */
+static bool canonical_int_value(const uint8_t *input, uint8_t len,
+                                int32_t minimum, int32_t maximum,
+                                int32_t *value)
+{
+    if (len == 0 || len > 11) {
+        return false;
+    }
+    uint8_t i = 0;
+    const bool negative = (input[0] == '-');
+    if (negative) {
+        i = 1;
+    }
+    if (i == len || input[i] < '0' || input[i] > '9') {
+        return false;
+    }
+    if (input[i] == '0' && len - i > 1) {
+        return false;
+    }
+    int64_t v = 0;
+    for (; i < len; i++) {
+        if (input[i] < '0' || input[i] > '9') {
+            return false;
+        }
+        v = v * 10 + (input[i] - '0');
+        if (v > 2147483648LL) {
+            return false; /* beyond any int32 range, so beyond any bound */
+        }
+    }
+    if (negative) {
+        v = -v;
+        if (v == 0) {
+            return false; /* "-0": the canonical form is "0" */
+        }
+    }
+    if (v < minimum || v > maximum) {
+        return false;
+    }
+    *value = (int32_t)v;
+    return true;
+}
+
+/* The RFC 8785 serialisation of an integer, which for these values is the
+ * plain digits. Returns the byte count (an int32 needs at most 11). */
+static uint8_t canonical_json_int(int32_t value, uint8_t *out)
+{
+    int n = snprintf((char *)out, 12, "%ld", (long)value);
+    return (n > 0 && n <= 11) ? (uint8_t)n : 0;
+}
+
+/* The RFC 8785 serialisation of a string: quoted, with only the escapes the
+ * RFC requires — the quotation mark, the reverse solidus, and the control
+ * characters below 0x20. Returns the byte count, or 0 when the form does
+ * not fit the 64-byte field: "reading one is reported as OUTPUT_TOO_LARGE",
+ * not truncated. shortcut: valid UTF-8 in, as every row value is; a row
+ * that carries bytes needing UTF-8 validation would upgrade this. */
+static uint8_t canonical_json_str(const char *s, uint8_t *out)
+{
+    static const char hex[] = "0123456789abcdef";
+    uint8_t scratch[70];
+    size_t o = 0;
+    scratch[o++] = '"';
+    for (; *s != '\0'; s++) {
+        const unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') {
+            scratch[o++] = '\\';
+            scratch[o++] = c;
+        } else if (c == '\b' || c == '\f' || c == '\n' || c == '\r' ||
+                   c == '\t') {
+            scratch[o++] = '\\';
+            scratch[o++] = (c == '\b') ? 'b' : (c == '\f') ? 'f'
+                            : (c == '\n') ? 'n'
+                            : (c == '\r') ? 'r'
+                                          : 't';
+        } else if (c < 0x20) {
+            scratch[o++] = '\\';
+            scratch[o++] = 'u';
+            scratch[o++] = '0';
+            scratch[o++] = '0';
+            scratch[o++] = hex[c >> 4];
+            scratch[o++] = hex[c & 0xf];
+        } else {
+            scratch[o++] = c;
+        }
+        if (o > 63) {
+            return 0; /* with the closing quote it passes 64 bytes */
+        }
+    }
+    scratch[o++] = '"';
+    memcpy(out, scratch, o);
+    return (uint8_t)o;
+}
+
+/* Everything § Processing Order has to say about one PROFILE request, as
+ * verdicts the chain in handle_operation_request fires at each step's place
+ * — "answers at the first check that fails" is what that placement is for.
+ * A request that survives them all carries the resolved entry and its role:
+ * read, write, or action, the action's effect then runs the chain's generic
+ * branches exactly as its generic twin would. */
+struct pm_profile_request {
+    bool is_profile;
+    bool bad_structure;    /* step 6; structure_result names the result */
+    uint16_t structure_result;
+    bool mismatch;         /* step 10: PROFILE_MISMATCH */
+    bool unresolved;       /* step 11: UNKNOWN_ACTION */
+    bool bad_input;        /* step 12: INVALID_INPUT */
+    bool read;             /* a property read: nonzero property_id, no input */
+    bool write;            /* a property write, with the validated value */
+    bool action;
+    bool is_stop;          /* § Stops: a disarm/deactivate effect under the
+                            * current descriptor — the step-9 exception, and
+                            * the step-8 check stays usual for it */
+    uint8_t effect;        /* the generic operation the action mirrors, 0 none */
+    int32_t write_value;
+    const struct pm_profile_entry *entry;
+};
+
+static void profile_request_classify(
+    const struct payload_manager *pm, const struct pm_function_config *fn,
+    const mavlink_payload_operation_request_t *req,
+    struct pm_profile_request *p)
+{
+    memset(p, 0, sizeof(*p));
+    p->is_profile = (req->operation == PAYLOAD_OPERATION_PROFILE);
+    if (!p->is_profile) {
+        return;
+    }
+    /* Step 6: "For PROFILE, UNKNOWN_ACTION when action_id and property_id
+     * are both zero or both nonzero or binding_id is 0, and INVALID_INPUT
+     * when input_len exceeds 64." */
+    if ((req->action_id == 0) == (req->property_id == 0) ||
+        req->binding_id == 0) {
+        p->bad_structure = true;
+        p->structure_result = PAYLOAD_OPERATION_RESULT_UNKNOWN_ACTION;
+        return;
+    }
+    if (req->input_len > 64) {
+        p->bad_structure = true;
+        p->structure_result = PAYLOAD_OPERATION_RESULT_INVALID_INPUT;
+        return;
+    }
+    const bool property_request = (req->property_id != 0);
+    p->entry = profile_declaring(fn, property_request,
+                                 property_request ? req->property_id
+                                                  : req->action_id);
+    /* Step 10: "PROFILE_MISMATCH when descriptor_revision is 0 or does not
+     * match the function's current descriptor, or, for PROFILE, when
+     * profile_version does not match" — the version of the profile that
+     * declares the identifier. No bound profile declares it: there is no
+     * profileVersion to compare, so step 10 passes and step 11 rejects. */
+    const bool descriptor_named = (req->descriptor_revision != 0 &&
+                                   req->descriptor_revision ==
+                                       pm->descriptor_revision);
+    p->mismatch = !descriptor_named ||
+                  (p->entry != NULL && fn->profile_version != req->profile_version);
+    if (p->entry == NULL) {
+        p->unresolved = true;
+        return;
+    }
+    if (!property_request) {
+        /* Step 11 for an action: the matched action must declare the
+         * requested binding_id as its payload-operation binding. */
+        if (req->binding_id != p->entry->binding_id) {
+            p->unresolved = true;
+            return;
+        }
+        p->action = true;
+        p->effect = p->entry->lifecycle_effect;
+        p->is_stop =
+            descriptor_named &&
+            (p->entry->lifecycle_effect == PAYLOAD_OPERATION_DISARM ||
+             p->entry->lifecycle_effect == PAYLOAD_OPERATION_DEACTIVATE);
+        /* Step 12: no action on the rows declares an inputSchema, so a
+         * carried input "does not validate". */
+        p->bad_input = (req->input_len != 0);
+        return;
+    }
+    if (req->input_len == 0) {
+        /* A property read: "a write always carries at least one byte of
+         * input". The binding named must be the property's read-role one —
+         * a binding whose role does not match the request is step 11's
+         * UNKNOWN_ACTION. */
+        p->read = (req->binding_id == p->entry->binding_id);
+        p->unresolved = !p->read;
+        return;
+    }
+    /* A property write: one asked of a read-only property, or on a binding
+     * that is not the property's write-role one, "is a binding whose role
+     * the property does not declare" — step 11 again. */
+    if (p->entry->item == PM_PROFILE_ITEM_STR_READ ||
+        req->binding_id != p->entry->write_binding_id) {
+        p->unresolved = true;
+        return;
+    }
+    p->write = true;
+    p->bad_input = !canonical_int_value(req->input, req->input_len,
+                                        p->entry->minimum, p->entry->maximum,
+                                        &p->write_value);
 }
 
 static void handle_operation_request(struct payload_manager *pm,
@@ -3441,6 +3848,11 @@ static void handle_operation_request(struct payload_manager *pm,
     rec.target_system_id = msg->sysid;
     rec.target_component_id = msg->compid;
 
+    /* The PROFILE verdicts, computed once and fired below at each step's
+     * place in the chain (issue #36). */
+    struct pm_profile_request p;
+    profile_request_classify(pm, fn, &req, &p);
+
     /* Claim the record slot before the checks run and before anything is
      * executed, so the request is recorded as soon as it passes steps 1 to 3
      * whether or not a status ends up being sent for it (Processing Order step
@@ -3462,6 +3874,14 @@ static void handle_operation_request(struct payload_manager *pm,
                     pm->pool.remaining_count == 0;
 
     uint32_t needed = capability_for_operation(req.operation);
+    /* A resolved profile action runs the same state machine as its generic
+     * twin: "an action with lifecycleEffect activate, arm, disarm or
+     * deactivate is reported exactly as the generic ACTIVATE, ARM, DISARM,
+     * or DEACTIVATE operation would be for the advertised activation
+     * pattern" (PAYLOAD_STATE). The chain below branches on this, not on the
+     * request's own operation; the status still echoes PROFILE and the
+     * request's ids. */
+    const uint8_t eff_op = p.action ? p.effect : req.operation;
     uint8_t stage;
     uint16_t result;
     bool report_state = false;
@@ -3496,6 +3916,14 @@ static void handle_operation_request(struct payload_manager *pm,
          * probe is answered from it rather than re-checked. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (p.bad_structure) {
+        /* Processing Order step 6 for PROFILE: a malformed profile request
+         * is condemned by its shape — both or neither of action_id and
+         * property_id, a zero binding_id, or input past 64 bytes — before
+         * the target half of step 6 or step 7 reads whether the Function
+         * exists at all. The refusal executes nothing. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = p.structure_result;
     } else if (req.payload_id == 0 || req.payload_id != pm->cfg->payload_id ||
                req.function_id == 0 || fn_index < 0) {
         /* Processing Order steps 6 and 7: "Any other structurally invalid
@@ -3521,7 +3949,8 @@ static void handle_operation_request(struct payload_manager *pm,
          * answered from the record like any other recorded outcome. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_INVALID_TARGET;
-    } else if (needed != 0 && !is_generic_stop(req.operation, fn) &&
+    } else if ((needed != 0 || p.is_profile) &&
+               !is_generic_stop(req.operation, fn) &&
                (req.instance_epoch == 0 ||
                 req.instance_epoch != pm->instance_epoch)) {
         /* Processing Order step 8: "`STALE_INSTANCE` when `instance_epoch` is
@@ -3553,7 +3982,8 @@ static void handle_operation_request(struct payload_manager *pm,
         result = PAYLOAD_OPERATION_RESULT_STALE_INSTANCE;
     } else if (request_is_expired(req.request_time_usec, req.time_basis,
                                   req.valid_for_msec, now_usec,
-                                  is_generic_stop(req.operation, fn))) {
+                                  is_generic_stop(req.operation, fn) ||
+                                      p.is_stop)) {
         /* Processing Order step 9: an unfresh request is refused before it can
          * run, answered at the first check that fails — so it outranks the
          * capability refusal below it, but not steps 6 to 8, which it sits
@@ -3561,12 +3991,96 @@ static void handle_operation_request(struct payload_manager *pm,
          * window — and the record claimed above holds it, so a repeat answers
          * from the record rather than being re-checked. The stop exception is
          * the helper's: a recovery DISARM stamped 0 on an `UNKNOWN` basis is
-         * ageless, not expired. */
+         * ageless, not expired. § Stops gives that same exception to a profile
+         * stop — a disarm/deactivate-effect action under the current
+         * descriptor — and p.is_stop carries it. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_EXPIRED;
-    } else if (needed == 0 || (fn->capability_flags & needed) == 0) {
+    } else if (p.mismatch) {
+        /* Processing Order step 10, made real by issue #36: a PROFILE
+         * request names the description its meaning comes from, and this
+         * manager's current descriptor is one number — pm->descriptor_revision,
+         * the value PAYLOAD_INFO reports. Zero or another revision is
+         * PROFILE_MISMATCH before any side effect; the profile_version of
+         * the profile that declares the requested action or property is
+         * compared in the same breath (classify computed both halves).
+         * A generic request's descriptor_revision stays unchecked here —
+         * that half of #31's step-6/step-10 note is #48's, and the generic
+         * suites prove this change left them alone. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_PROFILE_MISMATCH;
+    } else if (!p.is_profile &&
+               (needed == 0 || (fn->capability_flags & needed) == 0)) {
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (p.unresolved) {
+        /* Processing Order step 11 for PROFILE: no bound profile declares
+         * the action or property, the matched declaration does not carry the
+         * requested binding_id, the binding's role does not match the
+         * request, or the property does not declare the role written. Not
+         * the blanket UNSUPPORTED this answer was before issue #36. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_UNKNOWN_ACTION;
+    } else if (p.bad_input) {
+        /* Processing Order step 12: the input is not the RFC 8785
+         * serialisation of a value that conforms — an action that declares
+         * no inputSchema carried one, or the write's integer is malformed,
+         * out of range, or not canonical. No side effect: the property keeps
+         * its old value, which the next read shows. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_INVALID_INPUT;
+    } else if (p.action &&
+               capability_for_operation(p.effect) != 0 &&
+               (fn->capability_flags & capability_for_operation(p.effect)) == 0) {
+        /* An action is reported exactly as the generic operation its
+         * lifecycleEffect names would be — and that includes UNSUPPORTED:
+         * an action that arms a Function with no arming to give answers as
+         * a generic ARM would, whatever profile declared the action. The
+         * three bound Functions advertise every effect their profiles use,
+         * so no shipped row takes this branch. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_UNSUPPORTED;
+    } else if (p.read) {
+        /* A property read observes and changes nothing: it is not held by
+         * the fault gate or by a run in flight ("A property read changes
+         * nothing, so it never makes the function busy" — and this manager's
+         * stance is that a fault holds operations on the store, not reads of
+         * its configuration). The value goes back as the RFC 8785
+         * serialisation the manager itself writes; one that cannot fit the
+         * 64-byte field is reported OUTPUT_TOO_LARGE with no output defined,
+         * the completion the schema validated already stated. */
+        if (p.entry->item == PM_PROFILE_ITEM_STR_READ) {
+            const uint8_t len = canonical_json_str(p.entry->string_value,
+                                                   rec.output);
+            if (len == 0) {
+                stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+                result = PAYLOAD_OPERATION_RESULT_OUTPUT_TOO_LARGE;
+            } else {
+                rec.output_len = len;
+                stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+                result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+            }
+        } else {
+            rec.output_len = canonical_json_int(st->profile_value, rec.output);
+            stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+            result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+        }
+    } else if (p.write || (p.action && p.effect == 0)) {
+        /* A property write, or an action whose lifecycleEffect is none: no
+         * lifecycle precondition comes from this protocol, but the function
+         * is busy for it while an operation is outstanding — § Lifecycle
+         * Preconditions counts every request other than a stop or a property
+         * read busy — so the write lands between runs, not across one. */
+        if (find_running_activation(pm, req.function_id) >= 0) {
+            stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+            result = PAYLOAD_OPERATION_RESULT_UNAVAILABLE;
+        } else {
+            if (p.write) {
+                st->profile_value = p.write_value;
+            }
+            stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
+            result = PAYLOAD_OPERATION_RESULT_SUCCESS;
+        }
     } else if (pm->inhibits[PM_INHIBIT_FAULT].active) {
         /* The payload's own fault refuses operations — a Fail-safe most of
          * all, since nothing short of a restart commands it back into action.
@@ -3576,14 +4090,16 @@ static void handle_operation_request(struct payload_manager *pm,
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_INHIBITED;
         report_inhibit = true;
-    } else if (req.operation == PAYLOAD_OPERATION_ARM && pm_inhibit_holds(pm)) {
+    } else if (eff_op == PAYLOAD_OPERATION_ARM && pm_inhibit_holds(pm)) {
         /* Arming before the window closes is refused, and the refusal names
          * an inhibited result rather than a bare unavailability; the
-         * co-issued records beside the status say which one is holding. */
+         * co-issued records beside the status say which one is holding. A
+         * profile action whose effect is arm asks for the same arming and
+         * meets the same hold. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_INHIBITED;
         report_inhibit = true;
-    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
+    } else if (eff_op == PAYLOAD_OPERATION_ACTIVATE && !p.is_profile &&
                fn->activation_pattern == PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE) {
         /* Already running: § Lifecycle Preconditions — "A generic `ACTIVATE` of
@@ -3592,10 +4108,14 @@ static void handle_operation_request(struct payload_manager *pm,
          * the precondition is checked, so a repeat of a state already reached
          * completes with SUCCESS rather than WRONG_STATE". No second run
          * begins: nothing is opened, no state report rides with the answer, and
-         * the ACTIVE interval the first start began carries on untouched. */
+         * the ACTIVE interval the first start began carries on untouched. An
+         * action that activates does not get that answer: § Lifecycle
+         * Preconditions gives it WRONG_STATE "for the same reason" the arming
+         * action gets it — its input would not be applied — so it is not
+         * exempted here and falls through to the precondition refusal. */
         stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
         result = PAYLOAD_OPERATION_RESULT_SUCCESS;
-    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE &&
+    } else if (eff_op == PAYLOAD_OPERATION_ACTIVATE &&
                (!activate_precondition_met(fn, st->activation_state) ||
                 pool_dry)) {
         /* Not armed is not activatable, which covers the completed, spent
@@ -3606,7 +4126,7 @@ static void handle_operation_request(struct payload_manager *pm,
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_WRONG_STATE;
         report_pool = pool_dry;
-    } else if (req.operation == PAYLOAD_OPERATION_ACTIVATE) {
+    } else if (eff_op == PAYLOAD_OPERATION_ACTIVATE) {
         /* The run starts: the units are spent now, the Function moves onto
          * ACTIVATING, and the request stays open until the run ends on a
          * later tick or a stop preempts it first. A full-auto Mode
@@ -3656,10 +4176,12 @@ static void handle_operation_request(struct payload_manager *pm,
         /* The separation opens the Safe separation window: arming is not
          * yet permitted until it closes, and the record says so. */
         window_opened = open_safe_separation(pm, now_usec);
-    } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
-                req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+    } else if ((eff_op == PAYLOAD_OPERATION_DISARM ||
+                eff_op == PAYLOAD_OPERATION_DEACTIVATE) &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE) {
-        /* The stop of a running CONTINUOUS Function. § Stops answers a
+        /* The stop of a running CONTINUOUS Function — generic, or a profile
+         * action whose effect deactivates: it "is reported exactly as the
+         * generic ... DEACTIVATE operation would be". § Stops answers a
          * deactivate on arrival only from `DISARMED`, `ARMED`, `INACTIVE` or
          * `COMPLETED` — never from `ACTIVE` — and "an accepted stop that has not
          * already completed is always attempted on the device", so the request
@@ -3672,7 +4194,7 @@ static void handle_operation_request(struct payload_manager *pm,
         uint64_t stop_usec =
             pm_scaled_duration_usec(pm->cfg, fn->stop_duration_usec);
         st->stop_final_state =
-            req.operation == PAYLOAD_OPERATION_DISARM
+            eff_op == PAYLOAD_OPERATION_DISARM
                 ? PAYLOAD_ACTIVATION_STATE_DISARMED
                 : (function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_ARMED
                                              : PAYLOAD_ACTIVATION_STATE_INACTIVE);
@@ -3692,8 +4214,8 @@ static void handle_operation_request(struct payload_manager *pm,
             result = PAYLOAD_OPERATION_RESULT_SUCCESS;
         }
         report_state = true;
-    } else if ((req.operation == PAYLOAD_OPERATION_DISARM ||
-                req.operation == PAYLOAD_OPERATION_DEACTIVATE) &&
+    } else if ((eff_op == PAYLOAD_OPERATION_DISARM ||
+                eff_op == PAYLOAD_OPERATION_DEACTIVATE) &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
         /* A stop arriving while the Function is activating ends that
          * operation as preempted, on the activation's own status key: the
@@ -3724,24 +4246,33 @@ static void handle_operation_request(struct payload_manager *pm,
                                   PAYLOAD_OPERATION_STAGE_CANCELLED,
                                   PAYLOAD_OPERATION_RESULT_PREEMPTED, out);
         }
-        st->activation_state = req.operation == PAYLOAD_OPERATION_DISARM
+        st->activation_state = eff_op == PAYLOAD_OPERATION_DISARM
                                    ? PAYLOAD_ACTIVATION_STATE_DISARMED
                                    : PAYLOAD_ACTIVATION_STATE_ARMED;
         stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
         result = PAYLOAD_OPERATION_RESULT_SUCCESS;
         report_state = true;
+    } else if (p.action && eff_op == PAYLOAD_OPERATION_ARM &&
+               st->activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED) {
+        /* § Lifecycle Preconditions: a generic ARM while ARMED completes with
+         * SUCCESS and changes nothing, but "an action that arms gets
+         * WRONG_STATE, since its input would not be applied" — the repeat of
+         * a state already reached is a generic operation's answer, not an
+         * action's. The action asks for its arming only from DISARMED. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_WRONG_STATE;
     } else {
         /* Accepted. Arming moves the addressed Function on its own ladder and
          * nothing fans out; an already-satisfied request changes no state.
          * Completed yields only to Replenishment, so a stop or an arm against
          * a completed, spent Function succeeds where it stands and neither
          * reverses the activation that completed. */
-        if (req.operation == PAYLOAD_OPERATION_ARM &&
+        if (eff_op == PAYLOAD_OPERATION_ARM &&
             st->activation_state != PAYLOAD_ACTIVATION_STATE_ARMED &&
             st->activation_state != PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             st->activation_state = PAYLOAD_ACTIVATION_STATE_ARMED;
             report_state = true;
-        } else if (req.operation == PAYLOAD_OPERATION_DISARM &&
+        } else if (eff_op == PAYLOAD_OPERATION_DISARM &&
                    st->activation_state != PAYLOAD_ACTIVATION_STATE_DISARMED &&
                    st->activation_state != PAYLOAD_ACTIVATION_STATE_COMPLETED) {
             st->activation_state = PAYLOAD_ACTIVATION_STATE_DISARMED;
@@ -3978,8 +4509,15 @@ static void handle_operation_cancel(struct payload_manager *pm,
      * step-7 CANCEL_REFUSED the old code fell through to because the state was
      * not ACTIVATING. The answer carries the target's current, non-final stage
      * and changes nothing, "so refusing a cancellation cannot turn a running
-     * request into a rejected one, and the operation continues". */
+     * request into a rejected one, and the operation continues".
+     * No profile action on the shipped rows declares a `cancelResponseMsec`
+     * (that declaration would be the action's own, in the catalogue), so a
+     * cancel of a profile action in flight answers UNSUPPORTED like any
+     * operation not declared cancellable. shortcut: when a row declares an
+     * action's own bound, this check reads that declaration for a PROFILE
+     * target instead of refusing all of them. */
     if (fn == NULL || fn->cancel_response_usec == 0 ||
+        rec->operation == PAYLOAD_OPERATION_PROFILE ||
         is_generic_stop(rec->operation, fn)) {
         emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,

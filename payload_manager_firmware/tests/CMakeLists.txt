@@ -37,7 +37,8 @@ set(PGM_TEST_SUITES
   request_freshness_refused
   indefinite_never_completes
   self_activating_function
-  ftp_catalogue)
+  ftp_catalogue
+  profile_operations)
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}

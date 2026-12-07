@@ -51,10 +51,11 @@
 /* The payload catalogue document served over read-only File Transfer: one
  * document per build row, generated into this buffer from the row at init,
  * and the general metadata file COMPONENT_METADATA points at into the
- * smaller one. Sized for the three shipped rows with headroom. shortcut:
- * the generator truncates at the buffer end rather than overflowing; a
- * fourth Function or longer labels raise PM_CATALOGUE_BYTES. */
-#define PM_CATALOGUE_BYTES 768
+ * smaller one. Sized for the three shipped rows with headroom; issue #36's
+ * per-Function profile listing moved it from 768. shortcut: the generator
+ * truncates at the buffer end rather than overflowing; a fourth bound
+ * profile or longer labels raise PM_CATALOGUE_BYTES. */
+#define PM_CATALOGUE_BYTES 1024
 #define PM_METADATA_BYTES 128
 /* The gcs_secondary list a development.xml CONTROL_STATUS carries is ten
  * system ids; the manager keeps that whole list to decide who may request. */
@@ -149,6 +150,34 @@ struct pm_stream_rule {
     uint64_t install_seq;
 };
 
+/* One action or property of the capability profile bound to a Function
+ * (issue #36), as the catalogue document lists it and as steps 10 to 12 of
+ * § Processing Order resolve a PROFILE request against it. The binding ids
+ * are the payload-operation bindings the wire names: an action carries its
+ * request-role binding in binding_id; an integer property carries its read
+ * role in binding_id and its write role in write_binding_id; a read-only
+ * string property carries its read role alone, and its value is row data. */
+enum pm_profile_item {
+    PM_PROFILE_ITEM_ACTION,   /* actionId; lifecycle_effect moves the ladder */
+    PM_PROFILE_ITEM_INT_READ_WRITE, /* propertyId of the writable integer   */
+    PM_PROFILE_ITEM_STR_READ,       /* propertyId of the read-only string    */
+};
+
+struct pm_profile_entry {
+    uint16_t id;               /* actionId / propertyId within the profile */
+    uint16_t binding_id;       /* request-role or read-role binding */
+    uint16_t write_binding_id; /* INT_READ_WRITE's write-role binding, else 0 */
+    uint8_t item;              /* enum pm_profile_item */
+    /* ACTION: the generic PAYLOAD_OPERATION whose effect the action mirrors
+     * (§ Stops, § Lifecycle Preconditions: an action is reported exactly as
+     * that operation would be), 0 for an effect of none. */
+    uint8_t lifecycle_effect;
+    int32_t minimum;           /* INT_READ_WRITE: inclusive value bounds */
+    int32_t maximum;
+    int32_t initial;           /* the value each Instance boots the property with */
+    const char *string_value;  /* STR_READ: the row-held value, reported on read */
+};
+
 /* One Function of a payload: numeric identity, meaning, how it activates,
  * what it accepts, its display label and how long its reports stay valid. */
 struct pm_function_config {
@@ -162,6 +191,16 @@ struct pm_function_config {
      * type (ICD §4); NULL for a Function of a standard type, which needs no
      * key. The served catalogue carries it when present. */
     const char *private_type_key;
+    /* The capability profile bound to this Function (issue #36), exactly as
+     * the catalogue document lists it (§14): "A function exposes only the
+     * profiles its catalogue entry names", and the entries a PROFILE request
+     * resolves against are these rows. NULL declares no profile bound: every
+     * PROFILE request then answers UNKNOWN_ACTION at step 11 — resolved,
+     * not blanket-refused — while generic operations are untouched. */
+    const char *profile_id;
+    uint16_t profile_version;
+    const struct pm_profile_entry *profile_entries;
+    uint8_t profile_entry_count;
     /* Units an Activation of this Function spends from the payload's one
      * pool: one for a Mode with no burst, a burst for a full-auto Mode. 0 is
      * read as 1, so a Function that never heard of the field spends one. */
@@ -362,6 +401,10 @@ struct pm_emit {
 
 struct pm_function_state {
     uint8_t activation_state; /* PAYLOAD_ACTIVATION_STATE ladder position */
+    /* The current value of the Function's writable profile property, booted
+     * from the entry's initial at init and at every Instance restart —
+     * Instance state like everything else here (issue #36). */
+    int32_t profile_value;
     /* What moved this Function onto the state every report of it carries: the
      * cause of the most recent lifecycle change and the requester behind it
      * where a request caused it (PAYLOAD_CHANGE_SOURCE). Held per Function
@@ -544,6 +587,12 @@ struct pm_operation_record {
     uint8_t input[64];
     uint8_t stage;                 /* PAYLOAD_OPERATION_STAGE, the recorded outcome */
     uint16_t result;               /* PAYLOAD_OPERATION_RESULT, the recorded outcome */
+    /* The canonical-JSON output a completed profile read produced, held so a
+     * repeat replays "the recorded stage, result, and output" (Repeated
+     * Requests and Records) even after the property has been written again.
+     * 0 for every request that carries no output. */
+    uint8_t output_len;
+    uint8_t output[64];
     /* The monotonic time the manager produced the last status it reported for
      * this request, so a replay carries that original time rather than the
      * replay's (Repeated Requests and Records). Zero means no status has been
@@ -583,6 +632,15 @@ struct payload_manager {
      * stream rules survived. Reported in PAYLOAD_CATALOGUE_STATUS. */
     uint64_t instance_epoch;
     uint64_t manager_epoch;
+    /* The revision every Function's descriptor carries in this Instance
+     * epoch: PAYLOAD_INFO reports it, and step 10 of § Processing Order
+     * compares a PROFILE request's descriptor_revision against it, refusing
+     * PROFILE_MISMATCH when the request names 0 or another revision (issue
+     * #36). It starts at 1 within an Instance epoch and would rise with each
+     * description change; the shipped table is compile-time constant, so it
+     * never changes within one here — the per-epoch value is real state now,
+     * not a macro a Client must trust. */
+    uint32_t descriptor_revision;
     /* Signing state the board exposes to the MAVLink channel
      * (mavlink_get_channel_status(..)->signing / ->signing_streams); the
      * board fills secret_key, the core decides everything else. */

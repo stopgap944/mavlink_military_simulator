@@ -222,10 +222,12 @@ static void test_ftp_open_burst_read_and_terminate(void)
     CHECK(ftp_le32(r.payload + 12) == pm.catalogue_len);
 
     /* The burst answers with its own ACK, then chunks; the last chunk says
-     * burst_complete and the whole concatenates to the served document. */
+     * burst_complete and the whole concatenates to the served document.
+     * Issue #36's profile listing grew the bomb document past one more
+     * chunk boundary, so the burst is five frames where it was four. */
     inject_ftp(2, MAV_FTP_OPCODE_BURSTREADFILE, session, 0, FTP_CHUNK, NULL,
                1010000ULL, &out);
-    CHECK(emit_count(&out, MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) == 4);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) == 5);
     char doc[PM_CATALOGUE_BYTES];
     uint16_t got = 0;
     bool saw_ack = false;
