@@ -114,8 +114,8 @@ def payload_catalogue_status(manager_epoch=1, catalogue_state=None,
                              payload_count=1, function_count=3,
                              report_sequence=1):
     """A PAYLOAD_CATALOGUE_STATUS as this device answers one: the catalogue
-    is deliberately absent, so it reads UNAVAILABLE with the counts still
-    honest, and manager_epoch carries the manager's restart identity."""
+    is served over read-only FTP, so it reads AVAILABLE with the counts
+    still honest, and manager_epoch carries the manager's restart identity."""
     return mav.MAVLink_payload_catalogue_status_message(
         manager_epoch=manager_epoch, observation_time_usec=1000,
         catalogue_revision=0, catalogue_file_crc=0,
@@ -123,7 +123,7 @@ def payload_catalogue_status(manager_epoch=1, catalogue_state=None,
         payload_count=payload_count, function_count=function_count,
         original_system_id=DEV_SYS, original_component_id=DEV_COMP,
         requester_system_id=CLIENT_SYS, requester_component_id=CLIENT_COMP,
-        catalogue_state=mav.PAYLOAD_CATALOGUE_STATE_UNAVAILABLE
+        catalogue_state=mav.PAYLOAD_CATALOGUE_STATE_AVAILABLE
         if catalogue_state is None else catalogue_state,
         time_basis=51, definition_manifest_sha256=[0] * 32,
         target_system=CLIENT_SYS, target_component=CLIENT_COMP)

@@ -409,7 +409,9 @@ static void test_catalogue_status_stream_is_broadcast(void)
     CHECK(cs.requester_system_id == 0);
     CHECK(cs.target_system == 0);
     CHECK(cs.target_component == 0);
-    CHECK(cs.catalogue_state == PAYLOAD_CATALOGUE_STATE_UNAVAILABLE);
+    /* A streamed status carries no key and now reports the served
+     * catalogue. */
+    CHECK(cs.catalogue_state == PAYLOAD_CATALOGUE_STATE_AVAILABLE);
 }
 
 /* The table is inspected on every tick, so a rule installed long after boot

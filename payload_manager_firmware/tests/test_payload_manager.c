@@ -209,8 +209,12 @@ static void test_catalogue_status_counts_state_and_digest(void)
     /* How many payloads and functions a complete enumeration should reach. */
     CHECK(cs.payload_count == 1);
     CHECK(cs.function_count == 2);
-    /* No catalogue on the bench: clients fall back to PAYLOAD_INFO. */
-    CHECK(cs.catalogue_state == PAYLOAD_CATALOGUE_STATE_UNAVAILABLE);
+    /* The catalogue is served over read-only File Transfer: a Client may
+     * fetch the document or keep following the PAYLOAD_INFO fallback. */
+    CHECK(cs.catalogue_state == PAYLOAD_CATALOGUE_STATE_AVAILABLE);
+    /* The served document is this build row's: revision 1, its own CRC. */
+    CHECK(cs.catalogue_revision == 1);
+    CHECK(cs.catalogue_file_crc == pm.catalogue_crc32);
     bool digest_unfilled = true;
     for (int i = 0; i < MAVLINK_MSG_PAYLOAD_CATALOGUE_STATUS_FIELD_DEFINITION_MANIFEST_SHA256_LEN; i++) {
         if (cs.definition_manifest_sha256[i] != 0) {
