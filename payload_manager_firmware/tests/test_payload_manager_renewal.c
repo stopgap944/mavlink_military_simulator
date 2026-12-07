@@ -429,6 +429,47 @@ static void test_held_window_renews_with_no_rule_installed(void)
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 0);
 }
 
+/* A record's renewal is the same report a change would drive, not a reduced
+ * form. The Safe separation record is the one with a field a reduced form
+ * would be tempted to drop: the countdown it links while the window holds. */
+static void test_inhibit_renewal_carries_full_change_report_content(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.safe_separation_duration_usec = 2000000u;
+    payload_manager_init(&pm, &cfg);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 371, TEST_RENEWAL_SESSION, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 372, TEST_RENEWAL_SESSION, 1100000ULL, &out);
+    mavlink_payload_inhibit_t change;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &change));
+    CHECK(change.inhibit_state == PAYLOAD_INHIBIT_STATE_ACTIVE);
+
+    payload_manager_tick(&pm, 1600000ULL, &out);
+    mavlink_payload_inhibit_t renewal;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &renewal));
+
+    CHECK(renewal.instance_epoch == change.instance_epoch);
+    CHECK(renewal.valid_for_msec == change.valid_for_msec);
+    CHECK(renewal.time_uncertainty_usec == change.time_uncertainty_usec);
+    CHECK(renewal.payload_id == change.payload_id);
+    CHECK(renewal.function_id == change.function_id);
+    CHECK(renewal.original_system_id == change.original_system_id);
+    CHECK(renewal.original_component_id == change.original_component_id);
+    CHECK(renewal.time_basis == change.time_basis);
+    CHECK(renewal.inhibit_id == change.inhibit_id);
+    CHECK(renewal.inhibit_state == change.inhibit_state);
+    CHECK(renewal.inhibit_reason == change.inhibit_reason);
+    CHECK(renewal.reason_source_component_id == change.reason_source_component_id);
+    /* A renewal that dropped the countdown would still say ACTIVE and leave
+     * the Client with nothing to show for the window it is waiting out. */
+    CHECK(renewal.measurement_id == change.measurement_id);
+    CHECK(renewal.measurement_role == change.measurement_role);
+    /* The two fields a fresh observation must differ on. */
+    CHECK(renewal.observation_time_usec == 1600000ULL);
+    CHECK(renewal.report_sequence == change.report_sequence + 1);
+}
+
 /* A PAYLOAD_INHIBIT rule due on the same tick as the renewal takes the
  * renewal's copy as its scheduled observation, as PAYLOAD_STATE does: one
  * report on the wire, and the rule's own rhythm carries on. */
@@ -487,6 +528,7 @@ int main(void)
     test_default_interval_field_streams_as_a_data_change();
     test_held_inhibit_renews_then_clears_through_the_tail();
     test_held_window_renews_with_no_rule_installed();
+    test_inhibit_renewal_carries_full_change_report_content();
     test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy();
     test_a_zero_validity_row_does_not_switch_the_duty_off();
 
