@@ -443,13 +443,22 @@ defines. `PAYLOAD_OPERATION_CANCEL` is accepted and answered.
   0 still makes the Function safe. A request the old Instance had already accepted ends
   `FAILED` + `STALE_INSTANCE` when the Instance goes away beneath it, and is never carried out
   on the replacement.
+- A request that is not fresh is refused `REJECTED` + `EXPIRED` (step 9) and executes nothing:
+  `request_time_usec` 0, `time_basis` `UNKNOWN`, `valid_for_msec` 0 or greater than 60000, or
+  age past `valid_for_msec` on an evaluable basis. A generic stop is the step-9 exception
+  *Stops* gives: it is "rejected only when its lifetime has demonstrably ended", so it may
+  carry `request_time_usec` 0 with `time_basis` `UNKNOWN` — the pair a requester with no clock
+  estimate sends — and a lifetime over 60000 ms is clamped to 60000 rather than refused,
+  though it must still be nonzero. This manager keeps no separate clock-error tolerance, so a
+  stamp in the future is not refused, on this answer or the cancel's.
 - An arm that is already satisfied, arriving under a fresh request key, is accepted rather
   than reported as a duplicate.
 - `ACTIVATE` requires the addressed Function to be armed; otherwise it is refused with a
   wrong-state result.
 - Gate order: the target check (steps 6 and 7, `INVALID_TARGET`), then the epoch check
-  (step 8), then the capability check, then the fault gate (every generic operation but the
-  probe), then the inhibit gate (`ARM` only), then the Activation precondition. A refusal is
+  (step 8), then the freshness gate (step 9, `EXPIRED`), then the capability check, then the
+  fault gate (every generic operation but the probe), then the inhibit gate (`ARM` only),
+  then the Activation precondition. A refusal is
   answered at the first check that fails. So a fault reads `INHIBITED` rather than `WRONG_STATE`,
   an unarmed Activation reads `WRONG_STATE`, a request naming an absent target reads
   `INVALID_TARGET` even when its epoch is also stale, and the probe reads `UNSUPPORTED` even
@@ -493,7 +502,7 @@ rides, so the stage is named with it:
 | `PREEMPTED` | `CANCELLED` | A stop arrived while the Function was Activating, and ended that run. |
 | `CANCELLED` | `CANCELLED` | A cancel of a cancellable run, decided inside the declared bound. |
 | `CANCEL_REFUSED` | the run's current stage | The device had not decided by the declared bound. The run keeps running; a later decision is still reported. |
-| `EXPIRED` | the run's current stage | The cancel is not fresh: judged by its own `request_time_usec`, `time_basis` and `valid_for_msec`, its lifetime has demonstrably ended, or those fields cannot be fresh at all. |
+| `EXPIRED` | `REJECTED`, and the run's current stage | Refused at step 9 when a request is not fresh: `request_time_usec` 0, `time_basis` `UNKNOWN`, `valid_for_msec` 0 or greater than 60000, or age past its lifetime — a generic stop only when its lifetime has demonstrably ended. And the answer to a cancel that is not fresh, judged by its own `request_time_usec`, `time_basis` and `valid_for_msec`, carried on the target's current stage. |
 | `FAULT` | `FAILED` | A fault landed inside the run. |
 
 Changing which Mode the operator input drives is a local act on the device: it changes no
