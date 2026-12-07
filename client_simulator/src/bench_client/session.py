@@ -348,8 +348,9 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 if item.acknowledged == mav.MAV_CMD_REQUEST_MESSAGE:
                     if item.label == "component metadata" and result not in (
                             "ACCEPTED", "IN_PROGRESS"):
-                        # The device deliberately has no component-metadata
-                        # row: a refusal is the expected answer, reported.
+                        # A device without a component-metadata row (this
+                        # one answers since #35): a refusal is reported,
+                        # never fatal.
                         metadata_state = "refused"
                         log.write("component metadata: refused, COMMAND_ACK "
                                   "result=%s (tolerated, not fatal)\n"

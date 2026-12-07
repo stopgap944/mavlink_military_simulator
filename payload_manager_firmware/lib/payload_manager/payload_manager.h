@@ -48,6 +48,14 @@
  * a full record set; a capacity, not contract. */
 #define PM_MAX_RELEASED_KEYS 8
 #define PM_HEARTBEAT_INTERVAL_USEC 1000000ULL
+/* The payload catalogue document served over read-only File Transfer: one
+ * document per build row, generated into this buffer from the row at init,
+ * and the general metadata file COMPONENT_METADATA points at into the
+ * smaller one. Sized for the three shipped rows with headroom. shortcut:
+ * the generator truncates at the buffer end rather than overflowing; a
+ * fourth Function or longer labels raise PM_CATALOGUE_BYTES. */
+#define PM_CATALOGUE_BYTES 768
+#define PM_METADATA_BYTES 128
 
 /* The reports a client can install a stream rule for, in the order
  * pm_config.default_interval_usec is filled in. PAYLOAD_OPERATION_* messages
@@ -147,6 +155,10 @@ struct pm_function_config {
     uint32_t capability_flags;  /* PAYLOAD_CAPABILITY_FLAGS bitmask */
     uint32_t valid_for_msec;
     const char *function_label;
+    /* The reverse-domain key that names a PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED
+     * type (ICD §4); NULL for a Function of a standard type, which needs no
+     * key. The served catalogue carries it when present. */
+    const char *private_type_key;
     /* Units an Activation of this Function spends from the payload's one
      * pool: one for a Mode with no burst, a burst for a full-auto Mode. 0 is
      * read as 1, so a Function that never heard of the field spends one. */
@@ -596,6 +608,29 @@ struct payload_manager {
      * recovered on the next interval. */
     struct pm_inhibit_record inhibits[PM_INHIBIT_COUNT];
     struct pm_fault_state fault_state;
+    /* ---- Served documents: the read-only File Transfer server ----
+     *
+     * The payload catalogue document and the general metadata file that
+     * COMPONENT_METADATA names, both generated from this row at init and
+     * byte-stable for the manager epoch after that, so a Client can cache
+     * by CRC. The catalogue carries what ICD §4 and §5 fix: identity, the
+     * private type keys, the inhibit records and the measurement. */
+    uint8_t catalogue_bytes[PM_CATALOGUE_BYTES];
+    uint8_t metadata_bytes[PM_METADATA_BYTES];
+    uint16_t catalogue_len;
+    uint16_t metadata_len;
+    uint32_t catalogue_crc32;
+    uint32_t metadata_crc32;
+    /* The one open FTP read session: 0 is none, a new OpenFileRO replaces
+     * what was open, and session numbers only repeat after 255 opens. */
+    uint8_t ftp_session;
+    uint8_t ftp_session_file; /* served-file index the session holds open */
+    uint8_t ftp_next_session;
+    /* The correlation key (command parameters 4 and 5) of the
+     * PAYLOAD_CATALOGUE_STATUS being answered right now; emit_catalogue_status
+     * consumes it, so streamed and broadcast statuses carry 0. */
+    uint32_t catalogue_request_id;
+    uint32_t catalogue_session_id;
     /* Rises with every countdown measurement report; the measurement the safe
      * separation timer links, one stream, client deduplicates the copies
      * filed under several Functions on (measurement_id, report_sequence). */
@@ -636,10 +671,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
  * PAYLOAD_CATALOGUE_STATUS and each function's PAYLOAD_INFO, broadcast
  * unsolicited, which the generic service says a Payload Manager sends after
  * startup and whenever they change. The descriptors here are compile-time
- * constants and the catalogue is pinned UNAVAILABLE, so there is never a
- * later change to push and this call is the whole of that duty. The board
- * calls it right after payload_manager_init, once signing is wired, so the
- * frames go out signed when signing is on. */
+ * constants and the catalogue is pinned to the build row's one document, so
+ * there is never a later change to push and this call is the whole of that
+ * duty. The board calls it right after payload_manager_init, once signing
+ * is wired, so the frames go out signed when signing is on. */
 void payload_manager_announce_startup(struct payload_manager *pm,
                                       uint64_t now_usec, struct pm_emit *out);
 
@@ -761,7 +796,8 @@ void payload_manager_select_function(struct payload_manager *pm,
 
 /* One inbound MAVLink message from the bench link. The core answers what it
  * knows (REQUEST_MESSAGE report pulls, SET_MESSAGE_INTERVAL rule changes,
- * TIMESYNC, PAYLOAD_OPERATION_REQUEST and PAYLOAD_OPERATION_CANCEL) into out,
+ * TIMESYNC, PAYLOAD_OPERATION_REQUEST, PAYLOAD_OPERATION_CANCEL and the
+ * read-only FILE_TRANSFER_PROTOCOL server) into out,
  * answers a command it cannot carry or does not know with the matching
  * COMMAND_ACK result, and ignores the rest — including an ESAD-specific frame
  * a legacy client puts on the connector, which nothing consumes now: the ESAD

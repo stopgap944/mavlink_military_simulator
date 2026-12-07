@@ -1,6 +1,13 @@
 #include "payload_manager.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
+
+/* The served documents are built by init and defined below, next to the
+ * catalogue status that reports their CRC. */
+static void build_catalogue_document(struct payload_manager *pm);
+static void build_general_metadata(struct payload_manager *pm);
 
 /* The bomb payload table: two vendor-defined single-use Functions, each
  * accepting arm, disarm, activate, deactivate, reset, self-test and
@@ -55,6 +62,7 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "command-detonate",
+            .private_type_key = "com.teensy-mavlink.command-detonate",
             /* The device's own cancellation declaration: an answer to a cancel
              * is owed within 500 ms of receiving it, and the detonator answers
              * a stop request as the cancel is processed. § Cancellation puts
@@ -81,6 +89,7 @@ const struct pm_config pm_config_bomb = {
                                 PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT,
             .valid_for_msec = 1000,
             .function_label = "proximity",
+            .private_type_key = "com.teensy-mavlink.proximity",
             /* The one Function on the shipped rows that acts on its own
              * account: the row already advertises SELF_ACTIVATING, and this is
              * the wait the simulated proximity sensor takes to detect the
@@ -399,6 +408,10 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     /* The fault timer starts from the configured seed and arms on the first
      * tick, which is the first clock reading the core is given. */
     pm_fault_state_init(pm);
+    /* The served documents are built last, once the manager epoch they
+     * carry is settled. */
+    build_catalogue_document(pm);
+    build_general_metadata(pm);
 }
 
 /* The signing timestamp rides the same monotonic clock the reports stamp:
@@ -1543,6 +1556,109 @@ static uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_us
     return renewed_mask;
 }
 
+/* ---- The served catalogue document (issue #35) ----
+ *
+ * ADR-0005's follow-on item, in its minimum form: what ICD §4 and §5 fix
+ * by hand — identity, the reverse-domain private type keys, the inhibit
+ * records and the countdown measurement — becomes a JSON document each
+ * build row generates from its own data, served byte-stable to a Client
+ * that fetches it. The ICD stays the source of truth for what the
+ * document says. */
+#define PM_CATALOGUE_NAME "payload_catalogue.json"
+#define PM_METADATA_NAME "COMPONENT.metadata"
+#define PM_CATALOGUE_URI "mftp:///" PM_CATALOGUE_NAME
+#define PM_METADATA_URI "mftp:///" PM_METADATA_NAME
+
+/* MAVLink CRC32: reflected polynomial 0xEDB88320, initial value 0, no final
+ * XOR — the one the PAYLOAD_CATALOGUE_STATUS field names and MAVLink FTP's
+ * CalcFileCRC32 answers with; its check value for "123456789" is 0x2DFD2D88,
+ * which the ftp_catalogue suite pins. */
+static uint32_t pm_crc32(const uint8_t *bytes, uint16_t len)
+{
+    uint32_t crc = 0;
+    for (uint16_t i = 0; i < len; i++) {
+        crc ^= bytes[i];
+        for (uint8_t bit = 0; bit < 8; bit++) {
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        }
+    }
+    return crc;
+}
+
+/* Append one printf-shaped piece to a document buffer, stopping at the end
+ * of the buffer rather than running past it. */
+static void pm_json_append(char *buf, size_t cap, size_t *off, const char *fmt, ...)
+{
+    if (*off + 1 >= cap) {
+        return; /* the document stops where the buffer ended */
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf + *off, cap - *off, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        *off += ((size_t)n < cap - *off - 1) ? (size_t)n : cap - *off - 1;
+    }
+}
+
+static void build_catalogue_document(struct payload_manager *pm)
+{
+    const struct pm_config *cfg = pm->cfg;
+    char *buf = (char *)pm->catalogue_bytes;
+    size_t cap = sizeof(pm->catalogue_bytes);
+    size_t off = 0;
+    pm_json_append(buf, cap, &off,
+                   "{\"schemaVersion\":1,\"catalogueRevision\":1,"
+                   "\"managerEpoch\":%llu,\"payloads\":[{"
+                   "\"payloadId\":%u,\"systemId\":%u,\"componentId\":%u,"
+                   "\"label\":\"%s\",\"category\":%u,\"functions\":[",
+                   (unsigned long long)pm->manager_epoch, cfg->payload_id,
+                   cfg->system_id, cfg->component_id, cfg->payload_label,
+                   cfg->payload_category);
+    for (uint8_t i = 0; i < cfg->function_count; i++) {
+        const struct pm_function_config *fn = &cfg->functions[i];
+        pm_json_append(buf, cap, &off,
+                       "%s{\"functionId\":%u,\"functionType\":%u%s%s%s"
+                       "\"label\":\"%s\"}",
+                       (i != 0) ? "," : "", fn->function_id, fn->function_type,
+                       (fn->private_type_key != NULL) ? ",\"privateTypeKey\":\"" : "",
+                       (fn->private_type_key != NULL) ? fn->private_type_key : "",
+                       (fn->private_type_key != NULL) ? "\"" : "",
+                       fn->function_label);
+    }
+    pm_json_append(buf, cap, &off, "],\"inhibitRecords\":[");
+    for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
+        pm_json_append(buf, cap, &off, "%s{\"inhibitId\":%u,\"reason\":%u}",
+                       (i != 0) ? "," : "", pm_inhibit_descriptors[i].inhibit_id,
+                       pm_inhibit_descriptors[i].reason);
+    }
+    pm_json_append(buf, cap, &off,
+                   "],\"measurements\":[{\"measurementId\":%u,\"kind\":%u,"
+                   "\"role\":%u}]}]}",
+                   PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING,
+                   PAYLOAD_MEASUREMENT_KIND_DURATION_REMAINING_S,
+                   PAYLOAD_INHIBIT_MEASUREMENT_ROLE_REMAINING_UNTIL_CLEAR);
+    pm->catalogue_len = (uint16_t)off;
+    pm->catalogue_crc32 = pm_crc32(pm->catalogue_bytes, pm->catalogue_len);
+}
+
+/* The general metadata file COMPONENT_METADATA names: it lists the served
+ * catalogue with its URI, the entry the discovery path reads. No CRC on the
+ * entry, as the payload metadata service directs for a catalogue. */
+static void build_general_metadata(struct payload_manager *pm)
+{
+    char *buf = (char *)pm->metadata_bytes;
+    size_t cap = sizeof(pm->metadata_bytes);
+    size_t off = 0;
+    pm_json_append(buf, cap, &off,
+                   "{\"version\":1,\"metadataTypes\":[{\"type\":%u,"
+                   "\"uri\":\"%s\"}]}",
+                   (unsigned)COMP_METADATA_TYPE_PAYLOAD_CATALOGUE,
+                   PM_CATALOGUE_URI);
+    pm->metadata_len = (uint16_t)off;
+    pm->metadata_crc32 = pm_crc32(pm->metadata_bytes, pm->metadata_len);
+}
+
 static void emit_catalogue_status(struct payload_manager *pm,
                                   uint64_t now_usec, uint8_t requester_sysid,
                                   uint8_t requester_compid, struct pm_emit *out)
@@ -1555,14 +1671,24 @@ static void emit_catalogue_status(struct payload_manager *pm,
     cs.manager_epoch = pm->manager_epoch;
     cs.observation_time_usec = now_usec;
     cs.report_sequence = ++pm->catalogue_report_sequence;
-    /* request_id and session_id stay 0: no catalogue session exists here. */
+    /* The correlation key of the request this status answers, consumed so
+     * the next copy — streamed or broadcast — carries 0 again. */
+    cs.request_id = pm->catalogue_request_id;
+    cs.session_id = pm->catalogue_session_id;
+    pm->catalogue_request_id = 0;
+    pm->catalogue_session_id = 0;
     cs.payload_count = 1;
     cs.function_count = pm->cfg->function_count;
     cs.original_system_id = pm->cfg->system_id;
     cs.original_component_id = pm->cfg->component_id;
     cs.requester_system_id = requester_sysid;
     cs.requester_component_id = requester_compid;
-    cs.catalogue_state = PAYLOAD_CATALOGUE_STATE_UNAVAILABLE;
+    /* The catalogue is served: the build row's document is downloadable
+     * over the read-only File Transfer server, byte-stable for the manager
+     * epoch, so the revision is the constant 1 the document itself names. */
+    cs.catalogue_state = PAYLOAD_CATALOGUE_STATE_AVAILABLE;
+    cs.catalogue_revision = 1;
+    cs.catalogue_file_crc = pm->catalogue_crc32;
     cs.time_basis = PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC;
     /* definition_manifest_sha256 stays all-zero: the manifest is unfilled. */
     cs.target_system = requester_sysid;
@@ -1667,6 +1793,24 @@ static bool unused_param_is_clear(float p)
 static bool param_is_zero(float p)
 {
     return !param_is_nan(p) && p == 0.0f;
+}
+
+/* The correlation key of a PAYLOAD_CATALOGUE_STATUS request: command
+ * parameters 4 and 5 carry its request_id and session_id, whole numbers in
+ * 0-16777215 (PAYLOAD_CATALOGUE_STATUS in military.xml). 0, and NaN read as
+ * 0, asks for no key; the reply then answers 0 as an unsolicited status
+ * reads. */
+static bool catalogue_key_param(float p, uint32_t *key)
+{
+    if (param_is_nan(p)) {
+        *key = 0;
+        return true;
+    }
+    if (!(p >= 0.0f) || p > 16777215.0f || p != (float)(int32_t)p) {
+        return false; /* negative, out of range, fractional or non-finite */
+    }
+    *key = (uint32_t)p;
+    return true;
 }
 
 /* ---- The report routes: one table keyed by message id ----
@@ -2571,6 +2715,32 @@ static void handle_command_long(struct payload_manager *pm,
         };
         const struct pm_report_route *route = pm_report_route_for(requested);
 
+        if (requested == MAVLINK_MSG_ID_COMPONENT_METADATA) {
+            /* The component-metadata exchange (issue #35): a request for
+             * COMPONENT_METADATA is answered with the URI and CRC32 of the
+             * general metadata file, which lists the served catalogue; the
+             * file itself is fetched from this manager over FTP. The query
+             * has no selector level to narrow here, so parameters 2 through
+             * 7 must all be zero, as for any other query's spares: a
+             * non-zero one is DENIED and sends nothing. */
+            if (param_is_zero(cmd.param2) && param_is_zero(cmd.param3) &&
+                param_is_zero(cmd.param4) && param_is_zero(cmd.param5) &&
+                param_is_zero(cmd.param6) && param_is_zero(cmd.param7)) {
+                emit_command_ack(pm, cmd.command, MAV_RESULT_ACCEPTED,
+                                 msg->sysid, msg->compid, out);
+                if (out->count < PM_MAX_EMIT) {
+                    mavlink_msg_component_metadata_pack(
+                        pm->cfg->system_id, pm->cfg->component_id,
+                        &out->msgs[out->count++],
+                        (uint32_t)(now_usec / 1000ULL), pm->metadata_crc32,
+                        PM_METADATA_URI);
+                }
+            } else {
+                emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
+                                 msg->sysid, msg->compid, out);
+            }
+            return;
+        }
         if (route == NULL) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_UNSUPPORTED,
                              msg->sysid, msg->compid, out);
@@ -2587,10 +2757,16 @@ static void handle_command_long(struct payload_manager *pm,
          * two are not checked here. */
         bool catalogue_status =
             requested == MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS;
+        uint32_t catalogue_request_id = 0;
+        uint32_t catalogue_session_id = 0;
+        bool catalogue_key_ok =
+            catalogue_key_param(cmd.param4, &catalogue_request_id) &&
+            catalogue_key_param(cmd.param5, &catalogue_session_id);
         if (!selector_param_is_valid(cmd.param2) ||
             !selector_param_is_valid(cmd.param3) ||
             !(catalogue_status || selector_param_is_valid(cmd.param4)) ||
             !(catalogue_status || param_is_zero(cmd.param5)) ||
+            (catalogue_status && !catalogue_key_ok) ||
             !param_is_zero(cmd.param6) ||
             !param_is_zero(cmd.param7)) {
             emit_command_ack(pm, cmd.command, MAV_RESULT_DENIED,
@@ -2627,6 +2803,10 @@ static void handle_command_long(struct payload_manager *pm,
          * catalogue status is the documented exception: a single frame of
          * protocol traffic, carried by the reserve. */
         uint8_t reply_first = out->count;
+        /* The catalogue status carries the request's correlation key; every
+         * other pull leaves it 0. emit_catalogue_status consumes it. */
+        pm->catalogue_request_id = catalogue_status ? catalogue_request_id : 0;
+        pm->catalogue_session_id = catalogue_status ? catalogue_session_id : 0;
         route->emit(pm, &sel, now_usec, 0, msg->sysid, msg->compid, out);
         if (!catalogue_status) {
             uint64_t load_mfps = pm_schedule_load_mfps(pm, NULL, 0);
@@ -3984,6 +4164,246 @@ static void handle_timesync(const struct payload_manager *pm,
                               (uint8_t)msg->sysid, (uint8_t)msg->compid);
 }
 
+/* ---- Read-only File Transfer for the served documents (issue #35) ----
+ *
+ * MAVLink FTP v1 (https://mavlink.io/en/services/ftp.html): every request
+ * arrives inside a FILE_TRANSFER_PROTOCOL frame whose 251-byte payload
+ * opens with the FTP header — seq, session, opcode, size, req_opcode,
+ * burst_complete, padding, offset — followed by data. This server answers
+ * the read side over the two served documents: open, read, burst-read,
+ * CRC32, terminate. The write and directory opcodes answer NAK
+ * UnknownCommand.
+ * shortcut: one open read session and no directory; upgrade when a third
+ * file or a writer shows up. */
+#define PM_FTP_HDR_LEN 12
+#define PM_FTP_DATA_MAX \
+    (MAVLINK_MSG_FILE_TRANSFER_PROTOCOL_FIELD_PAYLOAD_LEN - PM_FTP_HDR_LEN)
+#define PM_FTP_FILE_METADATA 0
+#define PM_FTP_FILE_CATALOGUE 1
+
+static void ftp_file(const struct payload_manager *pm, uint8_t idx,
+                     const uint8_t **bytes, uint16_t *len, uint32_t *crc)
+{
+    if (idx == PM_FTP_FILE_METADATA) {
+        *bytes = pm->metadata_bytes;
+        *len = pm->metadata_len;
+        *crc = pm->metadata_crc32;
+    } else {
+        *bytes = pm->catalogue_bytes;
+        *len = pm->catalogue_len;
+        *crc = pm->catalogue_crc32;
+    }
+}
+
+/* Which served file a requested path names, or -1: the match is on the
+ * last path segment, so any directory or @-alias prefix a Client carries
+ * still finds the document. */
+static int ftp_served_file(const uint8_t *data, uint8_t size)
+{
+    char path[PM_FTP_DATA_MAX + 1];
+    memcpy(path, data, size);
+    path[size] = '\0';
+    const char *slash = strrchr(path, '/');
+    const char *name = (slash != NULL) ? slash + 1 : path;
+    if (strcmp(name, PM_METADATA_NAME) == 0) {
+        return PM_FTP_FILE_METADATA;
+    }
+    if (strcmp(name, PM_CATALOGUE_NAME) == 0) {
+        return PM_FTP_FILE_CATALOGUE;
+    }
+    return -1;
+}
+
+static void emit_ftp_reply(const struct payload_manager *pm,
+                           const mavlink_message_t *req, uint16_t seq,
+                           uint8_t session, uint8_t opcode, uint8_t req_opcode,
+                           uint8_t burst_complete, uint32_t offset,
+                           const uint8_t *data, uint8_t size,
+                           struct pm_emit *out)
+{
+    if (out->count == PM_MAX_EMIT) {
+        return;
+    }
+    uint8_t payload[MAVLINK_MSG_FILE_TRANSFER_PROTOCOL_FIELD_PAYLOAD_LEN];
+    memset(payload, 0, sizeof(payload));
+    payload[0] = (uint8_t)(seq & 0xff);
+    payload[1] = (uint8_t)(seq >> 8);
+    payload[2] = session;
+    payload[3] = opcode;
+    payload[4] = size;
+    payload[5] = req_opcode;
+    payload[6] = burst_complete;
+    payload[8] = (uint8_t)(offset & 0xff);
+    payload[9] = (uint8_t)((offset >> 8) & 0xff);
+    payload[10] = (uint8_t)((offset >> 16) & 0xff);
+    payload[11] = (uint8_t)((offset >> 24) & 0xff);
+    if (size > 0) {
+        memcpy(payload + PM_FTP_HDR_LEN, data, size);
+    }
+    /* The FTP frame carries no source component id, so the reply goes back
+     * to the request's packet source. */
+    mavlink_msg_file_transfer_protocol_pack(pm->cfg->system_id,
+                                            pm->cfg->component_id,
+                                            &out->msgs[out->count++], 0,
+                                            req->sysid, req->compid, payload);
+}
+
+static void ftp_ack(const struct payload_manager *pm,
+                    const mavlink_message_t *req, uint16_t seq, uint8_t session,
+                    uint8_t req_opcode, uint32_t offset, const uint8_t *data,
+                    uint8_t size, struct pm_emit *out)
+{
+    emit_ftp_reply(pm, req, seq, session, MAV_FTP_OPCODE_ACK, req_opcode, 0,
+                   offset, data, size, out);
+}
+
+static void ftp_nak(const struct payload_manager *pm,
+                    const mavlink_message_t *req, uint16_t seq, uint8_t session,
+                    uint8_t req_opcode, uint8_t err, struct pm_emit *out)
+{
+    emit_ftp_reply(pm, req, seq, session, MAV_FTP_OPCODE_NAK, req_opcode, 0, 0,
+                   &err, 1, out);
+}
+
+static void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
+                       struct pm_emit *out)
+{
+    mavlink_file_transfer_protocol_t ftp;
+    mavlink_msg_file_transfer_protocol_decode(msg, &ftp);
+    if (!command_for_this_manager(pm, ftp.target_system,
+                                  ftp.target_component)) {
+        return;
+    }
+    const uint8_t *p = ftp.payload;
+    uint16_t seq = (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+    uint8_t session = p[2];
+    uint8_t opcode = p[3];
+    uint8_t size = (p[4] > PM_FTP_DATA_MAX) ? PM_FTP_DATA_MAX : p[4];
+    uint32_t offset = (uint32_t)p[8] | ((uint32_t)p[9] << 8) |
+                      ((uint32_t)p[10] << 16) | ((uint32_t)p[11] << 24);
+    const uint8_t *bytes;
+    uint16_t len;
+    uint32_t crc;
+    uint8_t data4[4];
+    int file;
+
+    switch (opcode) {
+    case MAV_FTP_OPCODE_NONE: /* ignored, always ACKed */
+        ftp_ack(pm, msg, seq, session, opcode, 0, NULL, 0, out);
+        break;
+    case MAV_FTP_OPCODE_RESETSESSION:
+        pm->ftp_session = 0;
+        ftp_ack(pm, msg, seq, 0, opcode, 0, NULL, 0, out);
+        break;
+    case MAV_FTP_OPCODE_TERMINATESESSION:
+        if (session == 0 || session != pm->ftp_session) {
+            ftp_nak(pm, msg, seq, session, opcode,
+                    MAV_FTP_ERR_INVALIDSESSION, out);
+        } else {
+            pm->ftp_session = 0;
+            ftp_ack(pm, msg, seq, session, opcode, 0, NULL, 0, out);
+        }
+        break;
+    case MAV_FTP_OPCODE_OPENFILERO:
+        file = ftp_served_file(p + PM_FTP_HDR_LEN, size);
+        if (file < 0) {
+            ftp_nak(pm, msg, seq, 0, opcode, MAV_FTP_ERR_FILENOTFOUND, out);
+            break;
+        }
+        /* One open read session: a new open replaces the old, and numbers
+         * only repeat after 255 opens. */
+        pm->ftp_next_session = (uint8_t)(pm->ftp_next_session + 1u);
+        if (pm->ftp_next_session == 0) {
+            pm->ftp_next_session = 1;
+        }
+        pm->ftp_session = pm->ftp_next_session;
+        pm->ftp_session_file = (uint8_t)file;
+        ftp_file(pm, (uint8_t)file, &bytes, &len, &crc);
+        data4[0] = (uint8_t)(len & 0xff);
+        data4[1] = (uint8_t)((len >> 8) & 0xff);
+        data4[2] = (uint8_t)((len >> 16) & 0xff);
+        data4[3] = (uint8_t)(len >> 24);
+        ftp_ack(pm, msg, seq, pm->ftp_session, opcode, 0, data4, 4, out);
+        break;
+    case MAV_FTP_OPCODE_READFILE:
+        if (session == 0 || session != pm->ftp_session) {
+            ftp_nak(pm, msg, seq, session, opcode, MAV_FTP_ERR_INVALIDSESSION,
+                    out);
+            break;
+        }
+        ftp_file(pm, pm->ftp_session_file, &bytes, &len, &crc);
+        if (offset >= len) {
+            ftp_nak(pm, msg, seq, session, opcode, MAV_FTP_ERR_EOF, out);
+            break;
+        }
+        {
+            uint16_t n = (uint16_t)(len - offset);
+            if (n > size) {
+                n = size;
+            }
+            ftp_ack(pm, msg, seq, session, opcode, offset, bytes + offset,
+                    (uint8_t)n, out);
+        }
+        break;
+    case MAV_FTP_OPCODE_BURSTREADFILE:
+        if (session == 0 || session != pm->ftp_session) {
+            ftp_nak(pm, msg, seq, session, opcode, MAV_FTP_ERR_INVALIDSESSION,
+                    out);
+            break;
+        }
+        ftp_file(pm, pm->ftp_session_file, &bytes, &len, &crc);
+        {
+            uint32_t at = (offset < len) ? offset : len;
+            uint32_t remaining = (uint32_t)(len - at);
+            data4[0] = (uint8_t)(remaining & 0xff);
+            data4[1] = (uint8_t)((remaining >> 8) & 0xff);
+            data4[2] = (uint8_t)((remaining >> 16) & 0xff);
+            data4[3] = (uint8_t)(remaining >> 24);
+            ftp_ack(pm, msg, seq, session, opcode, offset, data4, 4, out);
+            uint16_t chunk = (size != 0) ? size : PM_FTP_DATA_MAX;
+            /* The whole burst must fit the one emit set it shares with the
+             * frames around it, so a Client asking for a chunk smaller than
+             * the file divided by that set gets the bigger chunk.
+             * shortcut: bursts do not span ticks; upgrade when a Client
+             * needs chunks below this floor. */
+            uint16_t floor_chunk =
+                (uint16_t)((remaining + (PM_MAX_EMIT - 2)) / (PM_MAX_EMIT - 2));
+            if (chunk < floor_chunk) {
+                chunk = floor_chunk;
+            }
+            for (;;) {
+                uint16_t n = (uint16_t)((remaining > chunk) ? chunk : remaining);
+                bool last = (n >= remaining);
+                seq = (uint16_t)(seq + 1); /* burst data are new messages */
+                emit_ftp_reply(pm, msg, seq, session, opcode, opcode,
+                               last ? 1 : 0, at, bytes + at, (uint8_t)n, out);
+                if (last) {
+                    break;
+                }
+                at += n;
+                remaining -= n;
+            }
+        }
+        break;
+    case MAV_FTP_OPCODE_CALCFILECRC:
+        file = ftp_served_file(p + PM_FTP_HDR_LEN, size);
+        if (file < 0) {
+            ftp_nak(pm, msg, seq, 0, opcode, MAV_FTP_ERR_FILENOTFOUND, out);
+            break;
+        }
+        ftp_file(pm, (uint8_t)file, &bytes, &len, &crc);
+        data4[0] = (uint8_t)(crc & 0xff);
+        data4[1] = (uint8_t)((crc >> 8) & 0xff);
+        data4[2] = (uint8_t)((crc >> 16) & 0xff);
+        data4[3] = (uint8_t)(crc >> 24);
+        ftp_ack(pm, msg, seq, session, opcode, 0, data4, 4, out);
+        break;
+    default:
+        ftp_nak(pm, msg, seq, session, opcode, MAV_FTP_ERR_UNKNOWNCOMMAND, out);
+        break;
+    }
+}
+
 void payload_manager_handle_message(struct payload_manager *pm,
                                     const mavlink_message_t *msg,
                                     uint64_t now_usec, struct pm_emit *out)
@@ -4014,6 +4434,9 @@ void payload_manager_handle_message(struct payload_manager *pm,
         break;
     case MAVLINK_MSG_ID_PAYLOAD_OPERATION_CANCEL:
         handle_operation_cancel(pm, msg, now_usec, out);
+        break;
+    case MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL:
+        handle_ftp(pm, msg, out);
         break;
     default:
         break;
