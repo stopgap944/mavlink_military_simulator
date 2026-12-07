@@ -178,8 +178,8 @@ test. None of them may be slept through: the injected clock is what proves each 
 
 Bomb `command-detonate` is the only Function on the shipped rows that declares a cancellation
 bound, so it is the only cancellable one. A cancel naming another Function's run is answered with
-that run's current stage and result `UNSUPPORTED`, because with no catalogue published
-(ADR-0005) the declaration is the row and those rows declare none. That is not the same as being
+that run's current stage and result `UNSUPPORTED`, because the served catalogue carries no
+cancel-response declaration (issue #35) the declaration is the row and those rows declare none. That is not the same as being
 unstoppable: *Stops* ends every outstanding operation a stop conflicts with "whether or not that
 operation is declared cancellable", so a `DISARM` or `DEACTIVATE` still ends any run and reports it
 `CANCELLED` with `PREEMPTED`.
@@ -210,25 +210,28 @@ exception: a single frame of protocol traffic, which the reserve carries.
 
 Both bomb Functions report `PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED` (65534). Every Private
 function arrives with that same codeword, and the dialect says the catalogue entry names the
-private definition with a reverse-domain `privateTypeKey` — which is exactly the catalogue
-this device does not serve (ADR-0005). The keys therefore live here:
+private definition with a reverse-domain `privateTypeKey` — the catalogue this device now
+serves over read-only File Transfer (§14). The keys are fixed here and the served document
+carries them:
 
 | Payload | Function | Reverse-domain key |
 | --- | --- | --- |
 | Bomb | command-detonate | `com.teensy-mavlink.command-detonate` |
 | Bomb | proximity | `com.teensy-mavlink.proximity` |
 
-The key is not on the wire: nothing carries it, because the catalogue that would carry it is
-absent. It is the value a Client matches to know what the codeword means, and a Client that
-does not recognise it treats the Function type as unknown even if it knows another private
-definition. The firearm and dropper use standard types and need no key.
+The key is on the wire inside the served catalogue document (`payload_catalogue.json`, §14)
+as the `privateTypeKey` of each bomb Function. It is the value a Client matches to know what
+the codeword means, and a Client that does not recognise it treats the Function type as
+unknown even if it knows another private definition. The firearm and dropper use standard
+types and need no key, and their served Functions carry none.
 
 *No organisation domain for these keys is recorded anywhere else in this repository; this
 document is where they are fixed.*
 
 ## 5. Inhibit records and the countdown measurement
 
-The catalogue would define these identifiers too, so this document names them.
+The served catalogue carries these identifiers too; this document fixes them and stays the
+source of truth for what the document says.
 
 | `inhibit_id` | Record | `inhibit_reason` | Linked measurement | Why it carries that reason |
 | --- | --- | --- | --- | --- |
@@ -323,7 +326,8 @@ Answers, on `COMMAND_ACK`, as *Command Results* maps them:
   that matches nothing, and a one-shot pull that produced no record because the selectors
   matched nothing. An interval of `-1` with valid selectors is `ACCEPTED` even when that entry
   is already absent or its target has gone.
-- `UNSUPPORTED` — a message id outside the streamable payload reports, and a command this
+- `UNSUPPORTED` — a message id outside the streamable payload reports and
+  `COMPONENT_METADATA` (which `REQUEST_MESSAGE` does answer, see below), and a command this
   manager does not know on either carrier.
 - `COMMAND_LONG_ONLY` — a command this manager knows arriving on `COMMAND_INT`. It changes
   nothing, so the retry is the Client's.
@@ -343,6 +347,18 @@ Answers, on `COMMAND_ACK`, as *Command Results* maps them:
 A `PAYLOAD_INFO`, `PAYLOAD_STATE`, `PAYLOAD_RESOURCE`, `PAYLOAD_INHIBIT` or
 `PAYLOAD_MEASUREMENT` pull returns exactly one fresh copy per matching record. A selector that
 names no Function this Payload has returns nothing rather than a fabricated record.
+
+`REQUEST_MESSAGE` for `COMPONENT_METADATA` is answered too, though that message is not
+streamed: `ACCEPTED`, then one `COMPONENT_METADATA` naming the general metadata file
+(`mftp:///COMPONENT.metadata`) with its CRC32; the file lists the served catalogue and is
+fetched over File Transfer (§14). It has no selector level, so parameters 2 through 7 must
+all be the permitted zero or NaN; a non-zero one is `DENIED` and sends nothing.
+
+A `PAYLOAD_CATALOGUE_STATUS` pull carries its correlation key in command parameters 4 and 5 —
+`request_id` and `session_id`, whole numbers in 0–16777215, NaN read as 0 — and the one status
+it answers echoes that key unchanged, beside the requester pair. A streamed or startup status
+was asked by nobody and carries 0 in both. A key that is fractional, negative or above the
+range is `DENIED` and sends nothing.
 
 The rule table:
 
@@ -630,7 +646,7 @@ Each of these is a choice, not an oversight. The dialect could be read the other
 | An Activation against a dry pool refuses with `WRONG_STATE`, not `INHIBITED`, and co-issues a `PAYLOAD_RESOURCE` report naming `EXHAUSTED` beside it. | The pool is not an inhibition record. The same shape answers the completed, spent Function. |
 | A burst against a partially-filled magazine spends what is left. | One control action, one count change, and the magazine lands at zero rather than refusing a request the hardware could partly satisfy. |
 | A `PAYLOAD_STATE` or `PAYLOAD_INHIBIT` rule due on the same tick as a Renewal takes the renewal's copy as its scheduled observation: one report on the wire, and the rule's schedule advances. | The safety duty must not be skipped for a Client's schedule, and the report is a fresh observation either way. The renewal wins the slot, for both halves of the duty. |
-| The Renewal duty's "every `PAYLOAD_INHIBIT` that the catalogue lists" is read over the three records this manager names itself — the Safe separation timer, link loss and the seeded fault. | The catalogue is deliberately absent (ADR-0005), so there is no list to consult, and the dialect's fallback for what the catalogue would carry is this document (§5), which names exactly these three. The alternative — no record renews because no catalogue lists any — would leave the law's clause with no subject while the safety reason for it, silence being no evidence that an inhibition is clear, applies unchanged. A catalogue added later narrows the duty to what it lists; that is additive. |
+| The Renewal duty's "every `PAYLOAD_INHIBIT` that the catalogue lists" is read over the three records this manager names itself — the Safe separation timer, link loss and the seeded fault. | The served catalogue (issue #35) lists exactly these three records, and this document (§5) is the source of truth for that list; the duty covers them and nothing else. The alternative — no record renews because no catalogue lists any — left the law's clause without a subject while the safety reason for it, silence being no evidence that an inhibition is clear, applied unchanged. |
 | At the end instant of the Safe separation window the countdown reads exactly `0.0` beside an `ACTIVE` record with the arm still refused: zero grants nothing. | The window closes on the first tick strictly later than its end, and the refusal gate reads the record's state, not the raw clock, so a stale or lost report cannot falsely signal readiness. |
 
 Two readings the earlier tickets logged here are gone, because the device now does what the
@@ -650,12 +666,12 @@ out whether a behaviour is a bug, a choice, or a rule.
 | A report may precede the `COMMAND_ACK` for the command that asked for it. | § Command Results: "An accepted command confirms only the request or rule, not the delivery of any report." The command-level acknowledgement neither acknowledges nor delimits reports, so this ordering is legal and the diagrams' opposite ordering is equally legal. It is not a deviation in either direction. |
 | The last Unit of a `MULTIPLE` Function ends that Activation `COMPLETED`, rather than holding the Function `ARMED`. | § Operations, activation-pattern table: after the last unit, "`ARMED` while the function stays armed and `COMPLETED` once it is not". The clause offers both readings; this device takes `COMPLETED`, row by row as §8 states, and the diagram drew the other one. |
 | A Replenished Function lifts from `COMPLETED` to `DISARMED` rather than to `INACTIVE`. | *Stops* and `PAYLOAD_ACTIVATION_STATE` key the resting state off whether the Function can be armed: `DISARMED` is the safe state of an armable Function, `INACTIVE` that of one which cannot. Every Function on the shipped rows advertises `ARM`, so `DISARMED` is the permitted reading — and the reason `INACTIVE` is never reported here. |
-| The catalogue answers `UNAVAILABLE` with the definition manifest digest all zero. | § Discovery: the status carries the digest, and a Client "uses the runtime reports even when the catalogue is unavailable". With the catalogue deliberately absent (ADR-0005) an all-zero digest is not a hash a Client has seen, and the `PAYLOAD_INFO` fallback is the documented path rather than a workaround. |
-| `PAYLOAD_INFO.descriptor_revision` is 1 for every Function, in every epoch. | The revision counts changes to a Function's descriptor within its Instance epoch, and this descriptor table is compile-time constant with the catalogue off (ADR-0005), so there is never a change to count. Zero reads as unknown; 1 is the value a Client holds for the life of the device and sends in operation requests, where the §7 `PROFILE_MISMATCH` repeat rule compares it like any other. |
-| The Inhibit gate stays keyed to arming: a held record refuses `ARM`, and nothing else. | § Processing Order step 13 refuses an operation "when an active or indeterminate inhibition prevents it **and its catalogue entry lists the operation in `prevents`**". Which operations a record covers is therefore catalogue data, and no catalogue is published (ADR-0005), so there is no `prevents` list to consult. This sits against the evident intent of *Request Refused by an Inhibition*, which refuses an `ACTIVATE` under an active interlock, so it is recorded here rather than passed over. |
+| The catalogue answers `AVAILABLE` with revision 1 and the served document's CRC32, and the definition manifest digest stays all zero. | § Discovery: the status carries the digest, and a Client "uses the runtime reports even when the catalogue is unavailable". The manifest itself is still unfilled (issue #35 serves the catalogue document, not a definition manifest), so an all-zero digest is not a hash a Client has seen, and the `PAYLOAD_INFO` fallback stays the documented path rather than a workaround. |
+| `PAYLOAD_INFO.descriptor_revision` is 1 for every Function, in every epoch. | The revision counts changes to a Function's descriptor within its Instance epoch, and this descriptor table is compile-time constant, its served catalogue byte-stable for the epoch (issue #35), so there is never a change to count. Zero reads as unknown; 1 is the value a Client holds for the life of the device and sends in operation requests, where the §7 `PROFILE_MISMATCH` repeat rule compares it like any other. |
+| The Inhibit gate stays keyed to arming: a held record refuses `ARM`, and nothing else. | § Processing Order step 13 refuses an operation "when an active or indeterminate inhibition prevents it **and its catalogue entry lists the operation in `prevents`**". Which operations a record covers is therefore catalogue data, and the served catalogue carries no `prevents` list (issue #35 serves identity, inhibit records and measurements), so there is still none to consult. This sits against the evident intent of *Request Refused by an Inhibition*, which refuses an `ACTIVATE` under an active interlock, so it is recorded here rather than passed over. |
 | The per-Function waits `stop_duration_usec` and `cancel_decision_usec` exist at all. | The page fixes the answers that depend on them — *Stops* completes a `CONTINUOUS` stop once the operation "has stopped", *Cancellation* answers `CANCEL_REFUSED` at the declared bound — and fixes no device wait. Without a wait of their own, "has stopped" is the instant of the request and the bound is never crossed, so neither answer could be demonstrated anywhere. `cancel_decision_usec` is set on no shipped row, so the refusal at the bound is proven at the seam only. |
 | A `payload_id` that is not this Payload's is treated as a Payload that does not exist, and refused `INVALID_TARGET` like the Function half. | Step 7 refuses "`INVALID_TARGET` when the addressed payload or function does not exist". The manager presents one Payload (§3), so the only `payload_id` that exists here is the row's own; a Client naming another is addressing a Payload this Instance has never presented. The reading is forced by the single-Payload design, but the alternative — answering any nonzero id as if it named the present Payload — is not excluded by the page, so it is named. |
-| A Function with `cancel_response_usec` zero declares itself not cancellable and answers `UNSUPPORTED`. | § Cancellation step 6 answers `UNSUPPORTED` for "a generic operation that is not declared cancellable", and the declaration is "the `cancelResponseMsec` that the action, or the `genericOperations` entry, declares" — a catalogue field. With no catalogue (ADR-0005) the row is the declaration. Bomb `command-detonate` (500,000 µs) is the only cancellable Function on the shipped rows; the other six declare 0 because the simulation models no device that has to be stopped mid-action on them. Not cancellable is not unstoppable: a stop still ends their run `CANCELLED` with `PREEMPTED`. |
+| A Function with `cancel_response_usec` zero declares itself not cancellable and answers `UNSUPPORTED`. | § Cancellation step 6 answers `UNSUPPORTED` for "a generic operation that is not declared cancellable", and the declaration is "the `cancelResponseMsec` that the action, or the `genericOperations` entry, declares" — a catalogue field. The served catalogue carries no cancel-response declaration, so the row is the declaration. Bomb `command-detonate` (500,000 µs) is the only cancellable Function on the shipped rows; the other six declare 0 because the simulation models no device that has to be stopped mid-action on them. Not cancellable is not unstoppable: a stop still ends their run `CANCELLED` with `PREEMPTED`. |
 
 ## 11. Renewal duty and unsolicited traffic
 
@@ -687,9 +703,9 @@ out whether a behaviour is a bug, a choice, or a rule.
   giving a Payload type a default stream stays a data change.
 - The startup announcement is the named "startup" traffic: one `PAYLOAD_CATALOGUE_STATUS` and
   each Function's `PAYLOAD_INFO`, broadcast just after init (*Discovery*: sent "after startup
-  and whenever they change"). The descriptors are compile-time constants and the catalogue is
-  pinned `UNAVAILABLE`, so "whenever they change" never fires and the announcement is the
-  whole duty; a Client that never asks still discovers the Payload.
+  and whenever they change"). The descriptors are compile-time constants and the served
+  catalogue is byte-stable for the manager epoch, so "whenever they change" never fires and
+  the announcement is the whole duty; a Client that never asks still discovers the Payload.
 
 ## 12. Instance epoch, Manager epoch, restart and persistence
 
@@ -771,7 +787,7 @@ the wire and a Client must handle what they produce.
 
 `HEARTBEAT`, `TIMESYNC`, `COMMAND_ACK`, `STATUSTEXT`, `PAYLOAD_INFO`, `PAYLOAD_STATE`,
 `PAYLOAD_RESOURCE`, `PAYLOAD_INHIBIT`, `PAYLOAD_MEASUREMENT`, `PAYLOAD_CATALOGUE_STATUS`,
-`PAYLOAD_OPERATION_STATUS`.
+`PAYLOAD_OPERATION_STATUS`, `COMPONENT_METADATA`, `FILE_TRANSFER_PROTOCOL`.
 
 Nothing else. The board transmits the core's emit set and nothing of its own — one transmit
 path, no pack or decode call of its own — so no frame of any kind reaches the connector without
@@ -807,13 +823,28 @@ passing through the payload manager seam.
   entry at all, so that scene belongs to typed profile operations and is out of scope here. For
   pool exhaustion the diagram to read is *Multiple-Use Operation*.
 
+**What issue #35 put on this surface.** `COMPONENT_METADATA` is emitted — one frame answering a
+`REQUEST_MESSAGE` for it (§6), naming the general metadata file with its CRC32 — and
+`FILE_TRANSFER_PROTOCOL` (110) is exchanged both ways: the manager runs a read-only File
+Transfer server over two documents it generates from its own build row at init, byte-stable
+for the manager epoch. `COMPONENT.metadata` is the general metadata file the exchange names;
+`payload_catalogue.json` is the catalogue, carrying the identity of §3, the private type keys
+of §4, the inhibit records and the countdown measurement of §5 — the data this document used
+to carry alone. `PAYLOAD_CATALOGUE_STATUS` reports that document: state `AVAILABLE`, revision
+1, `catalogue_file_crc` its CRC32 (reflected 0xEDB88320, initial 0, no final XOR — the same
+number `CalcFileCRC32` answers and what a Client hashes the downloaded bytes against). A Client
+that never opens an FTP session sees exactly the old wire: no `FILE_TRANSFER_PROTOCOL` frame
+is ever sent unsolicited.
+
 ### Accepted inbound
 
 `COMMAND_LONG` (`REQUEST_MESSAGE`, `SET_MESSAGE_INTERVAL`), `COMMAND_INT` (answered
 `COMMAND_LONG_ONLY`, changed nothing), `TIMESYNC`, `PAYLOAD_OPERATION_REQUEST`,
-`PAYLOAD_OPERATION_CANCEL`, and `SETUP_SIGNING` — the only unsigned frame accepted while
-signing is on. Anything else is ignored, including an `ESAD_ARMING` that a legacy Client puts
-on the connector.
+`PAYLOAD_OPERATION_CANCEL`, `FILE_TRANSFER_PROTOCOL` (the read-only server of issue #35; a
+request addressed to another component is ignored), and `SETUP_SIGNING` — the only unsigned
+frame accepted while signing is on, so an unsigned FTP request is dropped like any other
+while signing is on. Anything else is ignored, including an `ESAD_ARMING` that a legacy
+Client puts on the connector.
 
 ### Deliberately not sent
 
@@ -821,7 +852,8 @@ on the connector.
 | --- | --- |
 | `ESAD_STATE`, `ESAD_ARMING`, `ESAD_CONFIG`, and any ESAD-specific frame | The ESAD track lives below the connector (ADR-0002). |
 | A status frame of the device's own alongside the generic ones | The generic reports are the state of record; a second one would need deduplicating. |
-| The payload catalogue document, the component metadata exchange, and file transfer | Deliberately absent (ADR-0005). `PAYLOAD_CATALOGUE_STATUS` is answered with counts, state `UNAVAILABLE`, and the definition manifest digest unfilled (all zero). Session and request ids stay 0: no catalogue session exists. |
+| The catalogue's `prevents` lists, cancel-response declarations, and a definition manifest | The served document (issue #35) carries identity, functions, inhibit records and measurements — what §3–§5 fix — and not the rest of what the dialect's metadata schema could hold. The gate of §10 and the cancellation declaration of §7 therefore stay keyed to the build row. |
+| File Transfer writes and directory surgery — `CreateFile`, `EraseFile`, `CreateDirectory`, `RemoveDirectory`, `SyncFile`, `ListDirectory` and friends | The server is read-only by design (issue #35): it answers the read side over its two documents and NAKs everything else `UnknownCommand`. There is nothing on the device to write into and no tree to walk. |
 | Events, current event sequence, event bindings | Now expressible in the generated dialect and deliberately unimplemented; nothing is emitted (see the note below the table). |
 | Operator control arbitration, the control status message, the gateway trust list | Out of scope; inbound ones are ignored and nothing is emitted. |
 | Typed profile traffic — capability profiles, profile actions, properties | Out of scope. A profile operation arriving without a catalogue is answered with the defined unsupported or mismatch result. |
@@ -831,11 +863,13 @@ on the connector.
 into the generated dialect that the curated standard copy could not express: the Events family
 `EVENT` (410), `CURRENT_EVENT_SEQUENCE` (411), `REQUEST_EVENT` (412) and `RESPONSE_EVENT_ERROR`
 (413), and the Component-Information messages `COMPONENT_INFORMATION` (395),
-`COMPONENT_INFORMATION_BASIC` (396) and `COMPONENT_METADATA` (397). This device implements none of
-them and emits none, so their absence is a choice and not a gap to rediscover. Implementing Events
+`COMPONENT_INFORMATION_BASIC` (396) and `COMPONENT_METADATA` (397). Of these the device now
+implements and emits `COMPONENT_METADATA` and none of the rest (issue #35), so the remaining
+absence is a choice and not a gap to rediscover. Implementing Events
 means sequence tracking and the request-for-missed-events exchange, and that is follow-on work. The
-payload catalogue document and the component metadata exchange that would put `COMPONENT_METADATA`
-and `COMPONENT_INFORMATION` to use stay deliberately absent (ADR-0005).
+payload catalogue document and the component metadata exchange that put `COMPONENT_METADATA` to
+use are served (ADR-0005, updated); `COMPONENT_INFORMATION` and `COMPONENT_INFORMATION_BASIC`
+stay absent.
 
 **What taking the standard half from mainline did to the wire surface.** It left the set of this
 section exactly as it was — no message kind added and none removed — and changed one message's
@@ -856,7 +890,7 @@ is the latitude register in §10, and none of it needs repairing.
 | No ESAD-specific message is put on the bench link at all, and none is relocated to a debug link. | The drone speaks one uniform protocol to any payload, while the arming hardware below the Payload's own boundary keeps a comms spec its manufacturers will not replace. A capture of the connector is therefore a true record of what a drone would see. This board has one UART and routes nothing to a debug link, so the ESAD detail is absent rather than relocated. |
 | The `ESAD_LOCAL_REQUEST_EXECUTE` (2) arming request value is dropped, not translated. | It was never part of the upstream `MAVLINK_M_ESAD_ARMING_REQUEST` enum, which defines only DISARM and ARM. It was this project's invented third value for "fire, as distinct from arm", and the generic model already says it: `PAYLOAD_OPERATION_ACTIVATE`. |
 | Signing is off by default, though the dialect mandates signing for the link. | The dialect explicitly names a bench or simulation as a setup without authentication. Key distribution is out of scope: there is no well-known bench key and no standard assignment mechanism, so requiring signing today would need a secret no mechanism can deliver. |
-| The payload catalogue, its component metadata exchange and its file transfer service are absent. | Out of scope for the branch. Catalogue status is reported `UNAVAILABLE` with the manifest digest unfilled, and the Client follows the documented fallback of using `PAYLOAD_INFO`. Keeping the catalogue off the discovery path makes adding file transfer later additive rather than a rewrite. |
+| The served catalogue is a minimum document, and the File Transfer server a read-only subset of it. | Issue #35 ends the ADR-0005 deferral in its smallest complete form: two generated documents, the read-side opcodes only, one open read session, paths matched on their final segment. The catalogue carries no `prevents` list, no cancel-response declaration and no definition manifest, so the §10 gate, the §7 cancellation declaration and the all-zero digest stand as before; adding those fields later is a document change, not a protocol change. The Client follows the documented fallback of using `PAYLOAD_INFO` until it fetches the document. |
 | The bomb's Functions are typed `VENDOR_DEFINED` rather than the standard `ELECTRONIC_SAFE_AND_ARM`. | The generic protocol's own text pins the safe-and-arm function type to single-use activation and ties its disarm path to the ESAD messages, which no longer ride the connector. The private keys in §4 carry the meaning instead. |
 | The bomb does not advertise `PROTECTIVE`. | The flag means the armed state protects the vehicle, and its practical effect would cancel the stop semantics chosen for a disarm. The on-the-ground caution wanted from it is already carried by the `SELF_ACTIVATING` flag's own text (ADR-0007). |
 | Only the long command carrier is accepted; the integer carrier is answered `COMMAND_LONG_ONLY`. | So a Client can retry once and move on rather than being ignored. |
@@ -884,10 +918,17 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-four test binaries):
+`make test` (twenty-six test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
-  the "selector matches nothing" case; catalogue status with counts, state and unfilled digest;
+  the "selector matches nothing" case; catalogue status with counts, served state and document
+  CRC and the unfilled digest;
+- the read-only File Transfer server: open, burst to completion, read at offset, `EOF` and
+  session NAKs, unknown-path and unknown-opcode refusals; the catalogue document each build row
+  generates for itself and the burst concatenates to it byte for byte; the CRC32 check value
+  pinned and one number across the document, the status field and `CalcFileCRC32`; the
+  `COMPONENT_METADATA` exchange naming the general file; the solicited correlation key echoed
+  from command parameters 4 and 5 and gone from the next unsolicited status;
 - per-Function arming, including arming one Mode and not the other, and a Mode change emitting
   nothing;
 - Activation spending one unit, a burst, a partial magazine's remainder; exhaustion,
@@ -1136,11 +1177,11 @@ the renewal adds to the wire rather than standing in for the change report.
   whichever transport carries it, and the link-loss Inhibit record is already
   the protocol-visible face of a plug event. What waits is the link layer
   itself: which transport, framed how, and what each does on connect.
-- Which operations each Inhibit record prevents, once a catalogue exists to say so. The gate is
-  keyed to arming today because there is no `prevents` list to consult (§10), and a published
-  catalogue settles it.
-- The catalogue's runtime switch (ADR-0005), key provisioning, and any ground-station rendering
-  of a Payload Manager.
+- Which operations each Inhibit record prevents. The gate is
+  keyed to arming today because the served catalogue carries no `prevents` list to consult
+  (§10, §15), and filling that list in the document settles it.
+- The catalogue's runtime switch (ADR-0005; the server serves today with no switch), signing-key
+  provisioning, and any ground-station rendering of a Payload Manager.
 
 ## 19. Diagram map: all forty-five, against what this device does
 
@@ -1174,10 +1215,10 @@ files are tracked.
 
 | Diagram | The difference |
 | --- | --- |
-| `<svg>/01-discovery.svg` | no `COMPONENT_METADATA`; the catalogue answers `UNAVAILABLE` with a zero digest, so use the `PAYLOAD_INFO` fallback |
+| `<svg>/01-discovery.svg` | `COMPONENT_METADATA` is answered (issue #35) with the general metadata file, and the catalogue is served read-only; the definition manifest digest stays zero, so the `PAYLOAD_INFO` fallback stays a documented path |
 | `<svg>/13-multiple-use-operation.svg` | never reports `ARMING`, and never `RECEIVED`; `ACCEPTED` appears only on a row with a non-zero `activation_duration_usec`, and the firearm Modes and the dropper's `release` set none, so their first stage is `EXECUTING`. At exhaustion this device ends that run `COMPLETED` where the diagram keeps the Function `ARMED` — the other reading of the same clause (§10) |
 | `<svg>/17-single-use-activation-interrupted.svg` | after replenishment the diagram reports `INACTIVE`, where this device lifts `COMPLETED` back to `DISARMED`, the resting state of a Function that can be armed (§10). The `FAILED` + `FAULT` pair the diagram uses is emitted here (§13) |
-| `<svg>/18-request-refused-by-an-inhibition.svg` | the diagram refuses an **`ACTIVATE`** under `reason=DEVICE_INTERLOCK`; this device gates **`ARM` only** on a held record and never emits that reason, because which operations a record prevents is catalogue data and no catalogue is published (§10). The refusal shape itself is exactly what the firearm run captured |
+| `<svg>/18-request-refused-by-an-inhibition.svg` | the diagram refuses an **`ACTIVATE`** under `reason=DEVICE_INTERLOCK`; this device gates **`ARM` only** on a held record and never emits that reason, because which operations a record prevents is catalogue data and the served catalogue carries no `prevents` list (§10). The refusal shape itself is exactly what the firearm run captured |
 | `<svg>/10-monitoring.svg` | the diagram keeps `availability=AVAILABLE` with `health=DEGRADED` and streams a 500 ms measurement; this device reports `avail=UNAVAILABLE` throughout a fault |
 | `<svg>/39-cancel-not-decided-in-time.svg` | the refusal at the declared bound needs the row's `cancel_decision_usec` to run past `cancel_response_usec`, and no shipped row sets it, so the device answers as the cancel is processed and `CANCELLING` arrives at receipt. The bound and the late decision are proven at the seam (`cancellation_bound`) |
 | `<svg>/40-cancelling-a-non-cancellable-action.svg` | the answer matches — a cancel naming a Function that declares no bound returns that run's current stage with `UNSUPPORTED` (§7) — but only bomb `command-detonate` declares a bound at all, so every other Function on every row takes this branch |
@@ -1185,8 +1226,8 @@ files are tracked.
 
 **Not implemented here** — a client must not wait for any of these: `<svg>/02-…` and
 `<svg>/03-…` (router and gateway: this is one manager, no trust list); `<svg>/08-…` (the client
-finds the gap in a wildcard answer by comparing against the catalogue inventory, and no catalogue
-is published); `<svg>/12-payload-event.svg` (events absent); `<svg>/20-…`, `<svg>/21-…`,
+finds the gap in a wildcard answer by comparing against the catalogue inventory — the inventory
+is served now (issue #35), this gap-finding exchange is not); `<svg>/12-payload-event.svg` (events absent); `<svg>/20-…`, `<svg>/21-…`,
 `<svg>/38-…`, `<svg>/41-…` and `<svg>/42-…` (multi-Client pre-emption and the cancellation
 nuances past the bound: an accepted `ARM` and an accepted `RUN_SELF_TEST` both complete at once,
 so neither is ever outstanding to be disarmed or cancelled, and one Client on the bench link has

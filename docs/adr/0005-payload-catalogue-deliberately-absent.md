@@ -1,7 +1,7 @@
 # 0005 — The payload catalogue is deliberately absent
 
 Date: 2026-12-02
-Status: accepted
+Status: accepted; superseded in part on 2026-12-07 (issue #35) — see Update
 
 ## Context
 
@@ -47,3 +47,27 @@ fallback:
 - A runtime switch for the catalogue mode in this image. The spec keeps the catalogue mode
   a runtime switch so file transfer can be added additively; no such switch exists in this
   image yet, so the change is additive but still a code change.
+
+## Update — 2026-12-07 (issue #35)
+
+The first follow-on item, "a read-only file transfer server", has landed, and with it the
+catalogue itself. What changed:
+
+- The manager now serves two generated JSON documents over a read-only File Transfer
+  subset (`OpenFileRO`, `ReadFile`, `BurstReadFile`, `CalcFileCRC32`, `TerminateSession`,
+  `ResetSessions`; everything else is NAK'd `UnknownCommand`): the general metadata file
+  `COMPONENT.metadata` and the catalogue `payload_catalogue.json`.
+- `REQUEST_MESSAGE` for `COMPONENT_METADATA` is answered with the general file's URI and
+  CRC32, so the exchange named in Context now exists.
+- `PAYLOAD_CATALOGUE_STATUS` now answers `catalogue_state` = `AVAILABLE` with
+  `catalogue_revision` 1 and the document's CRC32, and a solicited status echoes the
+  correlation key from command parameters 4 and 5. A streamed or startup status carries 0
+  there, as before.
+- The document is generated from the build row's own data at init and byte-stable for the
+  manager epoch, so a Client may cache by CRC.
+
+What this forecloses that still stands: the manifest digest is still unfilled, the served
+document carries no `prevents` lists or cancel-response declarations, there is still no
+runtime switch, and the `PAYLOAD_INFO` fallback remains the documented path — a Client that
+never opens an FTP session sees exactly the wire this ADR described. The ICD (issue #35's
+amendments to §4–§6, §10, §11, §14, §15, §17–§19) is current; the text above is history.
