@@ -17,7 +17,8 @@ def _repo_root(start=None):
     """
     current = os.path.abspath(start or os.path.dirname(__file__))
     while True:
-        if os.path.isdir(os.path.join(current, ".git")):
+        # exists, not isdir: a linked worktree's .git is a file.
+        if os.path.exists(os.path.join(current, ".git")):
             return current
         parent = os.path.dirname(current)
         if parent == current:
