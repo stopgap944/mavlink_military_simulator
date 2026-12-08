@@ -76,8 +76,8 @@ Every `PAYLOAD_STATE` rule the drive offered was refused - `COMMAND_ACK` for
 `MAV_CMD_SET_MESSAGE_INTERVAL` with `result=1`
 (`MAV_RESULT_TEMPORARILY_REJECTED`) at 50 Hz, at 25 Hz and at 10 Hz - on this
 boot and on the boot after a manager restart. The rule the dialect allows for a
-whole message kind (payload 0, function 0) would not install at any rung of the
-ladder. Filed rather than worked around; see *Open*.
+whole message kind (payload 0, function 0) would not install at any rung the
+drive pressed. Filed rather than worked around; see *Open*.
 
 Cadence was still measured, from what the device sent on its own:
 
