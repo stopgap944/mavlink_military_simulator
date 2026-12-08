@@ -52,7 +52,10 @@ $(DIALECT_FLAG):
 
 test: $(DIALECT_FLAG)
 	cmake -S $(FW_DIR)/tests -B $(BUILD_ROOT)/host-test
-	cmake --build $(BUILD_ROOT)/host-test
+	# --clean-first rebuilds every suite from the tree: an incremental rebuild
+	# can judge a hand-restored file no newer than the object just written and
+	# leave ctest grading the old binary (issue #47).
+	cmake --build $(BUILD_ROOT)/host-test --clean-first
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
 
 # One venv, pinned by client_simulator/requirements.txt; the interpreter the
