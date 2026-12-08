@@ -35,6 +35,7 @@ set(PGM_TEST_SUITES
   control_refused
   invalid_target_refused
   request_freshness_refused
+  generic_structure_refused
   indefinite_never_completes
   self_activating_function
   ftp_catalogue
