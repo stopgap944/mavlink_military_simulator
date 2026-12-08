@@ -1,0 +1,55 @@
+discovery rung 1: PAYLOAD_INFO answered the wildcard request
+payload 12 function 1  dropper/release  type=502 caps=511 pat=51 epoch=1 descriptor=1
+payload 12 function 2  dropper/marker-light  type=800 caps=412 pat=85 epoch=1 descriptor=1
+payload 12 function 3  dropper/grapple  type=500 caps=408 pat=60 epoch=1 descriptor=1
+selected payload 12 function 1  dropper/release  epoch 1
+key legend
+  1-9   select a Function row - digits select and do nothing else
+  0     select the tenth Function row
+  p     cycle the Payloads that have answered
+  A     arm the selected Function
+  T     activate the selected Function
+  D     deactivate the selected Function
+  S     disarm the selected Function
+  X     cancel the running request
+  z     replay the last operation naming Instance epoch zero
+  n     replay the last operation on a Payload that cannot exist
+  r     cycle the periodic state rate through 50, 25, 10, 1 hertz
+  -i    toggle the PAYLOAD_INFO Stream rule and its panel
+  -r    toggle the PAYLOAD_RESOURCE Stream rule and its panel
+  -n    toggle the PAYLOAD_INHIBIT Stream rule and its panel
+  -m    toggle the PAYLOAD_MEASUREMENT Stream rule and its panel
+  d     re-discover the Payloads and Functions from the wire
+  f     freeze the display - the recording keeps running
+  t     re-request the clock offset at a moment you choose
+  q     end the run
+[H[2J[1;1H-- device panel ----------------------------------------------------------------[2;1Hdevice sys 2 comp 190  no heartbeat  LINK DOWN[3;1H-- Functions -------------------------------------------------------------------[4;1H>1 payload 12 function 1  dropper/release  never reported[5;1H 2 payload 12 function 2  dropper/marker-light  never reported[6;1H 3 payload 12 function 3  dropper/grapple  never reported[7;1H-- last exchange ---------------------------------------------------------------[8;1Hnothing sent yet[11;1H-- stream rates ----------------------------------------------------------------[12;1HPAYLOAD_STATE  no rule  delivered -  jitter -  n=0[13;1HPAYLOAD_RESOURCE  no rule  delivered -  jitter -  n=0[14;1HPAYLOAD_INHIBIT  no rule  delivered -  jitter -  n=1[15;1HPAYLOAD_MEASUREMENT  no rule  delivered -  jitter -  n=0[16;1H-- keys ------------------------------------------------------------------------[17;1Hdigits select   p cycle Payload   X cancel[18;1HA arm   T activate   D deactivate   S disarm[19;1Hz epoch 0   n bad Payload   r state rate   d re-discover[20;1H-i -r -n -m panels   f freeze   t timesync   q quit[21;1H-- exchange log ----------------------------------------------------------------clock: sending 8 TIMESYNC requests
+clock offset -1796746345890.848 ms, bound +/- 28.499 ms, spread 0.000 ms over 1 exchange (host-side)
+clock offset -1796746345890.848 ms, bound +/- 28.499 ms, spread 0.071 ms over 2 exchanges (host-side)
+clock offset -1796746345890.848 ms, bound +/- 28.499 ms, spread 0.071 ms over 3 exchanges (host-side)
+clock offset -1796746345890.848 ms, bound +/- 28.499 ms, spread 0.071 ms over 4 exchanges (host-side)
+clock offset -1796746345890.195 ms, bound +/- 28.451 ms, spread 0.167 ms over 5 exchanges (host-side)
+clock offset -1796746345890.238 ms, bound +/- 28.427 ms, spread 0.216 ms over 6 exchanges (host-side)
+clock offset -1796746345890.279 ms, bound +/- 28.402 ms, spread 0.264 ms over 7 exchanges (host-side)
+clock offset -1796746345890.315 ms, bound +/- 28.383 ms, spread 0.303 ms over 8 exchanges (host-side)
+[14;37H1.9 Hz  jitter -[14;55Hn=2[2;24Hheartbeat 0.1[2;38Hs old  LINK[2;50HUP[2;36H2[2;36H3[14;39H8[14;52H37.8 ms[14;61Hn=3[2;36H4[2;36H5[2;36H6[2;36H8[2;36H9[14;53H9[14;55H3[14;63H4[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3[14;52H47[14;55H9[14;63H5[2;36H4[2;36H5[2;36H6[2;36H8[2;36H9[14;55H7[14;63H6[2;34H1[2;36H0set state Stream rule to 50 Hz  interval 20000 us
+Stream rule PAYLOAD_STATE refused: TEMPORARILY_REJECTED - nothing changed on the device
+[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4[2;36H5[2;36H6[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4set state Stream rule to 25 Hz  interval 40000 us
+Stream rule PAYLOAD_STATE refused: TEMPORARILY_REJECTED - nothing changed on the device
+[2;36H5[2;36H6[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4[2;36H5[2;36H6[2;36H7[2;36H8set state Stream rule to 10 Hz  interval 100000 us
+Stream rule PAYLOAD_STATE refused: TEMPORARILY_REJECTED - nothing changed on the device
+[2;36H9[2;36H1[2;36H2[2;36H3[2;36H4[2;36H5[2;36H6[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3set state Stream rule to 1 Hz  interval 1000000 us
+[2;36H4[12;16Hinsta[12;22Hled 1 Hz  delivered - [12;45Hjitter[12;52H-[12;55Hn=0[16;1Hthe device tick caps one Function at about 10 Hz                                [17;1H-- keys ------------------------------------------------------------------------[18;1Hdigits[18;8Hsele[18;14H   p cycle P[18;27Hyload  [18;35HX[18;37Hcancel  [19;1HA[19;3Harm  [19;9HT[19;11Hactiv[19;17Hte   D deactiva[19;33He  [19;37HS disarm[19;46H           [20;1Hz epoch 0  [20;13Hn bad Payload   r[20;31Hstate rate  [20;44Hd[20;46Hre-d[20;51Hscover[21;2Hi[21;4H-r -n -m[21;13Hpanels   f freeze   t timesync   q quit                             [22;1H--[22;4Hexchange[22;13Hlog[22;17H----------------------------------------------------------------[2;36H5[2;36H6[2;36H7[2;36H8[2;36H9[2;36H1[2;36H2[2;36H3[2;36H4[4;44Hstate[4;50H0.0 s ago[5;49Hstate[5;55H0.0 s ago[6;44Hstate[6;50H0.0 s ago[12;57H3[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H8[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;34H0[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;52H9[5;57H9[6;52H9[2;36H4[4;52H0[5;57H0[6;52H0[12;42H4.6 Hz  jitter 860.8[12;63Hms[12;67Hn=6[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H8[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6clock offset -1796746345888.210 ms, bound +/- 26.014 ms, spread 0.000 ms over 1 exchange (host-side)
+[2;34H0[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;52H9[5;57H9[6;52H9[2;36H4[4;52H0[5;57H0[6;52H0[12;42H3[12;44H7[12;58H07[12;69H9[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H7[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;36H1[4;52H7[5;57H7[6;52H7[2;34H0[4;52H8[5;57H8[6;52H8[2;36H2[4;52H9[5;57H9[6;52H9[2;36H3[4;52H0[5;57H0[6;52H0[12;44H5[12;57H788[12;61H7[12;69H12[2;36H4[4;52H1[5;57H1[6;52H1[2;36H5[4;52H2[5;57H2[6;52H2[2;36H6[4;52H4[5;57H4[6;52H4[2;36H7[4;52H5[5;57H5[6;52H5[2;36H9[4;52H6[5;57H6[6;52H6[2;34H1[2;36H0[4;52H7[5;57H7[6;52H7[2;34H0[2;36H1[4;52H8[5;57H8[6;52H8[2;36H2[4;52H9[5;57H9[6;52H9[2;36H3[4;52H0[5;57H0[6;52H0[12;44H3[12;58H77[12;61H2[12;70H5[2;36H4[4;52H1[5;57H1[6;52H1[2;36H5[4;52H3[5;57H3[6;52H3[2;36H6[4;52H4[5;57H4[6;52H4[2;36H8[4;52H5[5;57H5[6;52H5[2;36H9[4;52H6[5;57H6[6;52H6[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;52H9[5;57H9[6;52H9[2;36H4[4;52H0[5;57H0[6;52H0[12;44H2[12;58H66[12;61H8[12;70H8[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H7[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;34H0[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;50H1[4;52H0[5;55H1[5;57H0[6;50H1[6;52H0[2;36H4[4;50H0[5;55H0[6;50H0[12;59H2[12;61H1[12;69H21[2;36H5[4;52H1[5;57H1[6;52H1[2;36H7[4;52H3[5;57H3[6;52H3[2;36H8[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;34H0[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;50H1[4;52H0[5;55H1[5;57H0[6;50H1[6;52H0[2;36H4[4;50H0[5;55H0[6;50H0[12;44H1[12;58H56[12;61H8[12;70H4[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H8[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;36H1[4;52H7[5;57H7[6;52H7[2;34H0[4;52H8[5;57H8[6;52H8[2;36H2[4;52H9[5;57H9[6;52H9[2;36H3[4;52H0[5;57H0[6;52H0[12;59H4[12;70H7[2;36H4[4;52H1[5;57H1[6;52H1[2;36H5[4;52H2[5;57H2[6;52H2[2;36H6[4;52H4[5;57H4[6;52H4[2;36H8[4;52H5[5;57H5[6;52H5[2;36H9[4;52H6[5;57H6[6;52H6[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;52H9[5;57H9[6;52H9[2;36H4[4;52H0[5;57H0[6;52H0[12;59H1[12;61H4[12;69H30[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H2[5;57H2[6;52H2[2;36H8[4;52H4[5;57H4[6;52H4[2;36H9[4;52H5[5;57H5[6;52H5[2;34H1[2;36H0[4;52H6[5;57H6[6;52H6[2;34H0[2;36H1[4;52H7[5;57H7[6;52H7[2;36H2[4;52H8[5;57H8[6;52H8[2;36H3[4;52H9[5;57H9[6;52H9[2;36H4[4;52H0[5;57H0[6;52H0[12;44H0[12;58H48[12;61H6[12;70H3[2;36H5[4;52H1[5;57H1[6;52H1[2;36H6[4;52H3[5;57H3[6;52H3[2;36H8[4;52H4[5;57H4[6;52H4remove Stream rule PAYLOAD_STATE before leaving the Bench link
+message kinds seen (count):
+  PAYLOAD_STATE             33
+  HEARTBEAT                 18
+  TIMESYNC                  9
+  COMMAND_ACK               7
+  CURRENT_EVENT_SEQUENCE    7
+  PAYLOAD_INHIBIT           6
+  PAYLOAD_INFO              3
+  COMPONENT_METADATA        1
+  PAYLOAD_CATALOGUE_STATUS  1
+run summary: 5 key presses, 0 operations sent, 85 frames seen from sys 2 comp 190, clock offset -1796746345888.210 ms, bound +/- 26.014 ms (host-side)
+records: /Users/user/Documents/evan_projects/teensy_mavlink/docs/evidence/client-sim/live-dropper-2026-12-08-witnessB-1hz-rung

@@ -1,0 +1,47 @@
+discovery rung 1: PAYLOAD_INFO answered the wildcard request
+payload 12 function 1  dropper/release  type=502 caps=511 pat=51 epoch=1 descriptor=1
+payload 12 function 2  dropper/marker-light  type=800 caps=412 pat=85 epoch=1 descriptor=1
+payload 12 function 3  dropper/grapple  type=500 caps=408 pat=60 epoch=1 descriptor=1
+selected payload 12 function 1  dropper/release  epoch 1
+key legend
+  1-9   select a Function row - digits select and do nothing else
+  0     select the tenth Function row
+  p     cycle the Payloads that have answered
+  A     arm the selected Function
+  T     activate the selected Function
+  D     deactivate the selected Function
+  S     disarm the selected Function
+  X     cancel the running request
+  z     replay the last operation naming Instance epoch zero
+  n     replay the last operation on a Payload that cannot exist
+  r     cycle the periodic state rate through 50, 25, 10, 1 hertz
+  -i    toggle the PAYLOAD_INFO Stream rule and its panel
+  -r    toggle the PAYLOAD_RESOURCE Stream rule and its panel
+  -n    toggle the PAYLOAD_INHIBIT Stream rule and its panel
+  -m    toggle the PAYLOAD_MEASUREMENT Stream rule and its panel
+  d     re-discover the Payloads and Functions from the wire
+  f     freeze the display - the recording keeps running
+  t     re-request the clock offset at a moment you choose
+  q     end the run
+clock: sending 8 TIMESYNC requests
+clock offset -1796746345862.627 ms, bound +/- 0.804 ms, spread 0.000 ms over 1 exchange (host-side)
+clock offset -1796746345862.627 ms, bound +/- 0.804 ms, spread 0.042 ms over 2 exchanges (host-side)
+clock offset -1796746345862.627 ms, bound +/- 0.804 ms, spread 0.042 ms over 3 exchanges (host-side)
+clock offset -1796746345862.926 ms, bound +/- 0.765 ms, spread 0.120 ms over 4 exchanges (host-side)
+clock offset -1796746345862.969 ms, bound +/- 0.741 ms, spread 0.170 ms over 5 exchanges (host-side)
+clock offset -1796746345863.008 ms, bound +/- 0.719 ms, spread 0.214 ms over 6 exchanges (host-side)
+clock offset -1796746345863.073 ms, bound +/- 0.668 ms, spread 0.315 ms over 7 exchanges (host-side)
+clock offset -1796746345863.118 ms, bound +/- 0.637 ms, spread 0.377 ms over 8 exchanges (host-side)
+message kinds seen (count):
+  TIMESYNC                  8
+  COMMAND_ACK               3
+  PAYLOAD_INFO              3
+  COMPONENT_METADATA        1
+  PAYLOAD_CATALOGUE_STATUS  1
+  PAYLOAD_INHIBIT           1
+run summary: 0 key presses, 0 operations sent, 17 frames seen from sys 2 comp 190, clock offset -1796746345863.118 ms, bound +/- 0.637 ms (host-side)
+records: /Users/user/Documents/evan_projects/teensy_mavlink/docs/evidence/client-sim/live-dropper-2026-12-08-witnessA-open1
+startup assertion link: held - device sys 2 comp 190 answered
+startup assertion clock-echo: held - 8 replies echoed a marker this Client asked
+startup assertion clock-target: held - 8 answers named requester sys 1 comp 1
+== startup complete: 3 assertions held
