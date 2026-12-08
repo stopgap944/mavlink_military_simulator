@@ -28,8 +28,12 @@
  * completion tick can carry a status, a change-driven state report, every
  * inhibit copy the payload opens, the renewal duty for every Function and
  * the scheduled rule reports for one tick on top. A capacity, not a
- * contract: a bigger table can raise it further. */
+ * contract: a bigger table can raise it further, and a small-RAM board
+ * lowers it at compile time (-DPM_MAX_EMIT, see the application
+ * CMakeLists); overflow drops the emit and the next tick owes it. */
+#ifndef PM_MAX_EMIT
 #define PM_MAX_EMIT 24
+#endif
 #define PM_MAX_STREAM_RULES 8
 /* Recent operation requests held so that a repeat under the recorded key is
  * answered from the record — the recorded final stage and result of a finished
@@ -39,8 +43,12 @@
  * outstanding and recently finished at once, so a resend sent to recover a
  * lost final status still finds its outcome; the slot is reused round-robin
  * once it wraps and the overwritten key moves to the released-key store. A
- * capacity, not a protocol contract (Repeated Requests and Records). */
+ * capacity, not a protocol contract (Repeated Requests and Records), and a
+ * small-RAM board lowers it at compile time (-DPM_MAX_OPERATION_RECORDS,
+ * see the application CMakeLists). */
+#ifndef PM_MAX_OPERATION_RECORDS
 #define PM_MAX_OPERATION_RECORDS 16
+#endif
 /* Keys whose record the round-robin store has overwritten to make room. The
  * key is still recognised, so a repeat under it is not run as a new request,
  * but its outcome is no longer held and the repeat answers UNKNOWN +
@@ -67,8 +75,12 @@
  * recently sent events, so that they can be re-sent if requested" (Sending
  * Events). shortcut: the last 8 events are held, upgrade when a Client's
  * recovery window can span more than 8 bound events — the rows fire on run
- * completions and fault raise/clear, far slower than any such window. */
+ * completions and fault raise/clear, far slower than any such window.
+ * A small-RAM board lowers it at compile time (-DPM_EVENT_RING, see the
+ * application CMakeLists). */
+#ifndef PM_EVENT_RING
 #define PM_EVENT_RING 8
+#endif
 /* The Events interface's regular broadcast of the latest sequence number,
  * "nominally every 3 seconds" (Sending Events), so a receiver detects lost
  * events even while no new event is sent. */

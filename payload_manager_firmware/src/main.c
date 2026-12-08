@@ -22,7 +22,14 @@ struct rx_block {
     uint8_t data[CHUNK];
 };
 
-K_MEM_SLAB_DEFINE(rx_slab, sizeof(struct rx_block), 32, 4);
+/* The rx queue depth: 32 covers a Teensy's USB backlog; the Nucleo-F103RB
+ * passes -DPGM_RX_SLAB_BLOCKS=8 to fit its 20 KB of RAM (see the
+ * application CMakeLists). Overflow of the full queue is already handled
+ * in uart_cb by draining to a scratch buffer. */
+#ifndef PGM_RX_SLAB_BLOCKS
+#define PGM_RX_SLAB_BLOCKS 32
+#endif
+K_MEM_SLAB_DEFINE(rx_slab, sizeof(struct rx_block), PGM_RX_SLAB_BLOCKS, 4);
 K_FIFO_DEFINE(rx_fifo);
 
 static const struct device *const mav_uart = DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
