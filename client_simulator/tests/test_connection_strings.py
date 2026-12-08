@@ -6,6 +6,7 @@ with nothing named keeps the serial node auto-discovery and the held
 port message naming the capture harness.
 """
 import io
+import tempfile
 import unittest
 
 from bench_client import client_sim
@@ -101,8 +102,11 @@ class TheCommandLine(unittest.TestCase):
                                             function_label=b"release")),
                    None]
         out = io.StringIO()
-        status = client_sim.main(["udp:14550", "--interactive"], out=out,
-                                 link=FakeLink(inbound), keys=["q"])
+        with tempfile.TemporaryDirectory() as run_dir:
+            status = client_sim.main(["udp:14550", "--interactive",
+                                      "--run-dir", run_dir],
+                                     out=out, link=FakeLink(inbound),
+                                     keys=["q"])
         self.assertEqual(status, 0)
         self.assertIn("run summary:", out.getvalue())
 

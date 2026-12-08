@@ -21,6 +21,16 @@ class EvidenceRoot(unittest.TestCase):
         self.assertTrue(root.endswith(os.path.join("docs", "evidence",
                                                    "client-sim")), root)
 
+    def test_a_linked_worktree_counts_as_the_repository(self):
+        # A linked worktree's .git is a file naming the real gitdir, and a
+        # run from one still belongs under that tree's evidence convention.
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, ".git"), "w") as handle:
+                handle.write("gitdir: /elsewhere/.git/worktrees/tree\n")
+            inside = os.path.join(tmp, "client_simulator", "src")
+            os.makedirs(inside)
+            self.assertEqual(recording._repo_root(inside), tmp)
+
     def test_a_default_run_dir_does_not_follow_the_working_directory(self):
         previous = os.getcwd()
         with tempfile.TemporaryDirectory() as elsewhere:

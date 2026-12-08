@@ -24,9 +24,12 @@ def exploding_opener(port, baud):
 
 
 def main_run(argv, inbound=(), **kwargs):
+    # The suite is not a bench run: hand the recorder a directory so its
+    # default never stamps the tracked evidence tree (issue #46).
     out = io.StringIO()
-    status = client_sim.main(argv, out=out, link=FakeLink(list(inbound)),
-                             **kwargs)
+    with tempfile.TemporaryDirectory() as run_dir:
+        status = client_sim.main(argv + ["--run-dir", run_dir], out=out,
+                                 link=FakeLink(list(inbound)), **kwargs)
     return status, out.getvalue()
 
 
