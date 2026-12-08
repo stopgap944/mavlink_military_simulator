@@ -73,7 +73,8 @@ void uart_cb(const struct device *dev, void *user_data) {
  * whose bytes the Client records as unread on every open. With no reader
  * there is nothing to queue for, so the emit is dropped instead — the
  * link-loss record already says the link was down, and a Client arriving
- * after boot pulls the catalogue itself. A driver with no line state to
+ * after boot pulls the catalogue itself; bytes already in the ring when the
+ * host lets go still greet the next opener. A driver with no line state to
  * report (the Nucleo's real UART) is written to as before, as in
  * report_link_observation below. */
 static void transmit_emit(struct pm_emit *out)
