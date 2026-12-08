@@ -642,7 +642,39 @@ guide summarises. The post-pass scripts are `bench_capture_base.py` and its thre
 `docs/evidence/payload-protocol-conformance/`; they read the durations out of the payload table, so a
 changed duration moves what they expect instead of falsifying the claim.
 
-## 16. The checklist
+## 16. The bench client's panel at its pinned size
+
+**The size is 60 columns by 14 rows.** The bench client lays its fixed-region panel out in whatever
+terminal it is opened in, and the size the interactive panel's tests hold it to is **60 x 14** —
+`client_simulator/tests/test_interactive_run_draws_the_interface.py` draws the run at that size and
+pins what the log keeps of it, `client_simulator/tests/test_key_legend_on_screen.py` pins that the
+key legend does not fit it. No prose said either thing before this section.
+
+**What 60 x 14 promises** is the four fixed regions — device panel, Function table, last exchange,
+stream rates — and whatever the exchange log can keep of the rows left over. At that size the log
+keeps one row, its own title row, and loses even that once a state rate is installed and the rates
+region adds the device's own bound row.
+
+**The key legend is the region 60 x 14 does not promise.** The legend is a soft region: drawn whole
+or not at all, so the tool drops it in silence rather than squeeze the log out from under the
+operator. It wants five rows, and 60 columns do not have five to spare until the terminal is 18 rows
+tall on a single-Function catalogue — 19 once a state rate is installed, and later still on a device
+advertising more Functions. An operator on the pinned size reads the keys here instead:
+
+```
+digits select   p cycle Payload   X cancel
+A arm   T activate   D deactivate   S disarm
+z epoch 0   n bad Payload   r state rate   d re-discover
+-i -r -n -m panels   f freeze   t timesync   q quit
+```
+
+**Those are the panel's own four rows** — what `legend_rows()` in
+`client_simulator/src/bench_client/keymap.py` hands the screen when the screen has room for them,
+copied here so a 60 x 14 operator has the keys written down somewhere. The offline self-check
+(`--check`) proves the legend the tool prints covers every key the map holds; this page is a copy of
+those rows, so a key added to the map means a line added here too.
+
+## 17. The checklist
 
 1. Generate the dialect from the pin; do not hardcode ids or `crc_extra`.
 2. Assert DTR, then drain the backlog burst before measuring any rate.
