@@ -415,10 +415,10 @@ static void test_repeat_with_different_input_is_unknown_duplicate(void)
     struct pm_emit out;
     pm_setup();
 
-    /* A generic action carries no declared input, so the input is inert to the
-     * operation (this manager runs the ARM and completes it) but the record
-     * still keeps it: a resend with the same input replays the recorded outcome,
-     * not a duplicate. */
+    /* A generic operation carrying input is refused INVALID_INPUT at step 6
+     * (issue #48), but the record still keeps the input it carried: a resend
+     * with the same input replays the recorded refusal, a resend with
+     * different input is the duplicate. */
     inject_request_full(PAYLOAD_OPERATION_ARM, 1, 143, 55, pm.instance_epoch,
                         1000, 2, (const uint8_t *) "{}", 2000000ULL, &out);
 
@@ -427,8 +427,8 @@ static void test_repeat_with_different_input_is_unknown_duplicate(void)
                         1000, 2, (const uint8_t *) "{}", 2000050ULL, &out);
     mavlink_payload_operation_status_t s;
     CHECK(find_status(&out, 143, &s));
-    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_COMPLETED);
-    CHECK(s.result == PAYLOAD_OPERATION_RESULT_SUCCESS);
+    CHECK(s.stage == PAYLOAD_OPERATION_STAGE_REJECTED);
+    CHECK(s.result == PAYLOAD_OPERATION_RESULT_INVALID_INPUT);
 
     memset(&out, 0, sizeof(out));
     inject_request_full(PAYLOAD_OPERATION_ARM, 1, 143, 55, pm.instance_epoch,

@@ -4241,6 +4241,31 @@ static void handle_operation_request(struct payload_manager *pm,
          * exists at all. The refusal executes nothing. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = p.structure_result;
+    } else if (needed != 0 && (req.profile_version != 0 || req.action_id != 0 ||
+                               req.property_id != 0 || req.binding_id != 0)) {
+        /* Processing Order step 6 for a generic operation (issue #48): "A
+         * generic operation needs only PAYLOAD_INFO: operation names it, and
+         * the profile fields are zero" (§ Operations) — one carrying a
+         * nonzero profile_version, action_id, property_id or binding_id
+         * claims a profile entry its operation never invoked, and step 6
+         * condemns it `UNKNOWN_ACTION`, at the same place in the chain as
+         * the malformed PROFILE request's shape: before the target half of
+         * step 6 or step 7 reads whether the Function exists at all. A stop
+         * carries no exception here — § Stops excepts it at steps 8 and 9,
+         * not at the shape check. The refusal executes nothing and the
+         * record claimed above holds it. needed != 0 keeps the check on
+         * recognised generic operations: NONE answered above, PROFILE is
+         * condemned by its own shape, and an unrecognised operation keeps
+         * step 6's first answer, UNSUPPORTED, whatever ids it carries. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_UNKNOWN_ACTION;
+    } else if (needed != 0 && req.input_len != 0) {
+        /* Step 6's other generic half: input belongs to a profile action,
+         * so a generic request carries none — "`INVALID_INPUT` when
+         * `input_len` is nonzero". An empty object is two bytes, not zero,
+         * so even "{}" at a generic operation is a refusal. */
+        stage = PAYLOAD_OPERATION_STAGE_REJECTED;
+        result = PAYLOAD_OPERATION_RESULT_INVALID_INPUT;
     } else if (req.payload_id == 0 || req.payload_id != pm->cfg->payload_id ||
                req.function_id == 0 || fn_index < 0) {
         /* Processing Order steps 6 and 7: "Any other structurally invalid
@@ -4322,8 +4347,9 @@ static void handle_operation_request(struct payload_manager *pm,
          * the profile that declares the requested action or property is
          * compared in the same breath (classify computed both halves).
          * A generic request's descriptor_revision stays unchecked here —
-         * that half of #31's step-6/step-10 note is #48's, and the generic
-         * suites prove this change left them alone. */
+         * that half is still #3's decision — #48's gate is step 6's
+         * structure fields alone — and the generic suites prove this change
+         * left them alone. */
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_PROFILE_MISMATCH;
     } else if (!p.is_profile &&
