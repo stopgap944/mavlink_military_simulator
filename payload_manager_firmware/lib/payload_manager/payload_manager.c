@@ -1348,6 +1348,13 @@ static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id
 {
     emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
 
+    /* A change is an observation of the record like any other: set its bit
+     * beside the Renewal duty's, so a PAYLOAD_INHIBIT rule due on this same
+     * tick takes this copy as its scheduled observation instead of putting
+     * a second one on the wire (issue #45). */
+    pm->reported_inhibit_mask |=
+        (uint8_t)(1u << inhibit_index_of(inhibit_id));
+
     /* Every change to a record re-anchors its renewal duty, exactly as a
      * state change re-anchors its Function's: open while the record is held,
      * and for the same tail after it clears, so a Client that missed the
@@ -1366,10 +1373,10 @@ static void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id
  * matches the selectors — the shared shape of a scheduled pass and of a one-shot
  * pull. A record never raised is absent rather than reported as CLEAR, so a
  * Client learns nothing about a condition the payload never had. The walk
- * follows the descriptor table, so the records report in table order. Inside a
- * scheduled pass a record the Renewal duty just renewed is skipped, as §10
- * records for PAYLOAD_STATE; a one-shot pull is not a pass and always gets its
- * own observation. */
+ * follows the descriptor table, so the records report in table order. Inside
+ * a scheduled pass a record already sent this tick — by the Renewal duty or
+ * by a change — is skipped, as §10 records for PAYLOAD_STATE; a one-shot pull
+ * is not a pass and always gets its own observation. */
 static void emit_raised_inhibit_reports(struct payload_manager *pm,
                                        uint16_t function_selector,
                                        uint16_t record_selector,
@@ -1381,8 +1388,8 @@ static void emit_raised_inhibit_reports(struct payload_manager *pm,
                               pm_inhibit_descriptors[i].inhibit_id)) {
             continue;
         }
-        if (pm->pass_rule != NULL && ((pm->renewed_inhibit_mask >> i) & 1u) != 0) {
-            continue; /* the renewal already sent this record this tick */
+        if (pm->pass_rule != NULL && ((pm->reported_inhibit_mask >> i) & 1u) != 0) {
+            continue; /* a renewal or change already sent this record */
         }
         emit_inhibit_reports_filtered(pm,
                                       pm_inhibit_descriptors[i].inhibit_id,
@@ -3366,6 +3373,9 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
                           struct pm_emit *out)
 {
     out->count = 0;
+    /* Cleared at the top of every tick; the change reports below set their
+     * records' bits as they go out, and the Renewal duty adds to the mask. */
+    pm->reported_inhibit_mask = 0;
     pm_refresh_signing_clock(pm, now_usec);
     pm_refresh_replenishment(pm, now_usec);
 
@@ -3404,9 +3414,10 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
     close_safe_separation(pm, now_usec, out);
     reported_mask |= emit_renewals(pm, now_usec, out);
     /* The inhibit records renew on the same duty and the same reserve, and
-     * the mask is reassigned every tick, so a tick that renewed nothing
-     * cannot leave a stale bit for the scheduled pass below. */
-    pm->renewed_inhibit_mask = emit_inhibit_renewals(pm, now_usec, out);
+     * their bits join the ones the change reports above set, so a due rule
+     * takes whichever copy went out first; a tick that sent neither leaves
+     * the mask clear for the scheduled pass below. */
+    pm->reported_inhibit_mask |= emit_inhibit_renewals(pm, now_usec, out);
 
     /* Capacity is checked against the configured numbers on every tick, so
      * a fall in the row's budget suspends on this tick and a recovery

@@ -758,12 +758,13 @@ struct payload_manager {
      * report route puts a matched record on the wire only for the one rule
      * that schedules it. */
     const struct pm_stream_rule *pass_rule;
-    /* Which inhibit records the Renewal duty renewed this tick, one bit per
-     * enum pm_inhibit_index. Reassigned on every tick, so a stale bit cannot
-     * outlive the tick that set it; read only inside a scheduled pass, where
-     * a due PAYLOAD_INHIBIT rule takes the renewal's copy as its scheduled
-     * observation, as §10 records for PAYLOAD_STATE. */
-    uint8_t renewed_inhibit_mask;
+    /* Which inhibit records already went out this tick — renewed by the
+     * Renewal duty or reported by a change — one bit per
+     * enum pm_inhibit_index. Cleared at the top of every tick, so a stale
+     * bit cannot outlive the tick that set it; read only inside a scheduled
+     * pass, where a due PAYLOAD_INHIBIT rule takes that copy as its
+     * scheduled observation, as §10 records for PAYLOAD_STATE. */
+    uint8_t reported_inhibit_mask;
     /* Operator control (development.xml CONTROL_STATUS), applied at step 5 of
      * the Processing Order (§ Operator Control). military.xml includes only
      * common.xml, so CONTROL_STATUS is not in this build's generated dialect

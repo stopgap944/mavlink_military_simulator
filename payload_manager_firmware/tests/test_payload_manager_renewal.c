@@ -501,6 +501,47 @@ static void test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy(void)
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
 }
 
+/* A change-driven close landing on the tick a PAYLOAD_INHIBIT rule is due is
+ * answered the same way as the renewal's collision: the rule takes the
+ * change's copy as its scheduled observation, one report on the wire (the
+ * window closing on a due tick put two pairs there before, issue #45). */
+static void test_inhibit_close_and_scheduled_rule_collide_into_one_copy(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.safe_separation_duration_usec = 2000000u;
+    payload_manager_init(&pm, &cfg);
+
+    /* A wildcard rule whose rhythm meets the window's close exactly: the
+     * window opens at the 1100000 Activation and ends at 3100000, and the
+     * rule, installed at 1000000 on a 700 ms cadence, is due again at the
+     * 3100001 tick that closes it. */
+    inject_set_interval(MAVLINK_MSG_ID_PAYLOAD_INHIBIT, 700000.0f, 0, 0,
+                        1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 381, TEST_RENEWAL_SESSION, 1000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 382, TEST_RENEWAL_SESSION, 1100000ULL, &out);
+
+    /* The tick before the collision: a renewal answers the rule, one copy. */
+    payload_manager_tick(&pm, 2400000ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 2);
+    mavlink_payload_inhibit_t before;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &before));
+
+    /* Close and due rule on one tick: two frames, not four, and the one
+     * fresh observation reads CLEAR with the next sequence number. */
+    payload_manager_tick(&pm, 3100001ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 2);
+    mavlink_payload_inhibit_t closed;
+    CHECK(find_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, &closed));
+    CHECK(closed.inhibit_state == PAYLOAD_INHIBIT_STATE_CLEAR);
+    CHECK(closed.report_sequence == before.report_sequence + 1);
+
+    /* The rule's rhythm carries on: the next due tick meets a tail renewal
+     * and still puts one copy out. */
+    payload_manager_tick(&pm, 3800001ULL, &out);
+    CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 2);
+}
+
 /* A row that declares no validity period must not switch the record's duty
  * off: the cadence comes from the shortest REAL validity period among the
  * Functions that file the record, not from the shortest number in the table.
@@ -534,6 +575,7 @@ int main(void)
     test_held_window_renews_with_no_rule_installed();
     test_inhibit_renewal_carries_full_change_report_content();
     test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy();
+    test_inhibit_close_and_scheduled_rule_collide_into_one_copy();
     test_a_zero_validity_row_does_not_switch_the_duty_off();
 
     if (g_failures == 0) {
