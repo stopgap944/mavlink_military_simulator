@@ -71,6 +71,13 @@ The direct USB connection between this Payload Manager and one Client, with no r
 in between.
 _Avoid_: serial link, console
 
+**Host-side**:
+The label on every timing number the Bench Client prints or records — `clock` values, fields
+like `command_to_ack_host_usec`, the `ms host-side` figures on its lines: timed on the clock of
+the machine running the Client, never on the device's own clock. The machine is the host in this
+label; the component on it is the Client.
+_Avoid_: client-side, device clock (for these numbers)
+
 **Activation**:
 One discrete action of a Function, requested with `ACTIVATE`. On a single-use or multiple-use
 Function it is the activation, not the arming, that spends a unit.
