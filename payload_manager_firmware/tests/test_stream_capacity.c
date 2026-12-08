@@ -411,6 +411,56 @@ static void test_one_shot_pull_is_answered_from_spare_budget_not_the_reserve(voi
     CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 2);
 }
 
+/* Issue #37, resolved against the shipped rows rather than a re-tuned
+ * bomb: the dropper row carries a 6 frame/s periodic budget (ICD §3 —
+ * 200 fps is the bomb and firearm rows) so the runtime suspension stays
+ * reachable on the bench, and a wildcard is charged the row's inventory
+ * of 4 records per record type. A wildcard PAYLOAD_STATE rule is
+ * therefore charged 4 x its rate — 200, 100 and 40 frame/s at 50, 25 and
+ * 10 Hz — against those 6, so every fast rung of the Bench Client's
+ * state ladder is refused by the budget before any rule is installed.
+ * The refusal is not a Function selector the State report demands (the
+ * wildcard is a valid shape at every level, §6) and it is a bare
+ * COMMAND_ACK — rule commands answer on the ack; only operation requests
+ * answer with PAYLOAD_OPERATION_STATUS. */
+static void test_dropper_row_wildcard_state_rule_is_budgeted_per_row(void)
+{
+    struct pm_emit out;
+
+    cfg = pm_config_dropper;
+    payload_manager_init(&pm, &cfg);
+
+    /* The refused rungs, exactly as the live bench saw them. */
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 20000.0f,
+                                  0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(out.count == 1); /* the ack is the whole answer, no status rides it */
+    CHECK(ack_of(&out).result == MAV_RESULT_TEMPORARILY_REJECTED);
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 40000.0f,
+                                  0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_TEMPORARILY_REJECTED);
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 100000.0f,
+                                  0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_TEMPORARILY_REJECTED);
+
+    /* The ladder's 1 Hz rung fits the same budget — 4 records x 1 frame/s
+     * = 4 <= 6 — and installs across every Function: three copies one
+     * interval after the install. */
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 1000000.0f,
+                                  0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+    payload_manager_tick(&pm, 2000000ULL, &out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_STATE) == 3);
+
+    /* The 200 frame/s the live report read as "plenty of room" is the
+     * bomb row's own budget: the same 50 Hz wildcard fits it to the
+     * frame — 4 records x 50 = 200. */
+    cfg = pm_config_bomb;
+    payload_manager_init(&pm, &cfg);
+    inject_set_interval_selectors(MAVLINK_MSG_ID_PAYLOAD_STATE, 20000.0f,
+                                  0.0f, 0.0f, 0.0f, 1000000ULL, &out);
+    CHECK(ack_of(&out).result == MAV_RESULT_ACCEPTED);
+}
+
 int main(void)
 {
     test_over_budget_interval_is_temporarily_rejected_and_rules_unchanged();
@@ -423,6 +473,7 @@ int main(void)
     test_capacity_status_text_is_rate_limited();
     test_renewals_continue_while_a_rule_is_suspended();
     test_one_shot_pull_is_answered_from_spare_budget_not_the_reserve();
+    test_dropper_row_wildcard_state_rule_is_budgeted_per_row();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");

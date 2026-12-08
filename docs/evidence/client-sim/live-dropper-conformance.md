@@ -123,3 +123,19 @@ the device had not been asked with before.
   proven at the seam.
 - **`TIMESYNC` direction.** The firmware's convention is still the reverse of
   `common.xml`; issue #4 stands and this run changed nothing there.
+
+## 7. Open, answered: the wildcard PAYLOAD_STATE refusals (issue #37)
+
+The refusals are the dropper row's budget, read correctly. The row ships
+`bench_link_periodic_budget_fps` 6, not the 200 fps of the bomb and firearm
+rows (ICD §3), so the runtime suspension stays reachable on the bench, and a
+wildcard is charged the row's inventory of 4 records per record type. A
+wildcard `PAYLOAD_STATE` rule is therefore charged 4 x its rate - 200, 100
+and 40 frames/s at the drive's 50, 25 and 10 Hz rungs - against those 6, and
+is refused before any rule exists to load the schedule. The wildcard is a
+valid shape for `PAYLOAD_STATE` (0 is the wildcard at every selector level,
+ICD §6); the ladder's 1 Hz rung - 4 records x 1 frame/s = 4 - fits and
+installs across every Function, which the live drive never pressed. And a
+bare `COMMAND_ACK` is the whole answer for cmd 511: rule commands answer on
+the ack, only operation requests answer with `PAYLOAD_OPERATION_STATUS`. The
+shipped rows now pin all of this in `test_stream_capacity.c`.
