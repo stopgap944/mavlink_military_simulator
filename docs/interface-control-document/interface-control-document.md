@@ -373,6 +373,10 @@ Answers, on `COMMAND_ACK`, as *Command Results* maps them:
   query's replies would not fit the spare budget inside the reply window. Existing rules are
   unchanged, and a refused query sends nothing.
 
+The names above are `MAV_RESULT` entries: every `COMMAND_ACK.result` is read in that
+space, and `PAYLOAD_OPERATION_RESULT` (§7) arrives only on `PAYLOAD_OPERATION_STATUS`,
+never on an ack.
+
 A `PAYLOAD_INFO`, `PAYLOAD_STATE`, `PAYLOAD_RESOURCE`, `PAYLOAD_INHIBIT` or
 `PAYLOAD_MEASUREMENT` pull returns exactly one fresh copy per matching record. A selector that
 names no Function this Payload has returns nothing rather than a fabricated record.
