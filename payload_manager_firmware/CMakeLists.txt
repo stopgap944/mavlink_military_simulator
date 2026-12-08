@@ -11,6 +11,20 @@ if(NOT EXISTS ${DIALECT_INCLUDE_DIR}/military/mavlink.h)
     "MAVLink dialect headers not found. Generate them first with: ./scripts/generate_dialect.sh")
 endif()
 
+# The Nucleo-F103RB carries 20 KB of RAM where the Teensies carry 256 KB,
+# and the bench image overflowed it (issue #42). The emit table, the
+# operation-record store, the event ring and the rx queue are capacities,
+# not protocol contracts (see payload_manager.h), so this board builds
+# with smaller ones; the Teensies and the host tests keep the defaults.
+# Before add_subdirectory(lib) so the payload_manager library sees them too.
+if(CONFIG_BOARD_NUCLEO_F103RB)
+  add_compile_definitions(
+    PM_MAX_EMIT=8
+    PM_MAX_OPERATION_RECORDS=8
+    PM_EVENT_RING=4
+    PGM_RX_SLAB_BLOCKS=8)
+endif()
+
 add_subdirectory(lib)
 
 # Modules under lib/ are included and linked by name, the way ArduPilot carries
