@@ -219,6 +219,9 @@ struct pm_function_config {
     uint16_t function_type;     /* PAYLOAD_FUNCTION_TYPE */
     uint8_t activation_pattern; /* PAYLOAD_ACTIVATION_PATTERN */
     uint32_t capability_flags;  /* PAYLOAD_CAPABILITY_FLAGS bitmask */
+    /* How long this Function's reports stay current, in ms. 0 is read as 1,
+     * the smallest value the report field allows, so a row that never heard
+     * of the field still reports current. */
     uint32_t valid_for_msec;
     const char *function_label;
     /* The reverse-domain key that names a PAYLOAD_FUNCTION_TYPE_VENDOR_DEFINED
