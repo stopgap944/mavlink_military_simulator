@@ -758,6 +758,19 @@ static void copy_label(char *dst, size_t dst_len, const char *src)
     }
 }
 
+/* The validity period a Function's reports carry, read from the row. The
+ * report field "must not be 0" (military.xml), so a row that leaves the
+ * field at its C initialiser reads as the smallest value the field allows
+ * rather than as no validity: its reports stay showable as current, and
+ * both halves of the Renewal duty derive their cadence from this same
+ * floored datum, so they cannot disagree about one row. */
+#define PM_VALID_FOR_MIN_MSEC 1u
+
+static uint32_t function_valid_for_msec(const struct pm_function_config *fn)
+{
+    return fn->valid_for_msec == 0 ? PM_VALID_FOR_MIN_MSEC : fn->valid_for_msec;
+}
+
 /* The leading fields every report re-stamps: observation time, instance
  * epoch, the identifiers naming what is reported, the originating system and
  * component, and the instance-monotonic time basis. The record emitters add
@@ -779,7 +792,7 @@ static void copy_label(char *dst, size_t dst_len, const char *src)
     do { \
         PM_FILL_REPORT_IDENTITY((r), (pm), (fn), (now_usec)); \
         (r)->report_sequence = (seq); \
-        (r)->valid_for_msec = (fn)->valid_for_msec; \
+        (r)->valid_for_msec = function_valid_for_msec(fn); \
     } while (0)
 
 static void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
@@ -934,7 +947,7 @@ static bool pm_fault_active(const struct pm_fault_state *fault)
  * same datum the client ages the report against. */
 static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
 {
-    return (uint64_t)fn->valid_for_msec * 1000ULL / 2ULL;
+    return (uint64_t)function_valid_for_msec(fn) * 1000ULL / 2ULL;
 }
 
 /* How long a Function that left the live condition keeps renewing the new
@@ -966,7 +979,7 @@ static void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
 {
     struct pm_function_state *st = &pm->functions[fn_index];
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
-    uint64_t valid_for_usec = (uint64_t)fn->valid_for_msec * 1000ULL;
+    uint64_t valid_for_usec = (uint64_t)function_valid_for_msec(fn) * 1000ULL;
     st->renewal_pending = true;
     st->next_renewal_usec = now_usec + renewal_interval_usec(fn);
     st->renewal_until_usec = renewal_duty_is_open(fn, st->activation_state)
@@ -1259,11 +1272,8 @@ static uint64_t inhibit_valid_for_usec(const struct payload_manager *pm)
         if (!function_advertises_inhibit(fn)) {
             continue;
         }
-        uint64_t valid_for = (uint64_t)fn->valid_for_msec * 1000ULL;
-        /* A row that leaves valid_for_msec at 0 declares no validity, so it
-         * is not a candidate: taking it would leave the duty's existence
-         * decided by where that row sits in the table. */
-        if (valid_for != 0 && (shortest == 0 || valid_for < shortest)) {
+        uint64_t valid_for = (uint64_t)function_valid_for_msec(fn) * 1000ULL;
+        if (shortest == 0 || valid_for < shortest) {
             shortest = valid_for;
         }
     }

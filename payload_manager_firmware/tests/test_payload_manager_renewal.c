@@ -542,12 +542,47 @@ static void test_inhibit_close_and_scheduled_rule_collide_into_one_copy(void)
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER) == 2);
 }
 
-/* A row that declares no validity period must not switch the record's duty
- * off: the cadence comes from the shortest REAL validity period among the
- * Functions that file the record, not from the shortest number in the table.
- * The zero sits on the second row, where a scan that treats 0 as a candidate
- * would take it last and leave the record silent again. */
-static void test_a_zero_validity_row_does_not_switch_the_duty_off(void)
+/* ---- A row that leaves valid_for_msec at 0 (issue #44) ----
+ *
+ * The report field must not be 0, so both halves of the duty read the row
+ * through one accessor floored at the smallest value the field allows, 1 ms:
+ * the zero row's reports are stamped 1 and stay showable as current, its
+ * renewal guard is live at half the floor instead of firing on every tick,
+ * and the record half takes the same floored datum as the shortest window
+ * it is filed under, so the two halves of one duty agree about one row. */
+
+/* The zero row's own state reports carry the floor, and its renewal waits
+ * half the floored period rather than re-emitting every tick. */
+static void test_zero_validity_row_reports_the_floor_and_renews_at_it(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.functions[1].valid_for_msec = 0;
+    payload_manager_init(&pm, &cfg);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 2, 381, TEST_RENEWAL_SESSION, 2000000ULL, &out);
+    mavlink_payload_state_t change;
+    CHECK(find_payload_state(&out, 2, &change));
+    CHECK(change.valid_for_msec == 1);
+
+    /* A tick 100 us after the change is not yet due: the guard is live, so
+     * the row does not re-emit PAYLOAD_STATE every tick. */
+    payload_manager_tick(&pm, 2000100ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 2) == 0);
+
+    /* Half the floored period is due, and the renewal carries the floor. */
+    payload_manager_tick(&pm, 2000500ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 2) == 1);
+    mavlink_payload_state_t renewal;
+    CHECK(find_payload_state(&out, 2, &renewal));
+    CHECK(renewal.valid_for_msec == 1);
+}
+
+/* The record half reads the same floor: the copy filed under the zero row
+ * is stamped 1, not 0, and the record renews at half the floor — the zero
+ * row's own cadence — not at the other row's 500 ms window, which had the
+ * two halves of one duty disagreeing about one field. */
+static void test_zero_validity_row_sets_the_record_cadence_to_the_floor(void)
 {
     struct pm_emit out;
     struct pm_config cfg = pm_config_bomb;
@@ -555,9 +590,24 @@ static void test_a_zero_validity_row_does_not_switch_the_duty_off(void)
     payload_manager_init(&pm, &cfg);
 
     payload_manager_report_link(&pm, true, 2000000ULL, &out);
-    payload_manager_tick(&pm, 2499999ULL, &out);
+    bool zero_row_copy_stamped = false;
+    for (uint8_t i = 0; i < out.count; i++) {
+        if (out.msgs[i].msgid != MAVLINK_MSG_ID_PAYLOAD_INHIBIT) {
+            continue;
+        }
+        mavlink_payload_inhibit_t r;
+        mavlink_msg_payload_inhibit_decode(&out.msgs[i], &r);
+        if (r.inhibit_id == PM_INHIBIT_ID_LINK_LOSS && r.function_id == 2) {
+            zero_row_copy_stamped = r.valid_for_msec == 1;
+        }
+    }
+    CHECK(zero_row_copy_stamped);
+
+    /* Not due at 100 us past the change, due at half the floor: both halves
+     * of the duty run on the same 500 us. */
+    payload_manager_tick(&pm, 2000100ULL, &out);
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 0);
-    payload_manager_tick(&pm, 2500000ULL, &out);
+    payload_manager_tick(&pm, 2000500ULL, &out);
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
 }
 
@@ -576,7 +626,8 @@ int main(void)
     test_inhibit_renewal_carries_full_change_report_content();
     test_inhibit_renewal_and_scheduled_rule_collide_into_one_copy();
     test_inhibit_close_and_scheduled_rule_collide_into_one_copy();
-    test_a_zero_validity_row_does_not_switch_the_duty_off();
+    test_zero_validity_row_reports_the_floor_and_renews_at_it();
+    test_zero_validity_row_sets_the_record_cadence_to_the_floor();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
