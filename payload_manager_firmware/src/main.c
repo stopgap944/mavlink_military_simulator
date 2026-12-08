@@ -65,10 +65,27 @@ void uart_cb(const struct device *dev, void *user_data) {
 
 /* The board transmits what the core wants sent; it decides nothing. No
  * ESAD-specific frame is assembled here: the connector carries the core's
- * emit set and nothing else. */
+ * emit set and nothing else.
+ *
+ * On CDC-ACM the driver queues writes whether or not a host holds the port,
+ * so everything emitted while the link was down waits in the TX ring and
+ * reaches the next opener starting mid-frame: the torn backlog of issue #38,
+ * whose bytes the Client records as unread on every open. With no reader
+ * there is nothing to queue for, so the emit is dropped instead — the
+ * link-loss record already says the link was down, and a Client arriving
+ * after boot pulls the catalogue itself. A driver with no line state to
+ * report (the Nucleo's real UART) is written to as before, as in
+ * report_link_observation below. */
 static void transmit_emit(struct pm_emit *out)
 {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    uint32_t dtr = 0;
+
+    if (uart_line_ctrl_get(mav_uart, UART_LINE_CTRL_DTR, &dtr) == 0 &&
+        dtr == 0) {
+        return;
+    }
+
     for (uint8_t i = 0; i < out->count; i++) {
         uint16_t len = mavlink_msg_to_send_buffer(buf, &out->msgs[i]);
         for (uint16_t j = 0; j < len; j++) {
