@@ -55,8 +55,8 @@ class ManagerEpochMove(unittest.TestCase):
 
     def test_every_rule_on_it_goes_back_out_at_its_own_interval(self):
         self.assertEqual(self.rules,
-                         [(STATE, 20_000), (MEASUREMENT, 100_000),
-                          (STATE, 20_000), (MEASUREMENT, 100_000),
+                         [(STATE, 20_000), (MEASUREMENT, 1_000_000),
+                          (STATE, 20_000), (MEASUREMENT, 1_000_000),
                           (STATE, -1), (MEASUREMENT, -1)])
 
     def test_the_reinstalled_rules_are_wildcards_with_zero_spares(self):
@@ -90,7 +90,7 @@ class AnInstanceOnlyRestartKeepsTheRules(unittest.TestCase):
 
     def test_an_instance_only_restart_installs_nothing_new(self):
         self.assertEqual(rule_frames(self.result.sent),
-                         [(STATE, 20_000), (MEASUREMENT, 100_000),
+                         [(STATE, 20_000), (MEASUREMENT, 1_000_000),
                           (STATE, -1), (MEASUREMENT, -1)])
 
     def test_an_instance_only_restart_says_nothing_about_reinstalling(self):

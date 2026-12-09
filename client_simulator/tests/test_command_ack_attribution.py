@@ -62,7 +62,7 @@ class ALateDiscoveryAck(unittest.TestCase):
             + SET_MEASUREMENT + [None])
 
     def test_the_rule_the_device_accepted_stays_installed(self):
-        self.assertIn("PAYLOAD_MEASUREMENT  installed 10 Hz", self.text)
+        self.assertIn("PAYLOAD_MEASUREMENT  installed 1 Hz", self.text)
 
     def test_the_rule_the_device_accepted_keeps_its_region(self):
         self.assertIn("-- measurement", self.text)

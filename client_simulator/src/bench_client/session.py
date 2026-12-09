@@ -19,7 +19,7 @@ from bench_client.keymap import legend_rows, lookup
 from bench_client.latency import Exchanges
 from bench_client import operations as ops
 from bench_client.recording import Recorder
-from bench_client.streams import (DEVICE_TICK_USEC, REGION_TITLES, StreamRules,
+from bench_client.streams import (REGION_TITLES, StreamRules, TOGGLE_INTERVAL_USEC,
                      interval_usec, next_rate, removal_command, rule_command)
 from bench_client.timesync import Timesync, describe_estimate
 
@@ -290,15 +290,27 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
 
     def note_stream_ack(kind, result):
         """One Stream rule command answered. A rule the device cannot
-        schedule - the bench budget is 200 frames per second and the rule
-        table holds eight - is refused and changes nothing on the device, so
-        the Client's own record goes back where it was and the panel follows
-        the device instead of claiming a rule that never went on."""
+        schedule - the bench budget is 200 frames per second, six on the
+        dropper row, and the rule table holds eight - is refused and changes
+        nothing on the device, so the Client's own record goes back where it
+        was and the panel follows the device instead of claiming a rule that
+        never went on."""
         if result in ("ACCEPTED", "IN_PROGRESS"):
             return
         rules.refuse(kind)
-        log.write("Stream rule %s refused: %s - nothing changed on the "
-                  "device\n" % (kind, result))
+        if result == "TEMPORARILY_REJECTED":
+            # The guide's Command Results reads this one as capacity, not a
+            # fault: the worst-case load of the schedule - the candidate
+            # wildcard charged the row's maximum inventory - does not fit the
+            # row's periodic budget, or the rule table is full (ICD §5).
+            # Say so, so the operator reads arithmetic, not a dropped link.
+            log.write("Stream rule %s refused: %s - the schedule's "
+                      "worst-case load does not fit the bench link's "
+                      "periodic budget, or the rule table is full - "
+                      "nothing changed on the device\n" % (kind, result))
+        else:
+            log.write("Stream rule %s refused: %s - nothing changed on the "
+                      "device\n" % (kind, result))
         title = REGION_TITLES.get(kind)
         if title is None:
             return  # the Function table shows the state rule row by row
@@ -592,8 +604,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         existing = rules.installed.get(kind)
         if existing is None:
             log.write("send Stream rule %s  interval %d us\n"
-                      % (kind, DEVICE_TICK_USEC))
-            rule = rules.install(kind, DEVICE_TICK_USEC)
+                      % (kind, TOGGLE_INTERVAL_USEC))
+            rule = rules.install(kind, TOGGLE_INTERVAL_USEC)
             interface.set_region(REGION_TITLES[kind], report_region(kind))
             send_rule(rule_command(rule, target()), kind, key)
             return
