@@ -171,6 +171,31 @@ class KeysOffARawTerminal(unittest.TestCase):
         self.assertEqual(list(itertools.islice(keys, 2)), ["\x1bOA", "q"])
         self.assertIsNone(lookup("\x1bOA"))
 
+    def test_a_modified_csi_arrow_is_one_key_event_the_seam_cannot_misread(self):
+        # #97: Ctrl/Shift arrows carry parameters and still end on a final
+        # byte, so the whole sequence is one key and its trailing "A"
+        # cannot fire ARM on its own.
+        keys, _master = self.raw_keys(b"\x1b[1;5Aq")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b[1;5A", "q"])
+        self.assertIsNone(lookup("\x1b[1;5A"))
+
+    def test_a_console_f1_is_one_key_event_the_seam_cannot_misread(self):
+        # #97: the Linux console sends F1 as ESC [ [ A; the second bracket
+        # is inside the final-byte range, so it is held as a prefix and the
+        # final "A" reaches the seam glued to it, never as a bare ARM.
+        keys, _master = self.raw_keys(b"\x1b[[Aq")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b[[A", "q"])
+        self.assertIsNone(lookup("\x1b[[A"))
+
+    def test_a_csi_that_never_ends_is_released_at_the_length_cap(self):
+        # #97: a run of parameter bytes that never reaches a final byte is
+        # released when the held key hits the cap, so the seam is handed
+        # the full 16-byte chunk rather than the reader holding bytes that
+        # end only when the next real key arrives.
+        keys, _master = self.raw_keys(b"\x1b[" + b"5" * 20)
+        self.assertEqual(next(keys), "\x1b[" + "5" * 14)
+        self.assertIsNone(lookup("\x1b[" + "5" * 14))
+
     def test_a_lone_escape_reaches_the_seam_as_its_own_key(self):
         # A bare ESC typed alone is handed over on the idle step rather
         # than wait forever for bytes that are not coming.
