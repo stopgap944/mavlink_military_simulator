@@ -15,7 +15,6 @@
 #   make python-run    run the Bench Client against the Bench link from a clean
 #                        checkout, building the dialect it imports first
 #   make teensy40  cross-build for the Teensy 4.0
-#   make teensy40  cross-build for the Teensy 4.0
 #   make teensy41-eth  cross-build the Teensy 4.1 Ethernet (UDP) variant
 #   make teensy40_uart teensy41_uart  cross-build the UART-transport variant,
 #                        Bench link on pins 0(RX)/1(TX) instead of the USB CDC

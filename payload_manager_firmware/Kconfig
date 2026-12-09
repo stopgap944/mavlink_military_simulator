@@ -21,6 +21,7 @@ config PGM_TRANSPORT_CDC
 	bool "USB CDC-ACM (link presence from the host data-terminal signal)"
 config PGM_TRANSPORT_ETH
 	bool "Ethernet (UDP, static IPv4 and IPv6; Teensy 4.1)"
+	depends on BOARD_TEENSY41
 	help
 	  MAVLink over a UDP socket on the Teensy 4.1's ENET and DP83825
 	  PHY, with the static addresses below and the network stack itself

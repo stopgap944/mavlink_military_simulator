@@ -17,6 +17,8 @@
 #include <zephyr/net/socket.h>
 #include <string.h>
 
+#include <mavlink_types.h>
+
 #include "transport.h"
 
 #if !IS_ENABLED(CONFIG_NET_SOCKETS)
@@ -38,10 +40,13 @@ static struct sockaddr_storage peer[PGM_ETH_FAMILIES];
 static socklen_t peer_len[PGM_ETH_FAMILIES];
 
 /* The datagram received that the application has not read out yet — the
- * same one-pending-block shape the serial transport keeps. */
+ * same one-pending-block shape the serial transport keeps. Sized for the
+ * longest MAVLink frame, not a serial block: the datagram socket discards
+ * what does not fit, and a profile request with 64-byte input is already
+ * 127 B on the wire. */
 static struct {
     size_t len;
-    uint8_t data[TRANSPORT_CHUNK];
+    uint8_t data[MAVLINK_MAX_PACKET_LEN];
 } pending;
 
 static int open_bound(int family)

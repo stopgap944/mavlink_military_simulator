@@ -127,6 +127,36 @@ class IPv6EndpointStrings(unittest.TestCase):
         finally:
             link.close()
 
+    def test_tcp6_dials_a_real_loopback_listener(self):
+        # The hand-picked family of the connect path, proven on a socket:
+        # dial the tcp6 form of parse_connection to a ::1 listener (the
+        # scheme's colon plus the address's own ::) and echo one byte each
+        # way.
+        server = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        server.bind(("::1", 0))
+        server.listen(1)
+        server.settimeout(5.0)
+        try:
+            link = open_connection("tcp6:::1:%d" % server.getsockname()[1])
+            try:
+                peer, _addr = server.accept()
+                try:
+                    link.write(b"z")
+                    self.assertEqual(peer.recv(1), b"z")
+                    peer.sendall(b"z")
+                    echo = None
+                    for _ in range(20):  # the link reads on a 50 ms timeout
+                        echo = link.read()
+                        if echo:
+                            break
+                    self.assertEqual(echo, b"z")
+                finally:
+                    peer.close()
+            finally:
+                link.close()
+        finally:
+            server.close()
+
 
 class TheCommandLine(unittest.TestCase):
     def test_the_connection_string_is_positional(self):

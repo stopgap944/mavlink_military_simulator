@@ -219,7 +219,11 @@ void mav_thread(void *p1, void *p2, void *p3) {
     transmit_emit(&emit);
 
     while (1) {
-        uint8_t chunk[TRANSPORT_CHUNK];
+        /* Holds one whole queued block — the Ethernet transport queues a
+         * datagram up to MAVLINK_MAX_PACKET_LEN and the read drops what
+         * the buffer cannot take. Static like the message and the emit:
+         * the mav thread stack is 2 KB. */
+        static uint8_t chunk[MAVLINK_MAX_PACKET_LEN];
 
         transport_poll(MAV_TICK_TIMEOUT_MS);
         size_t n = transport_read(chunk, sizeof(chunk));
