@@ -230,7 +230,10 @@ class TerminalKeys:
                 # burst; the seam cannot map the glued "\x1bq", so hand the
                 # lone ESC over and re-process the byte as a fresh key -
                 # held on, of course, if it starts a sequence of its own,
-                # the dash token among it (#98).
+                # the dash token among it (#98). A held dash steals a
+                # sequence's ESC: an arrow's ESC glues onto the "-" as
+                # "-\x1b", this lone-ESC hand-off is not taken, and the
+                # bare final letter can fire a standalone binding (#100).
                 if pending == "\x1b" and key not in ("\x1b[", "\x1bO"):
                     yield "\x1b"
                     key = key[1:]
