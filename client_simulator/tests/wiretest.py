@@ -1,6 +1,8 @@
 """Wire helpers for the session-seam tests: pack device-side frames and
 decode what the session put on the wire. Not a test module itself.
 """
+import re
+
 from bench_client import mavlink_military as mav
 from bench_client import session
 
@@ -272,6 +274,15 @@ def printed_before(log, msg_type, occurrence=1):
     position = seen[occurrence - 1]
     return "".join(value for kind, value in steps[:position]
                    if kind == "printed")
+
+
+def unlabelled_ms_readings(out):
+    """Printed lines carrying an ms reading that is not labelled host-side.
+    The unit is a number followed by " ms", matched as a suffix so an ms
+    inside a printed path - a temp dir named tmpuox7msc0 - is not a
+    reading to check (#104)."""
+    return [line for line in out.splitlines()
+            if re.search(r"\d ms\b", line) and "host-side" not in line]
 
 
 class RecordingTerminal:

@@ -14,7 +14,7 @@ import unittest
 from bench_client import session
 from bench_client.clock import SteppedClock
 from wiretest import (ScheduledLink, decode, from_device, heartbeat,
-                      payload_info, timesync_reply)
+                      payload_info, timesync_reply, unlabelled_ms_readings)
 
 BURST_USEC = 1_000_000  # the burst goes out one second past, host clock
 
@@ -46,7 +46,8 @@ def burst_run(answers=ANSWERS, target=None, keys=(session.WAIT,)):
     at.append(BURST_USEC + answers[-1][1])
     clock = SteppedClock(start=0, step=0)
     out = io.StringIO()
-    with tempfile.TemporaryDirectory() as run_dir:
+    # the prefix pins an "ms" into the printed records path (#104)
+    with tempfile.TemporaryDirectory(prefix="ms") as run_dir:
         result = session.run(link=ScheduledLink(inbound, at, clock),
                              keys=keys, clock=clock, out=out, run_dir=run_dir)
         with open(os.path.join(run_dir, "metrics.jsonl")) as fh:
@@ -112,9 +113,7 @@ class AnswerReadTheFirmwaresWay(unittest.TestCase):
         self.assertEqual(len(clock_rows(self.metrics)), 8)
 
     def test_every_printed_number_is_labelled_host_side(self):
-        for line in self.out.splitlines():
-            if "ms" in line:
-                self.assertIn("host-side", line)
+        self.assertEqual(unlabelled_ms_readings(self.out), [])
 
 
 class AnAnswerThatIsNotOurs(unittest.TestCase):
