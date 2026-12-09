@@ -1,0 +1,16 @@
+/* UART-transport variant of the Trinket M0 build (matrix, issue #83): the
+ * Bench link moves from the USB CDC device to SERCOM2 — board pins 2 (RX)
+ * and 0 (TX), the UART pair the ring breaks out, at the Bench link's 57600
+ * as on the Teensy variant. The console stays on SERCOM0 (pins 3/4).
+ * Applied as EXTRA_DTC_OVERLAY_FILE, after the board overlay, so the alias
+ * override wins. */
+&sercom2 {
+    current-speed = <57600>;
+    status = "okay";
+};
+
+/ {
+    aliases {
+        mavlink-uart = &sercom2;
+    };
+};
