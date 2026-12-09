@@ -11,7 +11,7 @@ from bench_client import mavlink_military as mav
 from bench_client import session
 from bench_client.clock import SteppedClock
 from wiretest import (ScheduledLink, from_device, heartbeat, operation_status,
-                      payload_info)
+                      payload_info, unlabelled_ms_readings)
 
 # The command goes out at one second past, on the host clock.
 COMMAND_USEC = 1_000_000
@@ -43,7 +43,8 @@ def exchange_run(keys=("T", session.WAIT, session.WAIT)):
     clock = SteppedClock(start=0, step=0)
     link = ScheduledLink(inbound, at, clock)
     out = io.StringIO()
-    with tempfile.TemporaryDirectory() as run_dir:
+    # the prefix pins an "ms" into the printed records path (#104)
+    with tempfile.TemporaryDirectory(prefix="ms") as run_dir:
         result = session.run(link=link, keys=keys, clock=clock, out=out,
                              run_dir=run_dir)
         with open(os.path.join(run_dir, "metrics.jsonl")) as fh:
@@ -96,9 +97,7 @@ class StageGroup(unittest.TestCase):
         self.assertIn("stage to stage 100.0 ms host-side", self.out)
 
     def test_every_printed_number_is_labelled_host_side(self):
-        for line in self.out.splitlines():
-            if "ms" in line:
-                self.assertIn("host-side", line)
+        self.assertEqual(unlabelled_ms_readings(self.out), [])
 
 
 def unanswered_run():
