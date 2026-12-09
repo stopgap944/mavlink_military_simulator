@@ -287,9 +287,9 @@ deduplicates on (`inhibit_id`, `report_sequence`) and
 zero: zero means unknown in a report, not payload-level. A record that has never been raised
 is absent from pulls, rules and renewals — the device says nothing about it.
 
-**What link loss means on this board.** The MAVLink UART on both Teensies is the USB CDC-ACM
-virtual port, and a CDC-ACM device-side port cannot see the cable — what it can see is the
-host data-terminal signal. The board reads DTR with `uart_line_ctrl_get` on each 100 ms poll
+**What link loss means on this board.** The MAVLink UART on both Teensies is by default the
+USB CDC-ACM virtual port, and a CDC-ACM device-side port cannot see the cable — what it can
+see is the host data-terminal signal. The board reads DTR with `uart_line_ctrl_get` on each 100 ms poll
 and reports it through `payload_manager_report_link`: set while the host holds the virtual
 port open, clear when the host closes the port and on USB reset and disconnect. That is the
 honest form of the condition — without a host holding the port no byte flows in either
@@ -819,8 +819,8 @@ out whether a behaviour is a bug, a choice, or a rule.
   Teensy 4.1 and the Nucleo have nothing carved and no settings backend as configured: they pass
   no persist hook, so their epoch lives in memory and is lost on a power cycle.
 - Two restart modes exist. The default is a real device reboot (`sys_reboot`), which drops the
-  USB bench link and forces the host to re-enumerate — the failure mode an integrator meets
-  first. `CONFIG_PGM_RESTART_INSTANCE_ONLY` restarts the device-side Instance only, keeping the
+  bench link and forces the host to re-enumerate — the failure mode an integrator meets first.
+  `CONFIG_PGM_RESTART_INSTANCE_ONLY` restarts the device-side Instance only, keeping the
   log and the installed rules so scripted runs stay cheap. A Fail-safe asks for the restart and
   the board's poll performs it after transmitting, so the record and state reports that say so
   reach the log before the link drops.
@@ -1333,13 +1333,14 @@ the renewal adds to the wire rather than standing in for the change report.
 
 ## 18. Left open
 
-- The bench CDC link is a stand-in: the plan is for the payload link to be
-  hot-plugged and carried over several transports — CAN, UART, Ethernet. Junk
-  bytes are therefore expected traffic rather than an artifact (#38 tracks the
+- The payload link is carried by whichever transport the build chose — UART,
+  USB CDC, or Ethernet (ADR-0008) — and changing it is a reflash. Junk bytes
+  are therefore expected traffic rather than an artifact (#38 tracks the
   CDC open-time backlog), every parser on the path must resync on a torn frame
   whichever transport carries it, and the link-loss Inhibit record is already
-  the protocol-visible face of a plug event. What waits is the link layer
-  itself: which transport, framed how, and what each does on connect.
+  the protocol-visible face of a plug event. What waits is mobility:
+  hot-plugging and concurrent transports need the multi-client identity story
+  the protocol does not yet have, and CAN stays named and unbuilt.
 - Which operations each Inhibit record prevents. The gate is
   keyed to arming today because the served catalogue carries no `prevents` list to consult
   (§10, §15), and filling that list in the document settles it.

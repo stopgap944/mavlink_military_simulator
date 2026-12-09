@@ -69,7 +69,8 @@ headers too. Validating a frame's CRC against the wrong `crc_extra` looks exactl
 
 ## 2. Opening the link
 
-The Teensy's MAVLink UART is a USB CDC-ACM virtual port, and that has two consequences a client owns.
+The Teensy's MAVLink UART is by default a USB CDC-ACM virtual port, and that has two
+consequences a client owns.
 
 **Hold DTR or you read link-down.** A device-side CDC port cannot see the cable; what it can see is
 the host data-terminal signal. The board polls DTR every 100 ms and reports it through the link-loss
