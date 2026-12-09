@@ -342,14 +342,21 @@ static void test_range_request_answers_each_sequence(void)
 }
 
 /* ---- The ring is the retransmit buffer the law names, and its wrap the
- * loss it warns of: ten completions fill and roll the 8-event buffer, so
- * the first sequences are gone — an error with the oldest buffered
- * sequence, while the held ones still re-send.
+ * loss it warns of: ten completions fill and roll the ring past its
+ * PM_EVENT_RING slots, so the first sequences are gone — an error with
+ * the oldest buffered sequence, while the held ones still re-send.
  */
 static void test_ring_eviction_answers_unavailable(void)
 {
     struct pm_emit out;
     pm_setup_firearm();
+
+    /* The ring keeps the last PM_EVENT_RING of the ten, so the first
+     * 10 - PM_EVENT_RING are evicted and every error from there names
+     * the oldest still held. Read from the macro rather than spelled
+     * out, the expectations hold at the default 8 and at the Nucleo's
+     * 4 (PR #65), which the variant run compiles (#67). */
+    const uint16_t oldest_held = (uint16_t)(10u - PM_EVENT_RING + 1u);
 
     inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 759, 77, 900000ULL,
                              &out);
@@ -365,13 +372,14 @@ static void test_ring_eviction_answers_unavailable(void)
     CHECK(find_event_error(&out, &er));
     CHECK(er.sequence == 1);
     CHECK(er.reason == MAV_EVENT_ERROR_REASON_UNAVAILABLE);
-    CHECK(er.sequence_oldest_available == 3);
+    CHECK(er.sequence_oldest_available == oldest_held);
 
     inject_request_event(2, 2, 2200000ULL, &out); /* evicted too */
     CHECK(find_event_error(&out, &er));
-    CHECK(er.sequence_oldest_available == 3);
+    CHECK(er.sequence_oldest_available == oldest_held);
 
-    inject_request_event(3, 3, 2300000ULL, &out); /* the oldest held */
+    inject_request_event(oldest_held, oldest_held, 2300000ULL,
+                         &out); /* the oldest held */
     CHECK(emit_count(&out, MAVLINK_MSG_ID_EVENT) == 1);
     CHECK(emit_count(&out, MAVLINK_MSG_ID_RESPONSE_EVENT_ERROR) == 0);
 
@@ -403,7 +411,7 @@ static void test_ring_eviction_answers_unavailable(void)
             mavlink_msg_response_event_error_decode(&out.msgs[i], &er);
             CHECK(er.sequence == (uint16_t)(9u + i));
             CHECK(er.reason == MAV_EVENT_ERROR_REASON_UNAVAILABLE);
-            CHECK(er.sequence_oldest_available == 3);
+            CHECK(er.sequence_oldest_available == oldest_held);
         }
     }
 }

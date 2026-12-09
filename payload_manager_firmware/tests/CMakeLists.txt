@@ -10,6 +10,17 @@ endif()
 
 set(PGM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lib/payload_manager")
 
+# Capacity variant runs (#67): a cache var for one of the core's capacities
+# (cmake -DPM_MAX_EMIT=8 -DPM_MAX_OPERATION_RECORDS=8 -DPM_EVENT_RING=4, the
+# Nucleo's config from PR #65) reaches the compiler, so the shipped small
+# sizes are RUN and not just compiled. Unset, the payload_manager.h defaults
+# stand, which is what the default run and its expectations are written at.
+foreach(cap IN ITEMS PM_MAX_EMIT PM_MAX_OPERATION_RECORDS PM_EVENT_RING)
+  if(DEFINED ${cap})
+    add_compile_definitions(${cap}=${${cap}})
+  endif()
+endforeach()
+
 set(PGM_TEST_SUITES
   payload_manager
   payload_manager_intervals

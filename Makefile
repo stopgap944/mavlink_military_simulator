@@ -6,7 +6,12 @@
 # reaches the C headers and the Python module from the same pinned definitions.
 #
 #   make dialect   generate the MAVLink-M headers from the pinned definition
-#   make test      compile and run the host test binary (needs the headers)
+#   make test      compile and run the host test binary (needs the headers),
+#                        at the header default capacities and at the Nucleo's
+#                        smaller ones (test-nucleo-config, #67)
+#   make test-nucleo-config  run the host suites at the Nucleo's capacities
+#                        (-DPM_MAX_EMIT=8 -DPM_MAX_OPERATION_RECORDS=8
+#                        -DPM_EVENT_RING=4, PR #65), in a separate build tree
 #   make python-deps  create the pinned venv for the Python client simulator
 #   make python-dialect  regenerate the Python dialect module from the same
 #                        pinned definitions the C headers come from
@@ -68,7 +73,7 @@ FW_DIR       ?= payload_manager_firmware
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
 PYTHON_DIALECT_FLAG := client_simulator/src/bench_client/mavlink_military.py
 
-.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 teensy41-eth nucleo teensy40_uart teensy41_uart portenta feather_rp2040 rpi_pico trinket_m0 boards matrix clean
+.PHONY: all dialect test test-nucleo-config python-deps python-dialect python-test teensy40 teensy41 teensy41-eth nucleo teensy40_uart teensy41_uart portenta feather_rp2040 rpi_pico trinket_m0 boards matrix clean
 
 all: dialect test teensy40 boards
 
@@ -79,13 +84,25 @@ dialect:
 $(DIALECT_FLAG):
 	./scripts/generate_dialect.sh
 
-test: $(DIALECT_FLAG)
+# The suites run at two capacities: the header defaults the expectations are
+# written at, and the Nucleo's smaller shipped ones (#67), so the config the
+# small boards flash is RUN by CI, not just compiled and linked.
+test: $(DIALECT_FLAG) test-nucleo-config
 	cmake -S $(FW_DIR)/tests -B $(BUILD_ROOT)/host-test
 	# --clean-first rebuilds every suite from the tree: an incremental rebuild
 	# can judge a hand-restored file no newer than the object just written and
 	# leave ctest grading the old binary (issue #47).
 	cmake --build $(BUILD_ROOT)/host-test --clean-first
 	ctest --test-dir $(BUILD_ROOT)/host-test --output-on-failure
+
+# The same suites at the Nucleo's capacities (PR #65, the config its CMakeLists
+# compiles with): a regression that bites only at the small sizes fails here
+# instead of shipping (#67). Its own tree, so the two variants never share a
+# configured cache; --clean-first for the same #47 reason as above.
+test-nucleo-config: $(DIALECT_FLAG)
+	cmake -S $(FW_DIR)/tests -B $(BUILD_ROOT)/host-test-nucleo -DPM_MAX_EMIT=8 -DPM_MAX_OPERATION_RECORDS=8 -DPM_EVENT_RING=4
+	cmake --build $(BUILD_ROOT)/host-test-nucleo --clean-first
+	ctest --test-dir $(BUILD_ROOT)/host-test-nucleo --output-on-failure
 
 # One venv, pinned by client_simulator/requirements.txt; the interpreter the
 # suite and the generator both run on. It stays out of the package so the
