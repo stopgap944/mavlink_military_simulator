@@ -1,7 +1,7 @@
 # Simulated Payload (MAVLink-M)
 
-A Teensy 4.0 bench device that speaks the MAVLink-M generic payload protocol over USB, presenting
-a simulated ESAD store to a control server.
+A bench device that speaks the MAVLink-M generic payload protocol over one link — USB CDC,
+UART, or Ethernet, chosen at build time — presenting a simulated ESAD store to a control server.
 
 ## Language
 
@@ -67,8 +67,8 @@ it sees it move.
 _Avoid_: boot id, uptime, session id
 
 **Bench link**:
-The direct USB connection between this Payload Manager and one Client, with no router or Gateway
-in between.
+The one direct link between this Payload Manager and one Client — USB CDC, UART, or Ethernet,
+chosen at build time (ADR-0008) — with no router or Gateway in between.
 _Avoid_: serial link, console
 
 **Host-side**:
