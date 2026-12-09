@@ -1,6 +1,10 @@
 &zephyr_udc0 {
     cdc_acm_uart0: cdc_acm_uart0 {
         compatible = "zephyr,cdc-acm-uart";
+        /* #56: without this the driver discards poll_out bytes at ring-full
+         * and truncates a tick's full FTP burst flush; with it the writer
+         * waits for ring space. See transport_write for the arithmetic. */
+        hw-flow-control;
     };
 };
 
