@@ -36,4 +36,11 @@ target_include_directories(app PRIVATE
 target_link_libraries(app PRIVATE payload_manager)
 target_compile_options(app PRIVATE -Wno-address-of-packed-member)
 
-target_sources(app PRIVATE src/main.c src/transport.c)
+# Exactly one transport compiles in with the seam's five calls (ADR-0008):
+# the serial transport on the mavlink-uart alias, or the Teensy 4.1's UDP
+# Ethernet transport (issue #77).
+if(CONFIG_PGM_TRANSPORT_ETH)
+  target_sources(app PRIVATE src/main.c src/transport_eth.c)
+else()
+  target_sources(app PRIVATE src/main.c src/transport.c)
+endif()

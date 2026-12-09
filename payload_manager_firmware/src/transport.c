@@ -11,10 +11,6 @@
 
 #include "transport.h"
 
-#if IS_ENABLED(CONFIG_PGM_TRANSPORT_ETH)
-#error "the Ethernet transport lands with the Teensy 4.1 bring-up (issue #77)"
-#endif
-
 static const struct device *const mav_uart =
     DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
 

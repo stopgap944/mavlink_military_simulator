@@ -22,10 +22,46 @@ config PGM_TRANSPORT_CDC
 config PGM_TRANSPORT_ETH
 	bool "Ethernet (UDP, static IPv4 and IPv6; Teensy 4.1)"
 	help
-	  The Teensy 4.1's Ethernet link arrives with its bring-up (issue
-	  #77); selecting it before then is a build error.
+	  MAVLink over a UDP socket on the Teensy 4.1's ENET and DP83825
+	  PHY, with the static addresses below and the network stack itself
+	  carried by the variant config boards/teensy41_eth.conf
+	  (make teensy41-eth). Link presence is the PHY carrier.
 
 endchoice
+
+if PGM_TRANSPORT_ETH
+
+config PGM_ETH_UDP_PORT
+	int "Bench UDP port"
+	default 14550
+	help
+	  The port both family sockets bind to, and the port the Bench
+	  Client dials. No peer address is configured: the device answers
+	  whichever peer last spoke on that family, so the Client learns
+	  the device from the address it dials and the device learns the
+	  Client from its first request. The default is the Client's own
+	  default endpoint port.
+
+config PGM_ETH_IPV4_ADDR
+	string "Static IPv4 address"
+	default "192.168.1.10"
+	help
+	  The device's static IPv4 on the bench network, applied at open
+	  through net_if_ipv4_addr_add. Set it to an address your bench LAN
+	  assigns to the device.
+
+config PGM_ETH_IPV6_ADDR
+	string "Static IPv6 address"
+	default "2001:db8::10"
+	help
+	  The device's static IPv6, applied at open through
+	  net_if_ipv6_addr_add — the runtime API, because the IPv6 has no
+	  devicetree property and the NET_CONFIG strings are sample-grade.
+	  The link-local address still comes from the interface itself;
+	  SLAAC and DHCPv6 go unused. The default is a documentation-prefix
+	  address, so give the bench a real one.
+
+endif # PGM_TRANSPORT_ETH
 
 choice
 	prompt "Simulated payload type"

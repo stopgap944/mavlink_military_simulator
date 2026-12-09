@@ -5,10 +5,10 @@
  *
  * Exactly one transport is compiled into a build, chosen by the
  * PGM_TRANSPORT Kconfig choice beside the payload-variant knobs: UART or
- * USB CDC-ACM today — both behind the board's mavlink-uart devicetree
- * alias — with Ethernet arriving on the Teensy 4.1. The Payload Manager
- * core never sees bytes; this module and main.c are the whole byte
- * plumbing.
+ * USB CDC-ACM — both behind the board's mavlink-uart devicetree alias —
+ * or UDP Ethernet on the Teensy 4.1 (transport_eth.c). The Payload
+ * Manager core never sees bytes; this module and main.c are the whole
+ * byte plumbing.
  */
 
 #include <stdbool.h>
@@ -40,9 +40,9 @@ size_t transport_read(uint8_t *buf, size_t len);
 void transport_write(const uint8_t *buf, size_t len);
 
 /* Whether a Client can be talking to us, from hardware only (ADR-0008):
- * the host data-terminal signal (DTR) on CDC, always present on a driver
- * with no line state to report — the Nucleo precedent. No synthetic
- * timeouts or heartbeats. */
+ * the host data-terminal signal (DTR) on CDC, the PHY carrier on
+ * Ethernet, always present on a driver with no line state to report —
+ * the Nucleo precedent. No synthetic timeouts or heartbeats. */
 bool transport_link_present(void);
 
 #endif /* PGM_TRANSPORT_H */
