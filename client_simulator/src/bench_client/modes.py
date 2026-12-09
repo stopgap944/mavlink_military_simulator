@@ -29,6 +29,10 @@ from bench_client import session
 # The size assumed for an output that is a terminal but reports no size.
 FALLBACK_SIZE = (80, 24)
 
+# The longest CSI the raw key reader holds: real sequences are a handful of
+# bytes, so this only bounds a run of parameter bytes that never ends.
+CSI_MAX_LEN = 16
+
 
 class Quiet:
     """A commentary sink that keeps nothing: the mode a run prints its running
@@ -219,10 +223,18 @@ class TerminalKeys:
                     return
                 key = pending + key.decode("utf-8", "replace")
                 pending = ""
-                # shortcut: only the bare ESC and the CSI/SS3 prefixes are
-                # held, so a parameterised CSI like \x1b[1;5A still splits;
-                # upgrade if an operator needs the modified arrows.
-                if key in ("-", "\x1b", "\x1b[", "\x1bO"):
+                # A CSI is held to its final byte (ECMA-48 0x40-0x7E) so a
+                # modified arrow or console F-key hands the seam no bare
+                # letter; "ESC [ [" is a held prefix because the console's
+                # F-keys glue their final letter onto it and a bracket is
+                # itself in the final-byte range.
+                # shortcut: a CSI past the cap is yielded unfinished; real
+                # sequences are short - upgrade to a parser if one longer
+                # ever reaches the bench.
+                if (key in ("-", "\x1b", "\x1b[", "\x1b[[", "\x1bO")
+                        or (key.startswith("\x1b[")
+                            and len(key) < CSI_MAX_LEN
+                            and not 0x40 <= ord(key[-1]) <= 0x7E)):
                     pending = key
                     continue
                 yield key
