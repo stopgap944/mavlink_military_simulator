@@ -177,6 +177,16 @@ class KeysOffARawTerminal(unittest.TestCase):
         keys, _master = self.raw_keys(b"\x1b")
         self.assertEqual(next(keys), "\x1b")
 
+    def test_a_half_typed_escape_prefix_leaves_the_next_press_intact(self):
+        # #96: Alt+[ holds "ESC ["; the idle step flushes the half-typed
+        # prefix as its own key, and the next press is not glued onto it.
+        keys, master = self.raw_keys(b"\x1b[")
+        self.assertEqual(next(keys), "\x1b[")
+        self.assertIsNone(lookup("\x1b["))
+        self.assertEqual(next(keys), session.WAIT)
+        os.write(master, b"q")
+        self.assertEqual(next(keys), "q")
+
 
 if __name__ == "__main__":
     unittest.main()
