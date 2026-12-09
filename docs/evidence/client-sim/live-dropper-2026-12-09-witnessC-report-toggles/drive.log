@@ -1,0 +1,50 @@
+discovery rung 1: PAYLOAD_INFO answered the wildcard request
+payload 12 function 1  dropper/release  type=502 caps=511 pat=51 epoch=1 descriptor=1
+payload 12 function 2  dropper/marker-light  type=800 caps=412 pat=85 epoch=1 descriptor=1
+payload 12 function 3  dropper/grapple  type=500 caps=408 pat=60 epoch=1 descriptor=1
+selected payload 12 function 1  dropper/release  epoch 1
+key legend
+  1-9   select a Function row - digits select and do nothing else
+  0     select the tenth Function row
+  p     cycle the Payloads that have answered
+  A     arm the selected Function
+  T     activate the selected Function
+  D     deactivate the selected Function
+  S     disarm the selected Function
+  X     cancel the running request
+  z     replay the last operation naming Instance epoch zero
+  n     replay the last operation on a Payload that cannot exist
+  r     cycle the periodic state rate through 50, 25, 10, 1 hertz
+  -i    toggle the PAYLOAD_INFO Stream rule and its panel
+  -r    toggle the PAYLOAD_RESOURCE Stream rule and its panel
+  -n    toggle the PAYLOAD_INHIBIT Stream rule and its panel
+  -m    toggle the PAYLOAD_MEASUREMENT Stream rule and its panel
+  d     re-discover the Payloads and Functions from the wire
+  f     freeze the display - the recording keeps running
+  t     re-request the clock offset at a moment you choose
+  q     end the run
+[H[2J[1;1H-- device panel ----------------------------------------------------------------[2;1Hdevice sys 2 comp 190  no heartbeat  LINK DOWN[3;1H-- Functions -------------------------------------------------------------------[4;1H>1 payload 12 function 1  dropper/release  never reported[5;1H 2 payload 12 function 2  dropper/marker-light  never reported[6;1H 3 payload 12 function 3  dropper/grapple  never reported[7;1H-- last exchange ---------------------------------------------------------------[8;1Hnothing sent yet[11;1H-- stream rates ----------------------------------------------------------------[12;1HPAYLOAD_STATE  no rule  delivered -  jitter -  n=0[13;1HPAYLOAD_RESOURCE  no rule  delivered -  jitter -  n=0[14;1HPAYLOAD_INHIBIT  no rule  delivered -  jitter -  n=1[15;1HPAYLOAD_MEASUREMENT  no rule  delivered -  jitter -  n=0[16;1H-- keys ------------------------------------------------------------------------[17;1Hdigits select   p cycle Payload   X cancel[18;1HA arm   T activate   D deactivate   S disarm[19;1Hz epoch 0   n bad Payload   r state rate   d re-discover[20;1H-i -r -n -m panels   f freeze   t timesync   q quit[21;1H-- exchange log ----------------------------------------------------------------clock: sending 8 TIMESYNC requests
+clock offset -1796846091616.028 ms, bound +/- 0.743 ms, spread 0.000 ms over 1 exchange (host-side)
+clock offset -1796846091616.028 ms, bound +/- 0.743 ms, spread 0.000 ms over 2 exchanges (host-side)
+clock offset -1796846091616.236 ms, bound +/- 0.710 ms, spread 0.065 ms over 3 exchanges (host-side)
+clock offset -1796846091616.284 ms, bound +/- 0.679 ms, spread 0.127 ms over 4 exchanges (host-side)
+clock offset -1796846091616.330 ms, bound +/- 0.647 ms, spread 0.190 ms over 5 exchanges (host-side)
+clock offset -1796846091616.376 ms, bound +/- 0.617 ms, spread 0.252 ms over 6 exchanges (host-side)
+clock offset -1796846091616.419 ms, bound +/- 0.587 ms, spread 0.311 ms over 7 exchanges (host-side)
+clock offset -1796846091616.461 ms, bound +/- 0.557 ms, spread 0.370 ms over 8 exchanges (host-side)
+[2;24Hheartbeat 0.1[2;38Hs old  LINK[2;50HUP[2;36H2[2;36H3[2;36H4[14;37H1.9 Hz  jitter -[14;55Hn=2[2;36H5[2;36H6[2;36H7[2;36H9[2;34H1[2;36H0[14;39H8[14;52H38.6 ms[14;61Hn=3[2;36H1send Stream rule PAYLOAD_INFO  interval 1000000 us
+[2;34H0[16;1Hthe device tick caps one Function at about 10 Hz                                [17;1H-- keys ------------------------------------------------------------------------[18;1Hdigits[18;8Hsele[18;14H   p cycle P[18;27Hyload  [18;35HX[18;37Hcancel  [19;1HA[19;3Harm  [19;9HT[19;11Hactiv[19;17Hte   D deactiva[19;33He  [19;37HS disarm[19;46H           [20;1Hz epoch 0  [20;13Hn bad Payload   r[20;31Hstate rate  [20;44Hd[20;46Hre-d[20;51Hscover[21;2Hi[21;4H-r -n -m[21;13Hpanels   f freeze   t timesync   q quit                             [22;1H--[22;4Hpayload[22;12Hinfo[22;17H----------------------------------------------------------------[23;1Hpayload[23;9H12[23;12Hfunction[23;21H1[23;24H1.4[23;28Hs[23;30Hago[24;1Hpayload[24;9H12[24;12Hfunction[24;21H2[24;24H1.4[24;28Hs[24;30Hago[2;36H2[23;26H5[24;26H5[2;36H3[23;26H6[24;26H6[2;36H5[14;52H40[14;55H1[14;63H4[23;26H7[24;26H7[2;36H6[23;26H8[24;26H8[2;36H7[23;26H9[24;26H9[2;36H8[23;24HSTALE[23;30H2.0[23;34Hs[23;36Hago[23;40Hpast[23;45H2[23;47Hs[23;49H2x[23;52Hrule[24;24HSTALE[24;30H2.0[24;34Hs[24;36Hago[24;40Hpast[24;45H2[24;47Hs[24;49H2x[24;52Hrule[2;36H9[23;32H1[24;32H1[2;36H1[14;53H6[14;63H5[23;32H3[24;32H3[2;36H2[23;24H0.1 s[23;30Hago[23;34H [23;36H   [23;40H    [23;45H [23;47H [23;49H  [23;52H    [24;24H0.1 s[24;30Hago[24;34H [24;36H   [24;40H    [24;45H [24;47H [24;49H  [24;52H    [2;36H3[23;26H2[24;26H2[2;36H5[14;53H7[14;55H3[14;63H6[23;26H4[24;26H4[2;36H6[23;26H5[24;26H5[2;36H7[23;26H6[24;26H6[2;36H8[23;26H7[24;26H7[2;36H9[23;26H8[24;26H8[2;34H1[2;36H0[23;26H9[24;26H9[2;34H0[2;36H2[23;26H1[24;26H1[2;36H3[23;26H2[24;26H2[2;36H4[23;26H3[24;26H3[2;36H5[23;26H4[24;26H4[2;36H6[23;26H5[24;26H5[2;36H8[23;26H7[24;26H7[2;36H9[23;26H8[24;26H8[2;34H1[2;36H0[23;26H9[24;26H9[2;34H0[2;36H1[23;24H1[23;26H0[24;24H1[24;26H0[2;36H2[23;24H0[23;26H1[24;24H0[24;26H1[2;36H3[23;26H2[24;26H2[2;36H4[23;26H3[24;26H3[2;36H5[23;26H4[24;26H4[2;36H6[23;26H5[24;26H5[2;36H8[23;26H7[24;26H7[2;36H9[23;26H8[24;26H8[2;34H1[2;36H0[23;26H9[24;26H9[2;34H0[2;36H2[23;26H1[24;26H1[2;36H3[23;26H2[24;26H2[2;36H4[23;26H3[24;26H3[2;36H5[23;26H4[24;26H4[2;36H6[23;26H5[24;26H5[2;36H7[23;26H6[24;26H6[2;36H8[23;26H7[24;26H7[2;36H9[23;26H8[24;26H8[2;34H1[2;36H0[23;26H9[24;26H9[2;34H0[2;36H2[23;26H1[24;26H1[2;36H3[23;26H2[24;26H2[2;36H4[23;26H3[24;26H3[2;36H5[23;26H4[24;26H4[2;36H6[23;26H5[24;26H5[2;36H7[23;26H6[24;26H6[2;36H8[23;26H7[24;26H7[2;36H9[23;26H8[24;26H8remove Stream rule PAYLOAD_INFO  interval -1
+[2;34H1[2;36H0[16;1H-- keys ------------------------------------------------------------------------[17;1Hdigits select   p cycle Payload   X cancel                                      [18;1HA arm [18;8H T a[18;14Hivate   D de[18;27Hctivate[18;35H [18;37HS disarm[19;1Hz[19;3Hepoch[19;9H0[19;11H  n b[19;17Hd Payload   r s[19;33Hate[19;37Hrate   d[19;46Hre-discover[20;1H-i -r -n -m[20;13Hpanels   f freeze[20;31H  t timesync[20;44H [20;46Hq qu[20;51Ht     [21;2H-[21;4Hexchange[21;13Hlog ----------------------------------------------------------------[22;1H  [22;4H       [22;12H    [22;17H                                                                [23;1H       [23;9H  [23;12H        [23;21H [23;24H   [23;28H [23;30H   [24;1H       [24;9H  [24;12H        [24;21H [24;24H   [24;28H [24;30H   send Stream rule PAYLOAD_RESOURCE  interval 1000000 us
+Stream rule PAYLOAD_RESOURCE refused: TEMPORARILY_REJECTED - the schedule's worst-case load does not fit the bench link's periodic budget, or the rule table is full - nothing changed on the device
+[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4[2;36H5[2;36H6[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4[2;36H5[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2[2;36H3[2;36H4clock offset -1796846091616.034 ms, bound +/- 1.052 ms, spread 0.000 ms over 1 exchange (host-side)
+[2;36H5[2;36H7[2;36H8[2;36H9[2;34H1[2;36H0[2;34H0[2;36H1[2;36H2message kinds seen (count):
+  PAYLOAD_INFO              18
+  HEARTBEAT                 11
+  TIMESYNC                  9
+  COMMAND_ACK               6
+  PAYLOAD_INHIBIT           6
+  CURRENT_EVENT_SEQUENCE    4
+  COMPONENT_METADATA        1
+  PAYLOAD_CATALOGUE_STATUS  1
+run summary: 4 key presses, 0 operations sent, 56 frames seen from sys 2 comp 190, clock offset -1796846091616.034 ms, bound +/- 1.052 ms (host-side)
+records: /Users/user/Documents/evan_projects/teensy_mavlink/docs/evidence/client-sim/live-dropper-2026-12-09-witnessC-report-toggles
