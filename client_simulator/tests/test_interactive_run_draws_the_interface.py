@@ -119,9 +119,11 @@ class KeysOffARawTerminal(unittest.TestCase):
     character, so a leading dash is held for the next key read and the
     seam is handed the whole -i/-r/-n/-m token - the same token
     test_report_kind_toggles drives through the seam from the scripted
-    path. A pty stands in for the screen, the master side being what the
-    operator's fingers write; the keys go in only once raw mode is on,
-    because setting it flushes whatever was written first.
+    path. An escape sequence is held the same way (#93), so an arrow
+    cannot fire a standalone letter binding. A pty stands in for the
+    screen, the master side being what the operator's fingers write; the
+    keys go in only once raw mode is on, because setting it flushes
+    whatever was written first.
     """
 
     def raw_keys(self, written):
@@ -155,6 +157,25 @@ class KeysOffARawTerminal(unittest.TestCase):
         self.assertEqual(next(keys), session.WAIT)
         os.write(master, b"i")
         self.assertEqual(next(keys), "-i")
+
+    def test_a_csi_arrow_is_one_key_event_the_seam_cannot_misread(self):
+        # #93: the seam sees the assembled key, never the bare "A" that
+        # would fire ARM, and the q after it is still its own key.
+        keys, _master = self.raw_keys(b"\x1b[Aq")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b[A", "q"])
+        self.assertIsNone(lookup("\x1b[A"))
+
+    def test_an_ss3_arrow_is_one_key_event_the_seam_cannot_misread(self):
+        # The application-cursor-mode form of the same arrow.
+        keys, _master = self.raw_keys(b"\x1bOAq")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1bOA", "q"])
+        self.assertIsNone(lookup("\x1bOA"))
+
+    def test_a_lone_escape_reaches_the_seam_as_its_own_key(self):
+        # A bare ESC typed alone is handed over on the idle step rather
+        # than wait forever for bytes that are not coming.
+        keys, _master = self.raw_keys(b"\x1b")
+        self.assertEqual(next(keys), "\x1b")
 
 
 if __name__ == "__main__":

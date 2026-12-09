@@ -190,6 +190,11 @@ class TerminalKeys:
         report-kind toggles are two-character tokens, so a leading '-' is
         held for the next key read: the dash waits out the idle steps for
         its kind letter, and the seam is handed the whole token (#88).
+        An escape sequence is held the same way - a leading ESC, and the
+        CSI and SS3 prefixes that follow it, wait for the final byte - so
+        an arrow reaches the seam as one key whose letter cannot fire a
+        standalone binding, and a lone ESC is handed over on the idle
+        step rather than wait for bytes that are not coming (#93).
         """
         import os
         import select
@@ -199,21 +204,25 @@ class TerminalKeys:
         saved = termios.tcgetattr(fd)
         try:
             tty_module.setraw(fd)
-            pending_dash = False
+            pending = ""
             while True:
                 ready, _w, _x = select.select([fd], [], [], self._timeout_sec)
                 if not ready:
+                    if pending == "\x1b":
+                        yield pending
+                        pending = ""
                     yield session.WAIT
                     continue
                 key = os.read(fd, 1)
                 if not key:
                     return
-                key = key.decode("utf-8", "replace")
-                if pending_dash:
-                    pending_dash = False
-                    key = "-" + key
-                elif key == "-":
-                    pending_dash = True
+                key = pending + key.decode("utf-8", "replace")
+                pending = ""
+                # shortcut: only the bare ESC and the CSI/SS3 prefixes are
+                # held, so a parameterised CSI like \x1b[1;5A still splits;
+                # upgrade if an operator needs the modified arrows.
+                if key in ("-", "\x1b", "\x1b[", "\x1bO"):
+                    pending = key
                     continue
                 yield key
         finally:
