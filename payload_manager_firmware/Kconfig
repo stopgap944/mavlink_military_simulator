@@ -5,13 +5,16 @@ menu "Payload manager application"
 choice PGM_TRANSPORT
 	prompt "Bench link transport"
 	default PGM_TRANSPORT_CDC if BOARD_TEENSY40 || BOARD_TEENSY41
+	default PGM_TRANSPORT_CDC if BOARD_ADAFRUIT_FEATHER_RP2040 || BOARD_RPI_PICO || BOARD_ADAFRUIT_TRINKET_M0
 	default PGM_TRANSPORT_UART
 	help
 	  Which one link one firmware image carries the Bench link on,
 	  selected at compile time the way the payload row is (ADR-0008):
 	  exactly one transport is compiled in, and a link change is a
 	  reflash, not a patch. The default is what each board's wire is
-	  today: USB CDC-ACM on the Teensys, the USART2 UART on the Nucleo.
+	  today: USB CDC-ACM on the Teensys, the Feather RP2040, the
+	  Raspberry Pi Pico and the Trinket M0, the USART2 UART on the
+	  Nucleo.
 	  The transport module (open, poll, read, write, link-present) is
 	  byte plumbing only; the Payload Manager core never sees bytes.
 

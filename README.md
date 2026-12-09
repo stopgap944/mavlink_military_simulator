@@ -46,7 +46,7 @@ its own tree under `build/matrix/`; the linker's region checks referee the
 fit the way the Nucleo's 20 KB work (#42) did. The board-agnostic host
 suites run once alongside the sweep, not per cell. `make -j<N> matrix` fans
 the cells out, and `make matrix-<row>-<PAYLOAD>` (e.g.
-`matrix-trinket_m0-cdc-FIREARM`) builds a single cell.
+`matrix-trinket_m0_cdc-FIREARM`) builds a single cell.
 
 **Excluded, with reasons recorded:** the Arduino Nano (ATmega4809, "Nano
 Every") needs an AVR port, not a board file — the pinned Zephyr carries no
