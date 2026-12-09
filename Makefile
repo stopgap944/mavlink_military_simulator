@@ -20,7 +20,8 @@
 #                        Bench link on pins 0(RX)/1(TX) instead of the USB CDC
 #   make boards    cross-build for the other supported boards (teensy41,
 #                        the Teensy UART variants, the Teensy 4.1 Ethernet
-#                        variant, nucleo)
+#                        variant, nucleo, arduino_portenta_h7,
+#                        adafruit_feather_rp2040, rpi_pico, adafruit_trinket_m0)
 #   make all       dialect + test + teensy40 + boards
 #
 # Override the build tree location with BUILD_ROOT=<dir>.
@@ -44,7 +45,7 @@ FW_DIR       ?= payload_manager_firmware
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
 PYTHON_DIALECT_FLAG := client_simulator/src/bench_client/mavlink_military.py
 
-.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 teensy41-eth nucleo teensy40_uart teensy41_uart boards clean
+.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 teensy41-eth nucleo teensy40_uart teensy41_uart portenta feather_rp2040 rpi_pico trinket_m0 boards clean
 
 all: dialect test teensy40 boards
 
@@ -110,7 +111,20 @@ teensy40_uart: $(DIALECT_FLAG)
 teensy41_uart: $(DIALECT_FLAG)
 	$(WEST) build -b teensy41 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy41_uart --pristine=always -- -DEXTRA_CONF_FILE=boards/teensy_uart.conf -DEXTRA_DTC_OVERLAY_FILE=boards/teensy_uart.overlay
 
-boards: teensy41 teensy41-eth teensy40_uart teensy41_uart nucleo
+# The Portenta carries two cores, so its board target needs the M7 qualifier.
+portenta: $(DIALECT_FLAG)
+	$(WEST) build -b arduino_portenta_h7/stm32h747xx/m7 -s $(FW_DIR) -d $(BUILD_ROOT)/arduino_portenta_h7 --pristine=always
+
+feather_rp2040: $(DIALECT_FLAG)
+	$(WEST) build -b adafruit_feather_rp2040 -s $(FW_DIR) -d $(BUILD_ROOT)/adafruit_feather_rp2040 --pristine=always
+
+rpi_pico: $(DIALECT_FLAG)
+	$(WEST) build -b rpi_pico -s $(FW_DIR) -d $(BUILD_ROOT)/rpi_pico --pristine=always
+
+trinket_m0: $(DIALECT_FLAG)
+	$(WEST) build -b adafruit_trinket_m0 -s $(FW_DIR) -d $(BUILD_ROOT)/adafruit_trinket_m0 --pristine=always
+
+boards: teensy41 teensy41-eth teensy40_uart teensy41_uart nucleo portenta feather_rp2040 rpi_pico trinket_m0
 
 clean:
 	rm -rf $(BUILD_ROOT)

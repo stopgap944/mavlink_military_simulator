@@ -16,8 +16,11 @@ endif()
 # operation-record store, the event ring and the rx queue are capacities,
 # not protocol contracts (see payload_manager.h), so this board builds
 # with smaller ones; the Teensies and the host tests keep the defaults.
+# The Trinket M0 needs the same trim: its 32 KB overflowed by 1.1 KB once
+# the USB device stack claimed its pools (issue #81; the degraded-config
+# ticket owns any deeper cut).
 # Before add_subdirectory(lib) so the payload_manager library sees them too.
-if(CONFIG_BOARD_NUCLEO_F103RB)
+if(CONFIG_BOARD_NUCLEO_F103RB OR CONFIG_BOARD_ADAFRUIT_TRINKET_M0)
   add_compile_definitions(
     PM_MAX_EMIT=8
     PM_MAX_OPERATION_RECORDS=8
