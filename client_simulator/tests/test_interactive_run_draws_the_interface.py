@@ -187,6 +187,15 @@ class KeysOffARawTerminal(unittest.TestCase):
         self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b[[A", "q"])
         self.assertIsNone(lookup("\x1b[[A"))
 
+    def test_a_csi_that_never_ends_is_released_at_the_length_cap(self):
+        # #97: a run of parameter bytes that never reaches a final byte is
+        # released when the held key hits the cap, so the seam is handed
+        # the full 16-byte chunk rather than the reader holding bytes that
+        # end only when the next real key arrives.
+        keys, _master = self.raw_keys(b"\x1b[" + b"5" * 20)
+        self.assertEqual(next(keys), "\x1b[" + "5" * 14)
+        self.assertIsNone(lookup("\x1b[" + "5" * 14))
+
     def test_a_lone_escape_reaches_the_seam_as_its_own_key(self):
         # A bare ESC typed alone is handed over on the idle step rather
         # than wait forever for bytes that are not coming.

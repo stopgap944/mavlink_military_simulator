@@ -29,8 +29,9 @@ from bench_client import session
 # The size assumed for an output that is a terminal but reports no size.
 FALLBACK_SIZE = (80, 24)
 
-# The longest CSI the raw key reader holds: real sequences are a handful of
-# bytes, so this only bounds a run of parameter bytes that never ends.
+# The CSI length at which the raw key reader yields rather than holds: real
+# sequences are a handful of bytes, so this only bounds a run of parameter
+# bytes that never ends.
 CSI_MAX_LEN = 16
 
 
