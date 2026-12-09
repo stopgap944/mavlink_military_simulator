@@ -225,6 +225,30 @@ class KeysOffARawTerminal(unittest.TestCase):
         os.write(master, b"q")
         self.assertEqual(next(keys), "q")
 
+    def test_a_flushed_lone_escape_leaves_the_next_press_intact(self):
+        # #99: the lone-ESC corner of the #96 flush - the idle step hands
+        # the held ESC over and forgets it, so the reader is back pumping
+        # idle steps and a press that arrives afterwards is its own key
+        # rather than the glued "\x1bq" a Meta press is (#98).
+        keys, master = self.raw_keys(b"\x1b")
+        self.assertEqual(next(keys), "\x1b")
+        self.assertEqual(next(keys), session.WAIT)
+        os.write(master, b"q")
+        self.assertEqual(next(keys), "q")
+
+    def test_a_held_dash_steals_an_arrows_escape(self):
+        # #99/#100: the dash waits out the idle steps for its kind letter,
+        # so an arrow typed while it is held glues its ESC onto the dash
+        # as "-\x1b" - #98's handoff is for a held lone ESC only - and the
+        # rest of the arrow degrades to base behavior: "[" maps to nothing
+        # and the bare "A" arrives as its own key, where it can fire ARM.
+        keys, master = self.raw_keys(b"-")
+        self.assertEqual(next(keys), session.WAIT)  # the dash is held
+        os.write(master, b"\x1b[A")
+        self.assertEqual(list(itertools.islice(keys, 3)), ["-\x1b", "[", "A"])
+        self.assertIsNone(lookup("["))
+        self.assertEqual(lookup("A"), Action("operation", "ARM"))
+
 
 if __name__ == "__main__":
     unittest.main()
