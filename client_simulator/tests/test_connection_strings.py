@@ -6,12 +6,13 @@ with nothing named keeps the serial node auto-discovery and the held
 port message naming the capture harness.
 """
 import io
+import socket
 import tempfile
 import unittest
 
 from bench_client import client_sim
 from bench_client.transport import (Connection, FakeLink, LinkBusy, LinkNotFound,
-                       open_connection)
+                       endpoint_link, open_connection)
 from wiretest import from_device, heartbeat, payload_info
 
 
@@ -95,6 +96,38 @@ class EndpointStrings(unittest.TestCase):
                          Connection("tcpin", None, 5770))
 
 
+class IPv6EndpointStrings(unittest.TestCase):
+    """udp6: and tcp6: split host and port on the last colon, so a bare
+    IPv6 address needs no brackets and a link-local %scope suffix rides
+    with the host (story 5)."""
+
+    def opened(self, text):
+        opener = RecordingOpener()
+        open_connection(text, opener=opener)
+        return opener.calls[0]
+
+    def test_udp6_splits_host_and_port_on_the_last_colon(self):
+        self.assertEqual(self.opened("udp6:fe80::1%en0:14550"),
+                         Connection("udp6", "fe80::1%en0", 14550))
+
+    def test_tcp6_dials_the_address_and_port_it_names(self):
+        self.assertEqual(self.opened("tcp6:2001:db8::5:5760"),
+                         Connection("tcp6", "2001:db8::5", 5760))
+
+    def test_a_bare_ipv6_without_a_port_keeps_the_customary_one(self):
+        self.assertEqual(self.opened("udp6:fe80::1"),
+                         Connection("udp6", "fe80::1", 14550))
+        self.assertEqual(self.opened("tcp6:fe80::1%en0"),
+                         Connection("tcp6", "fe80::1%en0", 5760))
+
+    def test_udp6_opens_the_socket_on_inet6(self):
+        link = endpoint_link(Connection("udp6", "fe80::1%en0", 0))
+        try:
+            self.assertEqual(link._socket.family, socket.AF_INET6)
+        finally:
+            link.close()
+
+
 class TheCommandLine(unittest.TestCase):
     def test_the_connection_string_is_positional(self):
         inbound = [from_device(heartbeat()), None,
@@ -109,6 +142,18 @@ class TheCommandLine(unittest.TestCase):
                                      keys=["q"])
         self.assertEqual(status, 0)
         self.assertIn("run summary:", out.getvalue())
+
+    def test_the_help_epilog_lists_every_connection_form(self):
+        help_text = client_sim.build_parser().format_help()
+        for form in ("serial:///dev/cu.usbmodem2101:115200",
+                     "/dev/cu.usbmodem2101",
+                     "udp:14550",
+                     "udpout:192.168.1.10:14551",
+                     "tcp:192.168.1.10:5760",
+                     "tcpin:5770",
+                     "udp6:fe80::1%en0:14550",
+                     "tcp6:fe80::1%en0:5760"):
+            self.assertIn(form, help_text)
 
 
 if __name__ == "__main__":
