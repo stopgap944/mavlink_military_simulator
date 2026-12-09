@@ -184,7 +184,13 @@ class TerminalKeys:
 
     def _raw_keys(self):
         """Raw single-key reads, with the terminal put back however the
-        reader leaves it."""
+        reader leaves it.
+
+        A key event at a screen yields one character, while the legend's
+        report-kind toggles are two-character tokens, so a leading '-' is
+        held for the next key read: the dash waits out the idle steps for
+        its kind letter, and the seam is handed the whole token (#88).
+        """
         import os
         import select
         import termios
@@ -193,6 +199,7 @@ class TerminalKeys:
         saved = termios.tcgetattr(fd)
         try:
             tty_module.setraw(fd)
+            pending_dash = False
             while True:
                 ready, _w, _x = select.select([fd], [], [], self._timeout_sec)
                 if not ready:
@@ -201,7 +208,14 @@ class TerminalKeys:
                 key = os.read(fd, 1)
                 if not key:
                     return
-                yield key.decode("utf-8", "replace")
+                key = key.decode("utf-8", "replace")
+                if pending_dash:
+                    pending_dash = False
+                    key = "-" + key
+                elif key == "-":
+                    pending_dash = True
+                    continue
+                yield key
         finally:
             termios.tcsetattr(fd, termios.TCSADRAIN, saved)
 

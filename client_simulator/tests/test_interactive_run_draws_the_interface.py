@@ -3,6 +3,9 @@ interface, drives one thing per key press, keeps pumping the Bench link
 between presses so a report lands while nobody is typing, and ends on q.
 """
 import io
+import itertools
+import os
+import pty
 import tempfile
 import unittest
 
@@ -10,6 +13,7 @@ from bench_client import modes
 from bench_client import session
 from bench_client.clock import SteppedClock
 from bench_client.iface import Panels
+from bench_client.keymap import Action, lookup
 from bench_client.transport import FakeLink
 from wiretest import (RecordingTerminal, decode, from_device, heartbeat,
                       payload_info, payload_state)
@@ -108,6 +112,49 @@ class KeysOffAStream(unittest.TestCase):
     def test_a_piped_key_stream_is_read_one_key_at_a_time(self):
         self.assertEqual(list(modes.TerminalKeys(io.StringIO("1Tq"))),
                          ["1", "T", "q"])
+
+
+class KeysOffARawTerminal(unittest.TestCase):
+    """The raw key reader at a screen (#88): one key event yields one
+    character, so a leading dash is held for the next key read and the
+    seam is handed the whole -i/-r/-n/-m token - the same token
+    test_report_kind_toggles drives through the seam from the scripted
+    path. A pty stands in for the screen, the master side being what the
+    operator's fingers write; the keys go in only once raw mode is on,
+    because setting it flushes whatever was written first.
+    """
+
+    def raw_keys(self, written):
+        master, slave = pty.openpty()
+        stream = os.fdopen(slave, "rb")
+        # Registered first so the stream is closed last: a reader left
+        # suspended still restores its terminal on the open fd.
+        self.addCleanup(stream.close)
+        self.addCleanup(os.close, master)
+        keys = iter(modes.TerminalKeys(stream, timeout_sec=0.01))
+        self.assertEqual(next(keys), session.WAIT)  # raw mode is on
+        os.write(master, written)
+        return keys, master
+
+    def test_a_dash_plus_a_kind_letter_is_one_key_event(self):
+        keys, _master = self.raw_keys(b"1-iq")
+        self.assertEqual(list(itertools.islice(keys, 3)), ["1", "-i", "q"])
+
+    def test_the_whole_dash_rung_reaches_the_seam_as_its_toggle_action(self):
+        keys, _master = self.raw_keys(b"-i-r-n-m")
+        actions = [lookup(key) for key in itertools.islice(keys, 4)]
+        self.assertEqual(actions, [
+            Action("report-toggle", kind) for kind in
+            ("PAYLOAD_INFO", "PAYLOAD_RESOURCE", "PAYLOAD_INHIBIT",
+             "PAYLOAD_MEASUREMENT")])
+
+    def test_the_dash_waits_out_the_idle_steps_for_its_letter(self):
+        keys, master = self.raw_keys(b"-")
+        # The idle steps keep flowing - the link keeps pumping - while the
+        # dash waits for its kind letter, however long the operator takes.
+        self.assertEqual(next(keys), session.WAIT)
+        os.write(master, b"i")
+        self.assertEqual(next(keys), "-i")
 
 
 if __name__ == "__main__":
