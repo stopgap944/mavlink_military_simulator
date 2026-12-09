@@ -93,7 +93,7 @@ suspension texts - and with them the bench's flash procedure, stated once there:
 double-press is not needed and never was) and the loader then programs. A
 self-booting loader starts the app itself - `teensy_loader_cli` 2.3 prints
 "Booting" and exits 0 with the app running - and a **second** press is only
-needed on loader versions that cannot soft-reboot on macOS.
+needed when the loader does not self-boot.
 
 ---
 
@@ -510,11 +510,12 @@ double-press is not needed and never was. The loader then programs -
 needed after it depends on the loader version. A self-booting loader starts the
 app itself and no press follows: `teensy_loader_cli` 2.3 prints "Booting" and
 exits 0 with the app running (observed 2026-12-09,
-`docs/evidence/client-sim/2026-12-09-witnessC-report-toggles.md`). A loader
-version that cannot soft-reboot on macOS finishes with "Soft reboot is not
-implemented for OSX" and leaves the board in the bootloader; there a second
-press starts the app. So a flash is one press and the programming run, plus a
-second press only when the loader does not self-boot - never a double-tap.
+`docs/evidence/client-sim/2026-12-09-witnessC-report-toggles.md`). The bench's
+one non-self-booting observation is 2026-12-05, loader version not recorded:
+that loader printed "Soft reboot is not implemented for OSX" and left the board
+in the bootloader until a second press started the app. So a flash is one press
+and the programming run, plus a second press only when the loader does not
+self-boot - never a double-tap.
 
 ### Run K - a fault ending an Activation, on the wire
 
@@ -788,5 +789,5 @@ truncation above stands as the pre-fix observation.
 
 Board left: the `eacaadb` bomb image post-activation - fn 1 `COMPLETED` with
 its `LOCKOUT` inhibit pair renewing at 2 Hz, fn 2 armed by the run, CEQ
-sequence 1, epoch 2, the store spent until the next boot (two presses of the
-program button). No capture left running.
+sequence 1, epoch 2, the store spent until the next boot (the §5 procedure).
+No capture left running.
