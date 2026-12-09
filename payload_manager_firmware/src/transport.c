@@ -91,7 +91,18 @@ size_t transport_read(uint8_t *buf, size_t len)
  * the link-loss record already says the link was down, and a Client
  * arriving after boot pulls the catalogue itself; bytes already in the ring
  * when the host lets go still greet the next opener. A driver with no line
- * state to report (the Nucleo's real UART) is written to as before. */
+ * state to report (the Nucleo's real UART) is written to as before.
+ *
+ * TX capacity is accounted for at the board layer: the CDC nodes set
+ * hw-flow-control, which makes the driver's poll_out wait for room in its
+ * ring instead of silently discarding at ring-full — the truncation of
+ * issue #56, where one tick's flush of a full FTP burst (one ACK plus five
+ * 262-byte frames, 1572 bytes) overran the 1 KiB ring, which the host
+ * drains at only ~64 B/ms while the flush runs, so only the first ~1.2 kB
+ * reached the host.
+ * A real UART needs no such accounting: its poll_out blocks while the
+ * hardware FIFO drains at the baud rate, so a burst costs tick time (1572
+ * bytes at 115200 is ~136 ms) and never costs bytes. */
 void transport_write(const uint8_t *buf, size_t len)
 {
     uint32_t dtr = 0;
