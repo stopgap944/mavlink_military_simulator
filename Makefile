@@ -15,7 +15,12 @@
 #   make python-run    run the Bench Client against the Bench link from a clean
 #                        checkout, building the dialect it imports first
 #   make teensy40  cross-build for the Teensy 4.0
-#   make boards    cross-build for the other supported boards (teensy41, nucleo)
+#   make teensy41-eth  cross-build the Teensy 4.1 Ethernet (UDP) variant
+#   make teensy40_uart teensy41_uart  cross-build the UART-transport variant,
+#                        Bench link on pins 0(RX)/1(TX) instead of the USB CDC
+#   make boards    cross-build for the other supported boards (teensy41,
+#                        the Teensy UART variants, the Teensy 4.1 Ethernet
+#                        variant, nucleo)
 #   make all       dialect + test + teensy40 + boards
 #
 # Override the build tree location with BUILD_ROOT=<dir>.
@@ -39,7 +44,7 @@ FW_DIR       ?= payload_manager_firmware
 DIALECT_FLAG := deps/generated/include/mavlink/v2.0/military/mavlink.h
 PYTHON_DIALECT_FLAG := client_simulator/src/bench_client/mavlink_military.py
 
-.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 nucleo boards clean
+.PHONY: all dialect test python-deps python-dialect python-test teensy40 teensy41 teensy41-eth nucleo teensy40_uart teensy41_uart boards clean
 
 all: dialect test teensy40 boards
 
@@ -88,10 +93,24 @@ teensy40: $(DIALECT_FLAG)
 teensy41: $(DIALECT_FLAG)
 	$(WEST) build -b teensy41 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy41 --pristine=always
 
+# The Ethernet variant of the same board: the UDP transport behind
+# boards/teensy41_eth.conf (issue #77), built beside the default CDC image.
+teensy41-eth: $(DIALECT_FLAG)
+	$(WEST) build -b teensy41 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy41-eth --pristine=always -- -DEXTRA_CONF_FILE=boards/teensy41_eth.conf
+
 nucleo: $(DIALECT_FLAG)
 	$(WEST) build -b nucleo_f103rb -s $(FW_DIR) -d $(BUILD_ROOT)/nucleo_f103rb --pristine=always
 
-boards: teensy41 nucleo
+# The UART-transport variant of each Teensy (issue #76): the EXTRA_ fragments
+# ride on top of the board defaults, moving the Bench link from the USB CDC
+# device to LPUART4 (pins 0(RX)/1(TX)) with no code patch.
+teensy40_uart: $(DIALECT_FLAG)
+	$(WEST) build -b teensy40 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy40_uart --pristine=always -- -DEXTRA_CONF_FILE=boards/teensy_uart.conf -DEXTRA_DTC_OVERLAY_FILE=boards/teensy_uart.overlay
+
+teensy41_uart: $(DIALECT_FLAG)
+	$(WEST) build -b teensy41 -s $(FW_DIR) -d $(BUILD_ROOT)/teensy41_uart --pristine=always -- -DEXTRA_CONF_FILE=boards/teensy_uart.conf -DEXTRA_DTC_OVERLAY_FILE=boards/teensy_uart.overlay
+
+boards: teensy41 teensy41-eth teensy40_uart teensy41_uart nucleo
 
 clean:
 	rm -rf $(BUILD_ROOT)

@@ -2,6 +2,68 @@
 
 menu "Payload manager application"
 
+choice PGM_TRANSPORT
+	prompt "Bench link transport"
+	default PGM_TRANSPORT_CDC if BOARD_TEENSY40 || BOARD_TEENSY41
+	default PGM_TRANSPORT_UART
+	help
+	  Which one link one firmware image carries the Bench link on,
+	  selected at compile time the way the payload row is (ADR-0008):
+	  exactly one transport is compiled in, and a link change is a
+	  reflash, not a patch. The default is what each board's wire is
+	  today: USB CDC-ACM on the Teensys, the USART2 UART on the Nucleo.
+	  The transport module (open, poll, read, write, link-present) is
+	  byte plumbing only; the Payload Manager core never sees bytes.
+
+config PGM_TRANSPORT_UART
+	bool "UART (the mavlink-uart device, always present)"
+config PGM_TRANSPORT_CDC
+	bool "USB CDC-ACM (link presence from the host data-terminal signal)"
+config PGM_TRANSPORT_ETH
+	bool "Ethernet (UDP, static IPv4 and IPv6; Teensy 4.1)"
+	depends on BOARD_TEENSY41
+	help
+	  MAVLink over a UDP socket on the Teensy 4.1's ENET and DP83825
+	  PHY, with the static addresses below and the network stack itself
+	  carried by the variant config boards/teensy41_eth.conf
+	  (make teensy41-eth). Link presence is the PHY carrier.
+
+endchoice
+
+if PGM_TRANSPORT_ETH
+
+config PGM_ETH_UDP_PORT
+	int "Bench UDP port"
+	default 14550
+	help
+	  The port both family sockets bind to, and the port the Bench
+	  Client dials. No peer address is configured: the device answers
+	  whichever peer last spoke on that family, so the Client learns
+	  the device from the address it dials and the device learns the
+	  Client from its first request. The default is the Client's own
+	  default endpoint port.
+
+config PGM_ETH_IPV4_ADDR
+	string "Static IPv4 address"
+	default "192.168.1.10"
+	help
+	  The device's static IPv4 on the bench network, applied at open
+	  through net_if_ipv4_addr_add. Set it to an address your bench LAN
+	  assigns to the device.
+
+config PGM_ETH_IPV6_ADDR
+	string "Static IPv6 address"
+	default "2001:db8::10"
+	help
+	  The device's static IPv6, applied at open through
+	  net_if_ipv6_addr_add — the runtime API, because the IPv6 has no
+	  devicetree property and the NET_CONFIG strings are sample-grade.
+	  The link-local address still comes from the interface itself;
+	  SLAAC and DHCPv6 go unused. The default is a documentation-prefix
+	  address, so give the bench a real one.
+
+endif # PGM_TRANSPORT_ETH
+
 choice
 	prompt "Simulated payload type"
 	default PGM_PAYLOAD_BOMB
@@ -33,6 +95,23 @@ config PGM_RESTART_INSTANCE_ONLY
 	  the bench link, forces the host to re-enumerate, and shows the gap
 	  in the log — the failure mode an integrator meets first.
 
+config PGM_BENCH_PROFILE
+	bool "Compile the bench apparatus in (bench persona)"
+	default n
+	help
+	  The one persona switch (ADR-0009). On is the bench persona: the
+	  image carries the bench apparatus — the fault profile and seed
+	  knobs below, the bench time scale, and the injected-fault Inhibit
+	  record — which is what the client-sim evidence flow runs on, so
+	  the Teensy 4.0 and 4.1 board configs turn it on. Off is the
+	  modeling persona, the hardware-matrix target: the apparatus is
+	  compiled out of the image, not merely idle in it, which is what
+	  lets the smallest chips hold the firmware. A build that says
+	  nothing here is a modeling image: the payload table's own truth
+	  (no faults, no time scale) is what a drone gets.
+
+if PGM_BENCH_PROFILE
+
 config PGM_FAULT_PROFILE
 	int "Fault injection profile"
 	default 0
@@ -62,6 +141,8 @@ config PGM_ARM_DELAY_SCALE_PERCENT
 	  is this payload's Safe separation timer — so a full fault-and-rearm
 	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
 	  which is what an image for a drone carries; 50 halves the window.
+
+endif # PGM_BENCH_PROFILE
 
 config PGM_SIGNING_ENABLED
 	bool "Sign the MAVLink traffic on the bench link"

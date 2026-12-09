@@ -14,6 +14,12 @@ network with no serial cable (story 45):
     udpout:192.168.1.10:14551              speak to one fixed peer
     tcp:192.168.1.10:5760                  connect out to a peer
     tcpin:5770                             wait for a peer to connect
+    udp6:fe80::1%en0:14550                 UDP over IPv6, %scope optional
+    tcp6:fe80::1%en0:5760                  TCP over IPv6, %scope optional
+
+The host and port of a network endpoint split on the last colon, so an
+IPv6 address needs no brackets; a bare address (no port) keeps the
+customary one. The 6-schemes open AF_INET6 sockets.
 
 Nothing named keeps the serial node auto-discovery at the default baud.
 """
@@ -27,9 +33,10 @@ DEFAULT_BAUD = 115200
 
 # The endpoint kinds and the port each one keeps when the string names
 # none - mavutil's own defaults: UDP speaks on 14550, TCP on 5760.
-ENDPOINT_KINDS = ("udp", "udpout", "tcp", "tcpin")
+ENDPOINT_KINDS = ("udp", "udpout", "tcp", "tcpin", "udp6", "tcp6")
 DEFAULT_ENDPOINT_PORT = {"udp": 14550, "udpout": 14550,
-                         "tcp": 5760, "tcpin": 5760}
+                         "tcp": 5760, "tcpin": 5760,
+                         "udp6": 14550, "tcp6": 5760}
 
 Connection = namedtuple("Connection", ("kind", "address", "port"))
 
@@ -136,14 +143,18 @@ def parse_connection(text=None, baud=DEFAULT_BAUD):
     kind, colon, rest = text.partition(":")
     if kind in ENDPOINT_KINDS:
         address, colon, port = rest.rpartition(":")
-        if not colon:
-            if rest.isdigit():
-                return Connection(kind, None, int(rest))
-            return Connection(kind, rest or None,
-                              DEFAULT_ENDPOINT_PORT[kind])
-        return Connection(kind, address or None,
-                          int(port) if port.isdigit()
-                          else DEFAULT_ENDPOINT_PORT[kind])
+        # Host and port split on the last colon. An IPv6 address carries its
+        # own colons: a host part left ending in ':' means the split fell
+        # inside the address, so the whole rest is the address and the
+        # customary port stands.
+        if colon and not address.endswith(":"):
+            return Connection(kind, address or None,
+                              int(port) if port.isdigit()
+                              else DEFAULT_ENDPOINT_PORT[kind])
+        if rest.isdigit():
+            return Connection(kind, None, int(rest))
+        return Connection(kind, rest or None,
+                          DEFAULT_ENDPOINT_PORT[kind])
     node, colon, tail = text.rpartition(":")
     if colon and tail.isdigit():
         return Connection("serial", node, int(tail))
@@ -169,7 +180,7 @@ def open_connection(text=None, baud=DEFAULT_BAUD, opener=None, names=None):
 
 def endpoint_link(conn):
     """The real network half of the Bench link, thin as the serial one."""
-    if conn.kind in ("udp", "udpout"):
+    if conn.kind in ("udp", "udpout", "udp6"):
         return UDPLink(conn.kind, conn.address, conn.port)
     return TCPLink(conn.kind, conn.address, conn.port)
 
@@ -181,7 +192,9 @@ class UDPLink:
 
     def __init__(self, kind, address, port):
         import socket
-        self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._socket = socket.socket(
+            socket.AF_INET6 if kind == "udp6" else socket.AF_INET,
+            socket.SOCK_DGRAM)
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._socket.bind(("", port))
         self._socket.settimeout(0.05)
@@ -213,16 +226,20 @@ class TCPLink:
 
     def __init__(self, kind, address, port):
         import socket
+        family = (socket.AF_INET6 if kind == "tcp6" else socket.AF_INET)
         if kind == "tcpin":
-            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server = socket.socket(family, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server.bind(("", port))
             server.listen(1)
             self._socket, _peer = server.accept()
             server.close()
         else:
-            self._socket = socket.create_connection((address, port),
-                                                    timeout=5.0)
+            # connect through the family the scheme picked, so a name that
+            # carries both families still dials over the one asked for.
+            self._socket = socket.socket(family, socket.SOCK_STREAM)
+            self._socket.settimeout(5.0)
+            self._socket.connect((address, port))
         self._socket.settimeout(0.05)
 
     def read(self):

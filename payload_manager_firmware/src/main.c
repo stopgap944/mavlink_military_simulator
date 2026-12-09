@@ -1,5 +1,4 @@
 #include <zephyr/kernel.h>
-#include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/reboot.h>
@@ -9,30 +8,14 @@
 
 #include <payload_manager/payload_manager.h>
 
-#define CHUNK 64
+#include "transport.h"
+
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
 
 #define MAV_TICK_TIMEOUT_MS         100
 #define ARM_LED_BLINK_HALF_PERIOD_MS 100
 
-struct rx_block {
-    void *fifo_reserved;
-    size_t len;
-    uint8_t data[CHUNK];
-};
-
-/* The rx queue depth: 32 covers a Teensy's USB backlog; the Nucleo-F103RB
- * passes -DPGM_RX_SLAB_BLOCKS=8 to fit its 20 KB of RAM (see the
- * application CMakeLists). Overflow of the full queue is already handled
- * in uart_cb by draining to a scratch buffer. */
-#ifndef PGM_RX_SLAB_BLOCKS
-#define PGM_RX_SLAB_BLOCKS 32
-#endif
-K_MEM_SLAB_DEFINE(rx_slab, sizeof(struct rx_block), PGM_RX_SLAB_BLOCKS, 4);
-K_FIFO_DEFINE(rx_fifo);
-
-static const struct device *const mav_uart = DEVICE_DT_GET(DT_ALIAS(mavlink_uart));
 static const struct gpio_dt_spec arm_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
 /* The one Payload Manager this board runs: the board owns the wire and this
@@ -49,56 +32,17 @@ static struct payload_manager pm;
 BUILD_ASSERT(sizeof(struct pm_emit) > MAV_STACK_SIZE,
 	     "emit collection no longer exceeds the mav thread stack: re-decide where it lives");
 
-void uart_cb(const struct device *dev, void *user_data) {
-    uart_irq_update(dev);
-    while (uart_irq_rx_ready(dev)) {
-        struct rx_block *block;
-        if (k_mem_slab_alloc(&rx_slab, (void **)&block, K_NO_WAIT) != 0) {
-            uint8_t scratch[64];
-            int n = uart_fifo_read(dev, scratch, sizeof(scratch));
-            if (n <= 0) break;
-            continue;
-        }
-
-        block->len = uart_fifo_read(dev, block->data, CHUNK);
-        if (block->len > 0) {
-            k_fifo_put(&rx_fifo, block);
-        } else {
-            k_mem_slab_free(&rx_slab, block);
-            break;
-        }
-    }
-}
-
 /* The board transmits what the core wants sent; it decides nothing. No
  * ESAD-specific frame is assembled here: the connector carries the core's
- * emit set and nothing else.
- *
- * On CDC-ACM the driver queues writes whether or not a host holds the port,
- * so everything emitted while the link was down waits in the TX ring and
- * reaches the next opener starting mid-frame: the torn backlog of issue #38,
- * whose bytes the Client records as unread on every open. With no reader
- * there is nothing to queue for, so the emit is dropped instead — the
- * link-loss record already says the link was down, and a Client arriving
- * after boot pulls the catalogue itself; bytes already in the ring when the
- * host lets go still greet the next opener. A driver with no line state to
- * report (the Nucleo's real UART) is written to as before, as in
- * report_link_observation below. */
+ * emit set and nothing else. Whether the wire is quiet while no host holds
+ * the port is the transport's own business: see transport_write. */
 static void transmit_emit(struct pm_emit *out)
 {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
-    uint32_t dtr = 0;
-
-    if (uart_line_ctrl_get(mav_uart, UART_LINE_CTRL_DTR, &dtr) == 0 &&
-        dtr == 0) {
-        return;
-    }
 
     for (uint8_t i = 0; i < out->count; i++) {
         uint16_t len = mavlink_msg_to_send_buffer(buf, &out->msgs[i]);
-        for (uint16_t j = 0; j < len; j++) {
-            uart_poll_out(mav_uart, buf[j]);
-        }
+        transport_write(buf, len);
     }
 }
 
@@ -211,22 +155,13 @@ static void board_restart(void)
 }
 
 /* The board's link observation, reported so the core's link-loss record can
- * raise and clear in reality and not only in the host test. On a USB CDC-ACM
- * serial link — the mav link on both Teensies — the device side cannot see
- * the cable; what it can see is the host data-terminal signal. DTR is set
- * while the host holds the virtual port open and drops when the host closes
- * it and on USB reset and disconnect, which is the honest form of "no Client
- * can be talking to us": no byte flows either way without a host holding the
- * port. A driver with no line state to report (the Nucleo's real UART) is
- * skipped rather than invented as always-present. */
+ * raise and clear in reality and not only in the host test. Presence comes
+ * from the transport's hardware alone — the host data-terminal signal on
+ * CDC, always-present on a wire with no line state (ADR-0008) — and repeats
+ * of the state already recorded emit nothing. */
 static void report_link_observation(uint64_t now_usec, struct pm_emit *emit)
 {
-    uint32_t dtr = 0;
-
-    if (uart_line_ctrl_get(mav_uart, UART_LINE_CTRL_DTR, &dtr) != 0) {
-        return;
-    }
-    payload_manager_report_link(&pm, dtr == 0, now_usec, emit);
+    payload_manager_report_link(&pm, !transport_link_present(), now_usec, emit);
     transmit_emit(emit);
 }
 
@@ -252,6 +187,7 @@ void mav_thread(void *p1, void *p2, void *p3) {
 #endif
     active_cfg.persisted_instance_epoch = board_load_instance_epoch();
     active_cfg.persist_instance_epoch = board_persist_instance_epoch;
+#if IS_ENABLED(CONFIG_PGM_BENCH_PROFILE)
     /* The bench knobs: which class of misbehaviour the payload produces, the
      * seed that makes a surprising run replayable, and the factor on the
      * device-truth waits. All default to the truth — no faults, and the arm
@@ -260,6 +196,7 @@ void mav_thread(void *p1, void *p2, void *p3) {
     active_cfg.fault_seed = CONFIG_PGM_FAULT_SEED;
     active_cfg.bench_time_scale =
         (float)CONFIG_PGM_ARM_DELAY_SCALE_PERCENT / 100.0f;
+#endif
     /* Signing, off by default: one build flag, not a table edit. The flag
      * raises the table's signing_enabled for this image; a table that asks
      * for signing keeps it either way, and the core turns the one field into
@@ -282,21 +219,25 @@ void mav_thread(void *p1, void *p2, void *p3) {
     transmit_emit(&emit);
 
     while (1) {
-        struct rx_block *blk = k_fifo_get(&rx_fifo, K_MSEC(MAV_TICK_TIMEOUT_MS));
+        /* Holds one whole queued block — the Ethernet transport queues a
+         * datagram up to MAVLINK_MAX_PACKET_LEN and the read drops what
+         * the buffer cannot take. Static like the message and the emit:
+         * the mav thread stack is 2 KB. */
+        static uint8_t chunk[MAVLINK_MAX_PACKET_LEN];
+
+        transport_poll(MAV_TICK_TIMEOUT_MS);
+        size_t n = transport_read(chunk, sizeof(chunk));
 
         int64_t now_ms = k_uptime_get();
         uint64_t now_usec = (uint64_t)now_ms * 1000ULL;
 
-        if (blk != NULL) {
-            for (size_t i = 0; i < blk->len; i++) {
-                if (mavlink_parse_char(MAVLINK_COMM_0, blk->data[i], &msg, &status)) {
-                    /* The board decodes no frame of its own: every inbound
-                     * message goes to the core as it came off the wire. */
-                    payload_manager_handle_message(&pm, &msg, now_usec, &emit);
-                    transmit_emit(&emit);
-                }
+        for (size_t i = 0; i < n; i++) {
+            if (mavlink_parse_char(MAVLINK_COMM_0, chunk[i], &msg, &status)) {
+                /* The board decodes no frame of its own: every inbound
+                 * message goes to the core as it came off the wire. */
+                payload_manager_handle_message(&pm, &msg, now_usec, &emit);
+                transmit_emit(&emit);
             }
-            k_mem_slab_free(&rx_slab, blk);
         }
 
         /* Report the link before the periodic duty, so a record that opened
@@ -327,11 +268,6 @@ K_THREAD_DEFINE(mav_thread_id, MAV_STACK_SIZE, mav_thread,
 
 int main(void) {
     gpio_pin_configure_dt(&arm_led, GPIO_OUTPUT_INACTIVE);
-
-    while (!device_is_ready(mav_uart)) {
-        k_sleep(K_MSEC(100));
-    }
-    uart_irq_callback_set(mav_uart, uart_cb);
-    uart_irq_rx_enable(mav_uart);
+    transport_open();
     return 0;
 }

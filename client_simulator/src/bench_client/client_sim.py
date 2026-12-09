@@ -35,9 +35,27 @@ from bench_client import transport
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="bench-client",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description="MAVLink-M Bench Client simulator. Run it as "
                     "`python -m bench_client` from client_simulator, or "
-                    "the bench-client script.")
+                    "the bench-client script.",
+        epilog="connection forms:\n"
+               "  serial:///dev/cu.usbmodem2101:115200"
+               "   serial node and its baud\n"
+               "  /dev/cu.usbmodem2101[:115200]          "
+               "the same, unschemed\n"
+               "  udp:14550                              "
+               "answer whichever peer speaks\n"
+               "  udpout:192.168.1.10:14551              "
+               "speak to one fixed peer\n"
+               "  tcp:192.168.1.10:5760                  "
+               "connect out to a peer\n"
+               "  tcpin:5770                             "
+               "wait for a peer to connect\n"
+               "  udp6:fe80::1%en0:14550                 "
+               "UDP over IPv6, %scope optional\n"
+               "  tcp6:fe80::1%en0:5760                  "
+               "TCP over IPv6, %scope optional\n")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--startup", action="store_true",
                       help="run the startup chain unattended and assert what "
@@ -57,8 +75,9 @@ def build_parser():
     parser.add_argument("connection", nargs="?", default=None,
                         help="connection string: a serial node "
                              "(or serial:///dev/...:115200), or a network "
-                             "endpoint - udp:, udpout:, tcp:, tcpin: "
-                             "(default: auto-discovered serial node)")
+                             "endpoint - udp:, udpout:, tcp:, tcpin:, "
+                             "udp6:, tcp6: (see the forms below; "
+                             "default: auto-discovered serial node)")
     parser.add_argument("--port", default=None,
                         help="Bench link node (default: globbed from "
                              "/dev/cu.usbmodem*)")
