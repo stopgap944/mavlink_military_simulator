@@ -36,4 +36,4 @@ target_include_directories(app PRIVATE
 target_link_libraries(app PRIVATE payload_manager)
 target_compile_options(app PRIVATE -Wno-address-of-packed-member)
 
-target_sources(app PRIVATE src/main.c)
+target_sources(app PRIVATE src/main.c src/transport.c)

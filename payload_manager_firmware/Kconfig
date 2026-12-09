@@ -2,6 +2,31 @@
 
 menu "Payload manager application"
 
+choice PGM_TRANSPORT
+	prompt "Bench link transport"
+	default PGM_TRANSPORT_CDC if BOARD_TEENSY40 || BOARD_TEENSY41
+	default PGM_TRANSPORT_UART
+	help
+	  Which one link one firmware image carries the Bench link on,
+	  selected at compile time the way the payload row is (ADR-0008):
+	  exactly one transport is compiled in, and a link change is a
+	  reflash, not a patch. The default is what each board's wire is
+	  today: USB CDC-ACM on the Teensys, the USART2 UART on the Nucleo.
+	  The transport module (open, poll, read, write, link-present) is
+	  byte plumbing only; the Payload Manager core never sees bytes.
+
+config PGM_TRANSPORT_UART
+	bool "UART (the mavlink-uart device, always present)"
+config PGM_TRANSPORT_CDC
+	bool "USB CDC-ACM (link presence from the host data-terminal signal)"
+config PGM_TRANSPORT_ETH
+	bool "Ethernet (UDP, static IPv4 and IPv6; Teensy 4.1)"
+	help
+	  The Teensy 4.1's Ethernet link arrives with its bring-up (issue
+	  #77); selecting it before then is a build error.
+
+endchoice
+
 choice
 	prompt "Simulated payload type"
 	default PGM_PAYLOAD_BOMB
