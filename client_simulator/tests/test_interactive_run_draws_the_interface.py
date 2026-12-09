@@ -202,6 +202,19 @@ class KeysOffARawTerminal(unittest.TestCase):
         keys, _master = self.raw_keys(b"\x1b")
         self.assertEqual(next(keys), "\x1b")
 
+    def test_a_meta_press_is_a_lone_escape_then_its_own_letter(self):
+        # #98: Option+q arrives in one burst as "\x1bq"; the seam cannot
+        # map that glued key, so the lone ESC is handed over and the "q"
+        # re-processed as a fresh press rather than swallowed.
+        keys, _master = self.raw_keys(b"\x1bq")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b", "q"])
+
+    def test_a_meta_press_before_a_dash_leaves_the_token_whole(self):
+        # #98: the re-processed "-" waits for its kind letter exactly as a
+        # dash on its own does (#88), so the toggle token still arrives.
+        keys, _master = self.raw_keys(b"\x1b-i")
+        self.assertEqual(list(itertools.islice(keys, 2)), ["\x1b", "-i"])
+
     def test_a_half_typed_escape_prefix_leaves_the_next_press_intact(self):
         # #96: Alt+[ holds "ESC ["; the idle step flushes the half-typed
         # prefix as its own key, and the next press is not glued onto it.

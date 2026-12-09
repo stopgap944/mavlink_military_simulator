@@ -200,7 +200,10 @@ class TerminalKeys:
         an arrow reaches the seam as one key whose letter cannot fire a
         standalone binding, and a lone ESC or half-typed prefix is
         handed over on the idle step rather than wait for bytes that
-        are not coming (#93, #96).
+        are not coming (#93, #96). A byte that follows a held ESC and
+        starts no sequence - a Meta/Option press - hands the lone ESC
+        over at once and is re-processed as a fresh key, so the press
+        is not swallowed (#98).
         """
         import os
         import select
@@ -223,6 +226,14 @@ class TerminalKeys:
                 if not key:
                     return
                 key = pending + key.decode("utf-8", "replace")
+                # A Meta/Option press lands as ESC and the letter in one
+                # burst; the seam cannot map the glued "\x1bq", so hand the
+                # lone ESC over and re-process the byte as a fresh key -
+                # held on, of course, if it starts a sequence of its own,
+                # the dash token among it (#98).
+                if pending == "\x1b" and key not in ("\x1b[", "\x1bO"):
+                    yield "\x1b"
+                    key = key[1:]
                 pending = ""
                 # A CSI is held to its final byte (ECMA-48 0x40-0x7E) so a
                 # modified arrow or console F-key hands the seam no bare
