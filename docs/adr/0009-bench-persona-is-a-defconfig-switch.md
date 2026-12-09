@@ -14,7 +14,7 @@ a "modeling" copy and a "bench" copy that drift.
 
 ## Decision
 
-One compile-time switch (something like `PGM_BENCH_PROFILE`) gates the bench apparatus.
+One compile-time switch, `CONFIG_PGM_BENCH_PROFILE`, gates the bench apparatus.
 
 - The **modeling persona** builds with the switch off and dead-strips the apparatus. It is
   the target of the hardware × payload × transport matrix.

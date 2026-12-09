@@ -42,6 +42,19 @@ set(PGM_TEST_SUITES
   profile_operations
   events)
 
+# The bench apparatus (ADR-0009). ON, like the bench-persona boards, is
+# what the suites grade. Configure -DPGM_BENCH_PROFILE=OFF to run the
+# modeling persona's stripped library here: the apparatus is compiled out,
+# and the suites that drive it are excluded with it.
+option(PGM_BENCH_PROFILE "Compile the bench apparatus into the library" ON)
+if(PGM_BENCH_PROFILE)
+  add_compile_definitions(CONFIG_PGM_BENCH_PROFILE=1)
+else()
+  list(REMOVE_ITEM PGM_TEST_SUITES
+    fault_injection fault_ends_activation activation_duration
+    state_change_source profile_operations events ftp_catalogue)
+endif()
+
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_${suite}.c"

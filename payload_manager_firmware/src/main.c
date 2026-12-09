@@ -187,6 +187,7 @@ void mav_thread(void *p1, void *p2, void *p3) {
 #endif
     active_cfg.persisted_instance_epoch = board_load_instance_epoch();
     active_cfg.persist_instance_epoch = board_persist_instance_epoch;
+#if IS_ENABLED(CONFIG_PGM_BENCH_PROFILE)
     /* The bench knobs: which class of misbehaviour the payload produces, the
      * seed that makes a surprising run replayable, and the factor on the
      * device-truth waits. All default to the truth — no faults, and the arm
@@ -195,6 +196,7 @@ void mav_thread(void *p1, void *p2, void *p3) {
     active_cfg.fault_seed = CONFIG_PGM_FAULT_SEED;
     active_cfg.bench_time_scale =
         (float)CONFIG_PGM_ARM_DELAY_SCALE_PERCENT / 100.0f;
+#endif
     /* Signing, off by default: one build flag, not a table edit. The flag
      * raises the table's signing_enabled for this image; a table that asks
      * for signing keeps it either way, and the core turns the one field into

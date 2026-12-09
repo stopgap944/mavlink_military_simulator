@@ -58,6 +58,23 @@ config PGM_RESTART_INSTANCE_ONLY
 	  the bench link, forces the host to re-enumerate, and shows the gap
 	  in the log — the failure mode an integrator meets first.
 
+config PGM_BENCH_PROFILE
+	bool "Compile the bench apparatus in (bench persona)"
+	default n
+	help
+	  The one persona switch (ADR-0009). On is the bench persona: the
+	  image carries the bench apparatus — the fault profile and seed
+	  knobs below, the bench time scale, and the injected-fault Inhibit
+	  record — which is what the client-sim evidence flow runs on, so
+	  the Teensy 4.0 and 4.1 board configs turn it on. Off is the
+	  modeling persona, the hardware-matrix target: the apparatus is
+	  compiled out of the image, not merely idle in it, which is what
+	  lets the smallest chips hold the firmware. A build that says
+	  nothing here is a modeling image: the payload table's own truth
+	  (no faults, no time scale) is what a drone gets.
+
+if PGM_BENCH_PROFILE
+
 config PGM_FAULT_PROFILE
 	int "Fault injection profile"
 	default 0
@@ -87,6 +104,8 @@ config PGM_ARM_DELAY_SCALE_PERCENT
 	  is this payload's Safe separation timer — so a full fault-and-rearm
 	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
 	  which is what an image for a drone carries; 50 halves the window.
+
+endif # PGM_BENCH_PROFILE
 
 config PGM_SIGNING_ENABLED
 	bool "Sign the MAVLink traffic on the bench link"

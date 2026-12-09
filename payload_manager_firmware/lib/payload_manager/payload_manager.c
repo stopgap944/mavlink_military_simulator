@@ -398,9 +398,11 @@ const struct pm_config pm_config_dropper = {
     },
 };
 
+#if PGM_BENCH
 /* Defined with the seeded faults below: starts the fault timer from the
  * configured seed, so every Instance draws its own sequence from one number. */
 static void pm_fault_state_init(struct payload_manager *pm);
+#endif
 
 /* Defined beside the state emitter below: records the cause of a lifecycle
  * change and starts the self-activation wait that change puts the Function
@@ -550,9 +552,11 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     if (cfg->function_count > 0) {
         pm->selected_function_id = cfg->functions[0].function_id;
     }
+#if PGM_BENCH
     /* The fault timer starts from the configured seed and arms on the first
      * tick, which is the first clock reading the core is given. */
     pm_fault_state_init(pm);
+#endif
     /* A manager init is the component reboot the Events interface resets its
      * sequence on: the flag rides the next CURRENT_EVENT_SEQUENCE broadcast
      * so a Client that tracked the old numbers re-initialises instead of
@@ -681,9 +685,11 @@ void payload_manager_restart_instance(struct payload_manager *pm,
      * sequence belongs to the sending component (§ Events), and an
      * instance-only restart is not that component's reboot — only a
      * manager init resets it and raises the reset flag (issue #33). */
+#if PGM_BENCH
     /* The new Instance draws its own fault sequence from the same configured
      * seed rather than carrying the old one's half-drawn number. */
     pm_fault_state_init(pm);
+#endif
 }
 
 /* ---- Stub for a later ticket ----
@@ -935,12 +941,14 @@ static bool activation_state_is_live(uint8_t activation_state)
     }
 }
 
+#if PGM_BENCH
 /* A fault the payload's own seeded checks raised, as opposed to an inhibition
  * the payload is merely holding: it moves the health and availability axes. */
 static bool pm_fault_active(const struct pm_fault_state *fault)
 {
     return fault->active;
 }
+#endif
 
 /* Half the validity period this Function's reports carry; a state report
  * carries the configured valid_for_msec, so the cadence is derived from the
@@ -1028,9 +1036,13 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
     mavlink_payload_state_t state;
     memset(&state, 0, sizeof(state));
     PM_FILL_REPORT_HEADER(&state, pm, fn, ++st->report_sequence, now_usec);
+#if PGM_BENCH
     state.availability = pm_fault_active(&pm->fault_state)
                              ? PAYLOAD_AVAILABILITY_UNAVAILABLE
                              : PAYLOAD_AVAILABILITY_AVAILABLE;
+#else
+    state.availability = PAYLOAD_AVAILABILITY_AVAILABLE;
+#endif
     state.activation_state = st->activation_state;
     /* The cause travels with the state it caused, so a renewal or a pull of a
      * state the manager has not moved since repeats that cause rather than
@@ -1042,11 +1054,15 @@ static void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
      * that will clear itself holds, FAULT while a Fail-safe holds, NOMINAL in
      * service. Inhibition on its own — the arm delay, link loss — leaves both
      * axes where they were; only a fault moves them. */
+#if PGM_BENCH
     state.health = !pm_fault_active(&pm->fault_state)
                        ? PAYLOAD_HEALTH_NOMINAL
                        : (pm->fault_state.holds_until_restart
                               ? PAYLOAD_HEALTH_FAULT
                               : PAYLOAD_HEALTH_DEGRADED);
+#else
+    state.health = PAYLOAD_HEALTH_NOMINAL;
+#endif
     state.data_quality = PAYLOAD_DATA_QUALITY_NOMINAL;
     /* The field reports where the Function stands, not what it advertises:
      * ENABLED only when an act can start from the state this report is for, so
@@ -1187,8 +1203,10 @@ static const struct pm_inhibit_descriptor
                                         PAYLOAD_INHIBIT_REASON_LOCKOUT},
         [PM_INHIBIT_LINK_LOSS] = {PM_INHIBIT_ID_LINK_LOSS,
                                   PAYLOAD_INHIBIT_REASON_COMMUNICATION},
+#if PGM_BENCH
         [PM_INHIBIT_FAULT] = {PM_INHIBIT_ID_FAULT,
                               PAYLOAD_INHIBIT_REASON_HEALTH},
+#endif
     };
 
 /* Which record a contract id names: the Safe separation timer answers an id
@@ -1227,9 +1245,11 @@ static uint8_t inhibit_state_of(const struct payload_manager *pm,
     if (!rec->active) {
         return PAYLOAD_INHIBIT_STATE_CLEAR;
     }
+#if PGM_BENCH
     if (inhibit_id == PM_INHIBIT_ID_FAULT && pm->fault_state.holds_until_restart) {
         return PAYLOAD_INHIBIT_STATE_FAULT;
     }
+#endif
     return PAYLOAD_INHIBIT_STATE_ACTIVE;
 }
 
@@ -1469,6 +1489,7 @@ static void emit_measurement_reports(struct payload_manager *pm,
 static uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
                                         uint32_t duration_usec)
 {
+#if PGM_BENCH
     if (duration_usec == 0) {
         return 0;
     }
@@ -1478,6 +1499,10 @@ static uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
     }
     double scaled = (double)duration_usec * (double)scale;
     return scaled < 1.0 ? 1ULL : (uint64_t)scaled;
+#else
+    (void)cfg;
+    return duration_usec; /* device truth: no bench factor is compiled in */
+#endif
 }
 
 /* The Activation is the separation: an accepted Activation opens the window
@@ -1524,6 +1549,7 @@ void payload_manager_report_link(struct payload_manager *pm, bool down,
     emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
 }
 
+#if PGM_BENCH
 /* ---- The seeded faults ----
  *
  * The simulated payload misbehaves on a timer the configuration seeds. The
@@ -1676,10 +1702,16 @@ static uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
                      PM_EVENT_LOGS_WARNING, now_usec, out);
     return reported_mask;
 }
+#endif /* PGM_BENCH */
 
 bool payload_manager_needs_restart(const struct payload_manager *pm)
 {
+#if PGM_BENCH
     return pm->fault_state.restart_requested;
+#else
+    (void)pm;
+    return false; /* no injected fault, so nothing asks the board for a restart */
+#endif
 }
 
 /* Run the renewal duty for this tick and return a bitmask of the Function
@@ -3336,9 +3368,11 @@ static uint8_t pm_run_self_activations(struct payload_manager *pm, uint64_t now_
         if (!self_activation_may_act(pm, i) || st->self_due_usec == 0) {
             continue;
         }
+#if PGM_BENCH
         if (pm_fault_active(&pm->fault_state)) {
             continue;
         }
+#endif
         if (function_advertises_resource(fn) && pm->pool.remaining_count == 0) {
             continue; /* nothing to spend: the act is refused as a request would be */
         }
@@ -3401,11 +3435,15 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
         emit_current_event_sequence(pm, now_usec, out);
     }
 
+#if PGM_BENCH
     /* A fault landing or clearing is a change on the health and availability
      * axes, so it runs before the reporting passes: any state report this tick
      * already carries the new reading, and the Functions it reported take that
      * copy as a due rule's scheduled observation too. */
     uint8_t reported_mask = pm_run_faults(pm, now_usec, out);
+#else
+    uint8_t reported_mask = 0; /* no apparatus, so no fault change to carry */
+#endif
 
     /* Ordering settled at the merge: an ending Activation run reports first,
      * because its report is the first observation of the Function's new
@@ -4430,6 +4468,7 @@ static void handle_operation_request(struct payload_manager *pm,
             stage = PAYLOAD_OPERATION_STAGE_COMPLETED;
             result = PAYLOAD_OPERATION_RESULT_SUCCESS;
         }
+#if PGM_BENCH
     } else if (pm->inhibits[PM_INHIBIT_FAULT].active) {
         /* The payload's own fault refuses operations — a Fail-safe most of
          * all, since nothing short of a restart commands it back into action.
@@ -4439,6 +4478,7 @@ static void handle_operation_request(struct payload_manager *pm,
         stage = PAYLOAD_OPERATION_STAGE_REJECTED;
         result = PAYLOAD_OPERATION_RESULT_INHIBITED;
         report_inhibit = true;
+#endif
     } else if (eff_op == PAYLOAD_OPERATION_ARM && pm_inhibit_holds(pm)) {
         /* Arming before the window closes is refused, and the refusal names
          * an inhibited result rather than a bare unavailability; the
@@ -5032,6 +5072,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
             reported_mask |= (uint8_t)(1u << i);
             continue;
         }
+#if PGM_BENCH
         /* A fault landing inside the interval ends the run as a failure
          * instead of letting it finish: § Operations — "One that a fault
          * ends reports FAILED with FAULT." FAILED carries FAULT is a pair
@@ -5065,6 +5106,7 @@ static uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_u
             reported_mask |= (uint8_t)(1u << i);
             continue;
         }
+#endif
         /* End of the configured interval, or the grant instant for a
          * zero-duration row (activating_until_usec was set to the grant
          * there), so the close is on the first tick strictly later than

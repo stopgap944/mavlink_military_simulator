@@ -19,6 +19,23 @@
 
 #include <military/mavlink.h>
 
+/* ---- The bench persona (ADR-0009): one compile-time switch ----
+ *
+ * The bench apparatus — the fault profile and seed, the bench time scale
+ * and the injected-fault Inhibit record — is compiled in only when the
+ * build defines CONFIG_PGM_BENCH_PROFILE: the Kconfig switch of a Zephyr
+ * build, defined by hand in the host test build (see tests/CMakeLists.txt).
+ * A build that says nothing is the modeling persona, the hardware-matrix
+ * target: the apparatus is dead-stripped from the image, not merely idle
+ * in it, which is what lets the smallest chips hold the firmware. The
+ * Teensy 4.0 and 4.1 board configs keep the bench-persona build the client
+ * simulator's evidence flow runs on. */
+#ifdef CONFIG_PGM_BENCH_PROFILE
+#define PGM_BENCH 1
+#else
+#define PGM_BENCH 0
+#endif
+
 #define PM_MAX_FUNCTIONS 4
 /* 8 covered one report per Function plus an answer; payload-level inhibit
  * records are filed under every Function that advertises the inhibit
@@ -136,7 +153,9 @@ enum pm_fault_profile {
 enum pm_inhibit_index {
     PM_INHIBIT_SAFE_SEPARATION,
     PM_INHIBIT_LINK_LOSS,
+#if PGM_BENCH
     PM_INHIBIT_FAULT,
+#endif
     PM_INHIBIT_COUNT
 };
 /* The countdown the safe separation timer links: remaining time in seconds,
@@ -705,7 +724,9 @@ struct payload_manager {
      * PAYLOAD_INHIBIT rule keeps the record fresh so a lost change report is
      * recovered on the next interval. */
     struct pm_inhibit_record inhibits[PM_INHIBIT_COUNT];
+#if PGM_BENCH
     struct pm_fault_state fault_state;
+#endif
     /* ---- Served documents: the read-only File Transfer server ----
      *
      * The payload catalogue document and the general metadata file that
