@@ -26,6 +26,21 @@ attempts in front of each with the real cause of each. `make test` is 24 suites 
 `invalid_target_refused` suite came in with 0228bac - and both of these images refuse a `function_id` of
 0 with `INVALID_TARGET`, which the first round's images never had to answer.
 
+**Follow-up, 2026-12-09 (the paced CDC link, #56):** the section 7 operational
+note about the truncated burst is closed. `d60cdcf` set `hw-flow-control` on the
+CDC devicetree nodes so the driver's `poll_out` waits for ring space instead of
+discarding, and `bench-capture-conformance-round-runC.log` re-ran the full
+conformance round on a fresh bomb-row boot at tip `d1aad4c`: 24 claims, 0
+failures, 216 frames over 44.77 s, **0 bad/resync bytes anywhere in the log**.
+The catalogue `BurstReadFile` came back whole - ACK plus five data frames, the
+last carrying `burst_complete`, spaced ~3 ms apart on the wire - with no
+`ReadFile` fallback and the document CRC matching both authorities. The
+runA/runB signature (ACK + 3 frames + 197 bad bytes) no longer appears. The
+run spent the boot's one store unit (fresh path); the board was then reflashed
+with the dropper row for the report-toggle witness in
+`docs/evidence/client-sim/2026-12-09-witnessC-report-toggles.md`, and is left
+running that image, epoch 1, nothing installed.
+
 **Follow-up, 2026-12-07 (the #33-#36 conformance round):** the served catalogue,
 the Events interface, the FTP read side and step-5 inertness are on the wire,
 against a fresh bomb-row tip `eacaadb`. Section 7 records the two runs - a first
@@ -64,6 +79,7 @@ Scripts and logs in this directory:
 | `bench_capture_conformance_round_pc.py` | the #33-#36 conformance round - catalogue boot surface, Events, FTP read side, step-5 inertness; drives FTP and `REQUEST_EVENT` by hand and adapts to a spent store |
 | `bench-capture-conformance-round-runA.log` | first attempt - 23 claims, 5 failures: one claim window too short, four chained off one bench transport limit (section 7) |
 | `bench-capture-conformance-round-runB.log` | after the window fix and the client's `ReadFile` fallback - **green: 21 claims, 0 failures**, 188 frames over 46.14 s |
+| `bench-capture-conformance-round-runC.log` | the #56 re-capture on the paced CDC link at `d1aad4c` - **green: 24 claims, 0 failures**, 216 frames over 44.77 s, 0 bad/resync bytes; the full-document burst arrives whole (`burst_complete`, no fallback) |
 
 **Read this first:** the sitting of 2026-12-04 could not reflash the board - every
 flash needs the program button pressed and nobody was at the bench - so its
@@ -741,6 +757,15 @@ itself - it passes only when bad resync bytes show frames arriving corrupted
 `ReadFile` at the stopped offset, which is what a MAVLink FTP client does. A
 real link with flow control should not show it; the number is worth knowing if
 someone sizes the board's CDC transmit buffer next.
+
+*Closed 2026-12-09.* The bench link got that flow control: `d60cdcf` set
+`hw-flow-control` on the `cdc-acm-uart` devicetree nodes, the driver's own knob
+that makes `poll_out` wait for ring space instead of discarding the tail. The
+re-capture is `bench-capture-conformance-round-runC.log`: the same
+`BurstReadFile` answers one ACK plus five 239-byte data frames, the last flagged
+`burst_complete`, arriving paced over ~3 ms; 0 bad bytes in the whole 44.77 s
+log, no `ReadFile` fallback, 966 bytes and CRC `3b2f6a7c` three ways. The
+truncation above stands as the pre-fix observation.
 
 ### Other things the logs show
 

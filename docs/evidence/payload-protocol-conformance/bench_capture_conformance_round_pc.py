@@ -179,10 +179,11 @@ def main():
     cap = Capture(fd)
     header("Bench capture - the #33-#36 conformance round (catalogue, Events, "
            "FTP, step-5 inertness)",
-           "build/teensy40/zephyr/zephyr.hex, bomb row, built from eacaadb "
-           "2026-12-07 17:01, flashed ~17:05 (fault profile off, signing off, "
-           "bench time scale 100 percent); runA spent this boot's one unit at "
-           "17:46, so the activation claims are witnessed post-activation",
+           "build/teensy40/zephyr/zephyr.hex, bomb row, built from d1aad4c "
+           "2026-12-09 (the d60cdcf paced-CDC fix in the image: fault "
+           "profile off, signing off, bench time scale 100 percent); a "
+           "fresh flash and boot, so the store is full and the activation "
+           "claims take the fresh path",
            "make teensy40 && teensy_loader_cli --mcu=imxrt1062 -v -w "
            "build/teensy40/zephyr/zephyr.hex",
            ROW, FNS, row="bomb")
