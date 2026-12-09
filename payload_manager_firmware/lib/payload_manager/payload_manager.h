@@ -47,7 +47,9 @@
  * the scheduled rule reports for one tick on top. A capacity, not a
  * contract: a bigger table can raise it further, and a small-RAM board
  * lowers it at compile time (-DPM_MAX_EMIT, see the application
- * CMakeLists); overflow drops the emit and the next tick owes it. */
+ * CMakeLists); overflow drops the emit, and the renewal duty or stream
+ * rule owes it again on schedule — a dropped renewal retries at the next
+ * renewal interval, at most half a validity period. */
 #ifndef PM_MAX_EMIT
 #define PM_MAX_EMIT 24
 #endif
