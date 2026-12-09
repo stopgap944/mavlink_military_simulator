@@ -90,9 +90,10 @@ Section 5 records the round of 2026-12-05 that settled the last two claims that
 file had left on the host suites - the fault-ended Activation and the capacity
 suspension texts - and with them the bench's flash procedure, stated once there:
 **one** press of the program button puts the Teensy into the bootloader (a
-double-press is not needed and never was), the loader then programs, and a
-**second** press starts the app, because `teensy_loader_cli` cannot soft-reboot
-on macOS.
+double-press is not needed and never was) and the loader then programs. A
+self-booting loader starts the app itself - `teensy_loader_cli` 2.3 prints
+"Booting" and exits 0 with the app running - and a **second** press is only
+needed when the loader does not self-boot.
 
 ---
 
@@ -107,7 +108,7 @@ predictions below were written against.
 Build and flash of that image: `make teensy40` then
 `teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex`, with one press of the
 program button to put the board in the bootloader and another to start the app once the loader
-reports done (§5 has the procedure and why the second press is needed).
+reports done (§5 has the procedure; the loader used then did not self-boot).
 
 Capture:
 
@@ -212,7 +213,8 @@ Labelled observations:
 
 ## 2. The two post-pass runs - now run, and green
 
-Three flashes were planned (each one two presses of the program button - §5): the bomb row's store holds
+Three flashes were planned (each one two presses of the program button with the loader then in
+use - §5): the bomb row's store holds
 one unit and nothing refills it but a fresh boot, so its self-activation test and its cancellation test
 cannot share a boot. That rationale held on the bench - the two run B logs come off two separate boots -
 and all three logs below were taken against images built from `db12b82` on
@@ -504,11 +506,16 @@ property a Client should know.
 
 **One press of the program button puts the Teensy into the bootloader.** A
 double-press is not needed and never was. The loader then programs -
-`teensy_loader_cli --mcu=imxrt1062 -v -w <hex>` - and when it reports done, a
-**second press starts the app**, because `teensy_loader_cli` cannot soft-reboot on
-macOS: it finishes with "Soft reboot is not implemented for OSX" and leaves the
-board in the bootloader until the button is pressed. So a flash is one press, the
-programming run, then a second press - not one press and done, and not a double-tap.
+`teensy_loader_cli --mcu=imxrt1062 -v -w <hex>`. Whether a **second press** is
+needed after it depends on the loader version. A self-booting loader starts the
+app itself and no press follows: `teensy_loader_cli` 2.3 prints "Booting" and
+exits 0 with the app running (observed 2026-12-09,
+`docs/evidence/client-sim/2026-12-09-witnessC-report-toggles.md`). The bench's
+one non-self-booting observation is 2026-12-05, loader version not recorded:
+that loader printed "Soft reboot is not implemented for OSX" and left the board
+in the bootloader until a second press started the app. So a flash is one press
+and the programming run, plus a second press only when the loader does not
+self-boot - never a double-tap.
 
 ### Run K - a fault ending an Activation, on the wire
 
@@ -665,7 +672,7 @@ so the epoch climbs about once every 17 s whether or not a Client is talking to 
 at 1 again after a boot. The bomb row's one-unit store is a property of the bomb
 image, not of this one; the bomb, dropper and plain-suspend builds are still in
 `build/teensy40`, `build/teensy40-dropper` and `build/teensy40-suspend`, and
-flashing any of them takes the two presses above. The port enumerates as
+flashing any of them takes the §5 procedure. The port enumerates as
 `/dev/cu.usbmodem101` since the reflash renumbered the CDC-ACM node, and
 `bench_capture_base.py` now takes whatever `/dev/cu.usbmodem*` exists rather than
 the recorded `/dev/cu.usbmodem21213101`. The port is idle; no loader and no capture
@@ -782,5 +789,5 @@ truncation above stands as the pre-fix observation.
 
 Board left: the `eacaadb` bomb image post-activation - fn 1 `COMPLETED` with
 its `LOCKOUT` inhibit pair renewing at 2 Hz, fn 2 armed by the run, CEQ
-sequence 1, epoch 2, the store spent until the next boot (two presses of the
-program button). No capture left running.
+sequence 1, epoch 2, the store spent until the next boot (the §5 procedure).
+No capture left running.

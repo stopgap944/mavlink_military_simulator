@@ -8,7 +8,7 @@ the dropper row built the way `bench-capture-conformance.md` documents it
 (`west build -b teensy40 -s payload_manager_firmware -d build/teensy40-dropper
 --pristine=always -- -DCONFIG_PGM_PAYLOAD_DROPPER=y`, flashed with
 `teensy_loader_cli --mcu=imxrt1062 -v -w`, one press of the program button;
-this loader version booted the app itself - "Booting", exit 0, no second press).
+this loader, `teensy_loader_cli` 2.3, booted the app itself - "Booting", exit 0, no second press).
 Bench Client identity: `sys 1 / comp 1`. Fresh boot, epoch 1, no rules
 installed at attach.
 
