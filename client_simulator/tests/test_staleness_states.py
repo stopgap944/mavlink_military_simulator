@@ -125,11 +125,11 @@ class AReportKindWithNoValidityPeriodAtAll(unittest.TestCase):
     def setUp(self):
         _, self.text = staleness_run(
             list(STARTUP) + [None, None],
-            [0, 0, 0, 0, 0, 1_200_000], ("-i", session.WAIT))
+            [0, 0, 0, 0, 0, 2_400_000], ("-i", session.WAIT))
 
     def test_the_info_panel_marks_the_row_stale_past_the_installed_limit(self):
-        self.assertIn("payload 12 function 1  STALE 1.2 s ago "
-                      "past 0.2 s 2x rule", self.text)
+        self.assertIn("payload 12 function 1  STALE 2.4 s ago "
+                      "past 2 s 2x rule", self.text)
 
     def test_a_recent_info_report_is_not_marked_stale(self):
         _, text = staleness_run(list(STARTUP) + [None, None],

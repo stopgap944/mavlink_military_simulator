@@ -88,8 +88,22 @@ class ToggleInstallsItsOwnRule(unittest.TestCase):
     def test_each_toggle_installs_its_kinds_own_rule(self):
         self.assertEqual([(int(cmd.param1), int(cmd.param2))
                           for cmd in self.commands],
-                         [(msg_id, 100_000) for _key, msg_id in TOGGLED]
+                         [(msg_id, 1_000_000) for _key, msg_id in TOGGLED]
                          + [(msg_id, -1) for _key, msg_id in TOGGLED])
+
+    def test_the_toggle_rung_fits_the_leanest_row_budget(self):
+        # The guard bounds the rung by the cheapest worst case: a
+        # function-keyed wildcard is charged the inventory of four
+        # Functions (ICD §3), four frames a second at this rung - inside
+        # the dropper row's 6 fps periodic budget, which the old
+        # device-tick rung's forty was not. A record-level wildcard pads
+        # both dimensions and charges sixteen; the lean row refusing
+        # that is "Stream Limits", not a rung too fast to hold.
+        for cmd in self.commands:
+            if int(cmd.param2) > 0:
+                self.assertLessEqual(4 * 1e6 / int(cmd.param2), 6,
+                                     "a wildcard at %d us charges over the "
+                                     "dropper row's 6 fps" % int(cmd.param2))
 
     def test_a_toggle_rule_is_a_wildcard_with_zero_spares(self):
         for cmd in self.commands:
@@ -101,7 +115,7 @@ class ToggleInstallsItsOwnRule(unittest.TestCase):
         _, log, _ = logged_run(("-m",))
         before = printed_before(log, "COMMAND_LONG", 4)
         self.assertIn("PAYLOAD_MEASUREMENT", before)
-        self.assertIn("100000", before)
+        self.assertIn("1000000", before)
 
 
 class ToggleRemovesItsOwnRule(unittest.TestCase):
@@ -109,7 +123,7 @@ class ToggleRemovesItsOwnRule(unittest.TestCase):
         result, _ = wire_run(("-m", "-m"))
         self.assertEqual([(int(cmd.param1), int(cmd.param2))
                           for cmd in rule_frames(result.sent)],
-                         [(mav.MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 100_000),
+                         [(mav.MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, 1_000_000),
                           (mav.MAVLINK_MSG_ID_PAYLOAD_MEASUREMENT, -1)])
 
     def test_the_removal_names_the_kind_before_the_command_goes_out(self):

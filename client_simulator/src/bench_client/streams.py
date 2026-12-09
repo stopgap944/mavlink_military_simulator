@@ -15,8 +15,16 @@ sends nothing; pymavlink's own default for an unwritten parameter is NaN.
 The periodic state rate is a ladder - 50, 25, 10, 1 hertz - cycled by one
 key, because the operator has no numeric entry and no line editor. The other
 report kinds have no ladder: each toggle installs its rule at one fixed
-interval, which is the device's own 100 ms tick, since a rule cannot make one
-Function deliver faster than that whatever it installs.
+interval, the guide's own wildcard rate of one second (Generic Payload
+Protocol, "Stream Limits"). The device tick is a ceiling on delivery, not
+an interval to ask for: a wildcard is charged the worst case it can select
+- four Functions, or four records under each of four Functions where it
+opens a record level too (ICD §3) - so the tick asked for 40 frames per
+second, or 160 for the record-keyed kinds, and the dropper row's 6 fps
+budget could never take either. At one second the function-keyed kinds
+charge four and install on every shipped row; the record-keyed kinds
+charge sixteen and stay refused on the lean row, the guide's own outcome -
+"Stream Limits" refuses a 50 ms all-records MEASUREMENT wildcard too.
 """
 from collections import namedtuple
 
@@ -24,9 +32,14 @@ from bench_client import mavlink_military as mav
 
 RATE_LADDER_HZ = (50, 25, 10, 1)
 
-# The device tick: one Function cannot deliver faster than this, so the
-# report-kind toggles do not pretend to ask for more.
-DEVICE_TICK_USEC = 100_000
+# The toggles' rung: the interval a report-kind toggle installs at - the
+# guide's own wildcard rate. A wildcard is charged the worst case it can
+# select: four Functions, four records under each of those where it opens
+# a record level too (ICD §3). So this rung charges the function-keyed
+# kinds four frames per second, inside even the dropper row's 6 fps
+# budget, and the record-keyed kinds sixteen, which that row refuses as
+# a rate its budget cannot take ("Stream Limits").
+TOGGLE_INTERVAL_USEC = 1_000_000
 
 # The dash space: one letter per report kind, each installing and removing
 # its own Stream rule and its own region.

@@ -1,6 +1,7 @@
 """A rule the device cannot schedule - the bench budget is 200 frames per
-second and the rule table holds eight entries - comes back COMMAND_ACK with
-result TEMPORARILY_REJECTED and changes nothing on the device. The Client
+second, six on the dropper row, and the rule table holds eight entries -
+comes back COMMAND_ACK with result TEMPORARILY_REJECTED and changes nothing
+on the device. The Client
 reports the refusal and puts its own record back where it was, so a rule the
 device never scheduled is not shown as one that is: the region goes away
 again, the rates read what the device has, and a refused rate change leaves
@@ -65,6 +66,22 @@ class RefusalIsReported(unittest.TestCase):
     def test_the_refusal_says_the_device_kept_what_it_had(self):
         self.assertIn("nothing changed on the device", self.out)
 
+    def test_the_budget_refusal_reads_as_arithmetic_not_a_link_fault(self):
+        # TEMPORARILY_REJECTED is the guide's capacity answer (Command
+        # Results): the schedule's worst case does not fit the row's
+        # periodic budget, or the rule table is full. The line says so.
+        self.assertIn("worst-case load does not fit the bench link's "
+                      "periodic budget", self.out)
+
+    def test_another_result_is_not_reported_as_the_budget(self):
+        _, _, out, _ = refusal_run(
+            ("-m", session.WAIT, session.WAIT),
+            [None] + STARTUP_ACKS + [None]
+            + [from_device(command_ack(mav.MAV_CMD_SET_MESSAGE_INTERVAL,
+                                       mav.MAV_RESULT_FAILED))] + [None])
+        self.assertIn("FAILED", out)
+        self.assertNotIn("budget", out)
+
     def test_a_refused_rule_adds_no_region(self):
         self.assertNotIn("-- measurement", self.text)
 
@@ -75,7 +92,7 @@ class RefusalIsReported(unittest.TestCase):
         _, text, _, _ = refusal_run(
             ("-m", session.WAIT, session.WAIT),
             [None] + STARTUP_ACKS + [None] + ACKED + [None])
-        self.assertIn("PAYLOAD_MEASUREMENT  installed 10 Hz", text)
+        self.assertIn("PAYLOAD_MEASUREMENT  installed 1 Hz", text)
         self.assertIn("-- measurement", text)
 
 
