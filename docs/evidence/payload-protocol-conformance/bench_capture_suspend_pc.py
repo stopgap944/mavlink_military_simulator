@@ -62,7 +62,7 @@ RULE_INTERVAL_US = 400000     # 2.5 fps each; two of them cost 5 fps
 _m = re.search(r"\[PM_STREAM_STATE\]\s*=\s*([0-9]+)", open(TABLE_SRC).read())
 DEFAULT_STATE_UEC = int(_m.group(1)) if _m else 0
 
-# The two STATUSTEXTs the core emits (payload_manager.c,
+# The two STATUSTEXTs the core emits (pm_streaming.c,
 # emit_capacity_status_text): exact text, severity tells the two apart.
 SUSPEND_TEXT = "payload stream rule suspended"   # MAV_SEVERITY_WARNING = 4
 RESUME_TEXT = "payload stream rule resumed"      # MAV_SEVERITY_INFO = 6

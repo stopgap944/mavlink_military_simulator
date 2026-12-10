@@ -2,7 +2,7 @@
 """Dropper row on the fault image: an Activation that ends FAILED with FAULT
 health - the ticket 07 outcome - caught mid-run, not inferred.
 
-What CONFIG_PGM_FAULT_PROFILE=2 does, from payload_manager.c: every strike
+What CONFIG_PGM_FAULT_PROFILE=2 does, from pm_faults.c: every strike
 is a Fail-safe (pm_fault_strike_is_fail_safe), so every strike asks for a
 restart and holds health=FAULT and the fault record at state FAULT until the
 payload restarts. The timer arms on the first tick of each Instance and draws

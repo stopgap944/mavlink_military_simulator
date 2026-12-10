@@ -10,9 +10,8 @@ Names follow `GLOSSARY.md`: Payload Manager, Payload, Function, Mode, Client, Ac
 Replenishment, Instance, Inhibit record, Stream rule, Renewal duty, Manager epoch, Bench
 link, Safe separation timer, Fail-safe, Private function, Display label.
 
-Source of truth for behaviour is the payload manager core
-(`payload_manager_firmware/lib/payload_manager/payload_manager.h`,
-`payload_manager_firmware/lib/payload_manager/payload_manager.c`).
+Source of truth for behaviour is the payload manager module
+(`payload_manager_firmware/lib/payload_manager/`).
 This document records what its fourteen implementation tickets
 decided; the bench captures that backed them are under
 `docs/evidence/generic-payload-manager/`. It also records what the

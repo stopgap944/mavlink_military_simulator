@@ -8,7 +8,7 @@ to strike and 1.5 s to go out, the grab hook 0.75 s to close, and the Safe
 separation window 2 s after each Activation.
 
 Every claim is checked against the numbers on the payload table row itself
-(load_row() reads pm_config_dropper out of lib/payload_manager/payload_manager.c),
+(load_row() reads pm_config_dropper out of lib/payload_manager/pm_tables.c),
 not against numbers invented here. The script only captures: it changes nothing.
 
 Usage: python3 bench_capture_dropper_pc.py > bench-capture-dropper-runA.log 2>&1

@@ -21,7 +21,7 @@ about rates:
   * a Capture object that keeps every frame of the run, prints a labelled step
     per protocol exchange, measures intervals over counted windows, and checks
     each claim against the numbers on the payload table row itself
-    (load_row() reads them out of lib/payload_manager/payload_manager.c).
+    (load_row() reads them out of lib/payload_manager/pm_tables.c).
 
 Usage: import from a run script, see bench_capture_dropper_pc.py.
 """
