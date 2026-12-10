@@ -149,7 +149,7 @@ enum pm_fault_profile {
  * Raised together with the health and availability axes, never on its own. */
 #define PM_INHIBIT_ID_FAULT 3
 /* One entry per inhibit record: the record's state lives in the manager
- * under this index, and the descriptor table in payload_manager.c names the
+ * under this index, and the descriptor table in pm_reports.c names the
  * same row with its contract id and reason. A fourth record is one entry
  * here and one descriptor row. */
 enum pm_inhibit_index {
@@ -716,7 +716,7 @@ struct payload_manager {
      * spend from. */
     struct pm_resource_pool pool;
     /* The inhibit records, one per row of the descriptor table in
-     * payload_manager.c, indexed by enum pm_inhibit_index: the Safe
+     * pm_reports.c, indexed by enum pm_inhibit_index: the Safe
      * separation timer, opened by an accepted Activation; link loss,
      * observed by the board through payload_manager_report_link; and the
      * fault the seeded timer raises. Payload-level conditions: each report

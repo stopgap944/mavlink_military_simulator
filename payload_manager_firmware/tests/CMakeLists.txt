@@ -10,6 +10,18 @@ endif()
 
 set(PGM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lib/payload_manager")
 
+# The module's sources, the same list the Zephyr build compiles (see
+# lib/payload_manager/CMakeLists.txt): every suite links the whole module.
+set(PGM_LIB_SOURCES
+  "${PGM_DIR}/payload_manager.c"
+  "${PGM_DIR}/pm_tables.c"
+  "${PGM_DIR}/pm_reports.c"
+  "${PGM_DIR}/pm_faults.c"
+  "${PGM_DIR}/pm_streaming.c"
+  "${PGM_DIR}/pm_operations.c"
+  "${PGM_DIR}/pm_catalogue.c"
+  "${PGM_DIR}/pm_events.c")
+
 # Capacity variant runs (#67): a cache var for one of the core's capacities
 # (cmake -DPM_MAX_EMIT=8 -DPM_MAX_OPERATION_RECORDS=8 -DPM_EVENT_RING=4, the
 # Nucleo's config from PR #65) reaches the compiler, so the shipped small
@@ -69,7 +81,7 @@ endif()
 foreach(suite IN LISTS PGM_TEST_SUITES)
   add_executable(test_${suite}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_${suite}.c"
-    "${PGM_DIR}/payload_manager.c")
+    ${PGM_LIB_SOURCES})
   target_include_directories(test_${suite} PRIVATE
     "${PGM_DIR}"
     "${DIALECT_INCLUDE_DIR}")
