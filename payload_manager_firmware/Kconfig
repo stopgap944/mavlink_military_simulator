@@ -145,6 +145,40 @@ config PGM_ARM_DELAY_SCALE_PERCENT
 	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
 	  which is what an image for a drone carries; 50 halves the window.
 
+config PGM_LINK_FLAP_PERIOD_MS
+	int "Injected link-flap period, ms (0 = off)"
+	default 0
+	help
+	  A transport-level fault for the bench link (issue #73): with a
+	  nonzero period the link observation goes away for the first
+	  PGM_LINK_FLAP_DOWN_MS of every period of uptime and back for the
+	  rest of it, so the link-loss Inhibit record fires and recovers on a
+	  schedule. The flap is ANDed with the hardware signal — DTR on CDC,
+	  the PHY carrier on Ethernet, always-present on a bare UART — so a
+	  Client that really let go stays down. Uptime drives it, so the same
+	  knobs and the same traffic replay the same run. 0, the default,
+	  compiles the flap out.
+
+config PGM_LINK_FLAP_DOWN_MS
+	int "Injected link-flap down time, ms"
+	default 1000
+	help
+	  How long the link stays away inside each flap period. It should be
+	  at least two ticks (200 ms) so both edges land on an observation,
+	  and a value at or beyond the period never lets the link back.
+
+config PGM_JUNK_PERIOD_MS
+	int "Injected junk splice period, ms (0 = off)"
+	default 0
+	help
+	  Junk mid-stream rather than only at open (issue #73, generalizing
+	  the #38 finding): once per period that received bytes, four fixed
+	  junk bytes are stamped over the middle of the received block,
+	  tearing a frame in progress so the firmware parser must resync. The
+	  junk injects toward the device; the Client keeps meeting its junk at
+	  open. The fixed pattern and the uptime clock make the tear
+	  reproducible. 0, the default, compiles the splice out.
+
 endif # PGM_BENCH_PROFILE
 
 config PGM_SIGNING_ENABLED

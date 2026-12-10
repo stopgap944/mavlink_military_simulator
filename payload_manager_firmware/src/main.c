@@ -10,6 +10,12 @@
 
 #include "transport.h"
 
+/* The bench transport faults (issue #73) compile in only when a knob asks
+ * for them, so the default bench build carries neither. */
+#if CONFIG_PGM_LINK_FLAP_PERIOD_MS > 0 || CONFIG_PGM_JUNK_PERIOD_MS > 0
+#include "transport_fault.h"
+#endif
+
 #define MAV_STACK_SIZE 2048
 #define MAV_PRIORITY 5
 
@@ -161,7 +167,20 @@ static void board_restart(void)
  * of the state already recorded emit nothing. */
 static void report_link_observation(uint64_t now_usec, struct pm_emit *emit)
 {
-    payload_manager_report_link(&pm, !transport_link_present(), now_usec, emit);
+    bool down = !transport_link_present();
+
+#if CONFIG_PGM_LINK_FLAP_PERIOD_MS > 0
+    /* The injected flap (issue #73): the link is away for the first
+     * PGM_LINK_FLAP_DOWN_MS of every PGM_LINK_FLAP_PERIOD_MS of uptime —
+     * the observation a DTR drop or carrier loss would produce, ANDed with
+     * the hardware so a Client that really let go stays down. Bytes keep
+     * flowing while the flap holds: the fault is the observation, which is
+     * what the link-loss Inhibit record reads. */
+    down = down || !transport_fault_flap_present((int64_t)(now_usec / 1000ULL),
+                                                 CONFIG_PGM_LINK_FLAP_PERIOD_MS,
+                                                 CONFIG_PGM_LINK_FLAP_DOWN_MS);
+#endif
+    payload_manager_report_link(&pm, down, now_usec, emit);
     transmit_emit(emit);
 }
 
@@ -230,6 +249,14 @@ void mav_thread(void *p1, void *p2, void *p3) {
 
         int64_t now_ms = k_uptime_get();
         uint64_t now_usec = (uint64_t)now_ms * 1000ULL;
+
+#if CONFIG_PGM_JUNK_PERIOD_MS > 0
+        /* The injected junk mid-stream (issue #73): four fixed bytes
+         * stamped over the middle of the block just read, once per
+         * period, tearing a frame in progress so the parser on the device
+         * must resync — the #38 finding generalized past the open. */
+        transport_fault_junk_inject(chunk, n, now_ms, CONFIG_PGM_JUNK_PERIOD_MS);
+#endif
 
         for (size_t i = 0; i < n; i++) {
             if (mavlink_parse_char(MAVLINK_COMM_0, chunk[i], &msg, &status)) {

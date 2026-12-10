@@ -51,7 +51,8 @@ set(PGM_TEST_SUITES
   self_activating_function
   ftp_catalogue
   profile_operations
-  events)
+  events
+  transport_fault)
 
 # The bench apparatus (ADR-0009). ON, like the bench-persona boards, is
 # what the suites grade. Configure -DPGM_BENCH_PROFILE=OFF to run the
@@ -72,6 +73,7 @@ foreach(suite IN LISTS PGM_TEST_SUITES)
     "${PGM_DIR}/payload_manager.c")
   target_include_directories(test_${suite} PRIVATE
     "${PGM_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
     "${DIALECT_INCLUDE_DIR}")
   target_compile_options(test_${suite} PRIVATE -Wno-address-of-packed-member)
   add_test(NAME ${suite} COMMAND test_${suite})
