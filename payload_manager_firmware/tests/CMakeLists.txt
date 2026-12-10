@@ -76,7 +76,8 @@ if(PGM_BENCH_PROFILE)
 else()
   list(REMOVE_ITEM PGM_TEST_SUITES
     fault_injection fault_ends_activation activation_duration
-    state_change_source profile_operations events ftp_catalogue)
+    state_change_source profile_operations events ftp_catalogue
+    transport_fault)
 endif()
 
 foreach(suite IN LISTS PGM_TEST_SUITES)
@@ -85,8 +86,13 @@ foreach(suite IN LISTS PGM_TEST_SUITES)
     ${PGM_LIB_SOURCES})
   target_include_directories(test_${suite} PRIVATE
     "${PGM_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
     "${DIALECT_INCLUDE_DIR}")
+  # transport_fault.h is the one header a suite needs from the firmware's
+  # src/, so only its suite looks there (#113).
+  if(suite STREQUAL transport_fault)
+    target_include_directories(test_${suite} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+  endif()
   target_compile_options(test_${suite} PRIVATE -Wno-address-of-packed-member)
   add_test(NAME ${suite} COMMAND test_${suite})
 endforeach()
