@@ -161,11 +161,13 @@ config PGM_LINK_FLAP_PERIOD_MS
 
 config PGM_LINK_FLAP_DOWN_MS
 	int "Injected link-flap down time, ms"
+	range 200 600000
 	default 1000
 	help
-	  How long the link stays away inside each flap period. It should be
-	  at least two ticks (200 ms) so both edges land on an observation,
-	  and a value at or beyond the period never lets the link back.
+	  How long the link stays away inside each flap period. The range
+	  keeps it at least two ticks (200 ms) so both edges land on an
+	  observation, and at most 600000 ms; a value at or beyond the
+	  period never lets the link back.
 
 config PGM_JUNK_PERIOD_MS
 	int "Injected junk splice period, ms (0 = off)"
