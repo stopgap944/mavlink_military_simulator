@@ -10,7 +10,7 @@ void pm_reports_wire_channel(struct payload_manager *pm)
     pm_channel_attach_signing(pm);
 }
 
-void copy_label(char *dst, size_t dst_len, const char *src)
+void pm_copy_label(char *dst, size_t dst_len, const char *src)
 {
     size_t i = 0;
     for (; src[i] != '\0' && i + 1 < dst_len; i++) {
@@ -58,7 +58,7 @@ static uint32_t function_valid_for_msec(const struct pm_function_config *fn)
         (r)->valid_for_msec = function_valid_for_msec(fn); \
     } while (0)
 
-void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
                        uint64_t now_usec, struct pm_emit *out)
 {
     if (out->count == PM_MAX_EMIT) {
@@ -73,9 +73,9 @@ void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
     info.function_type = fn->function_type;
     info.payload_category = pm->cfg->payload_category;
     info.activation_pattern = fn->activation_pattern;
-    copy_label(info.payload_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_PAYLOAD_LABEL_LEN,
+    pm_copy_label(info.payload_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_PAYLOAD_LABEL_LEN,
                pm->cfg->payload_label);
-    copy_label(info.function_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_FUNCTION_LABEL_LEN,
+    pm_copy_label(info.function_label, MAVLINK_MSG_PAYLOAD_INFO_FIELD_FUNCTION_LABEL_LEN,
                fn->function_label);
     mavlink_msg_payload_info_encode(pm->cfg->system_id, pm->cfg->component_id,
                                     &out->msgs[out->count++], &info);
@@ -144,7 +144,7 @@ static bool renewal_duty_is_open(const struct pm_function_config *fn,
 /* Any state change re-anchors the renewal duty at the moment of the change:
  * indefinitely while the new state is live or the Function advertises
  * self-activation, for the tail window after it. */
-void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
+void pm_renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
                        uint64_t now_usec)
 {
     struct pm_function_state *st = &pm->functions[fn_index];
@@ -157,7 +157,7 @@ void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
         : now_usec + PM_RENEWAL_TAIL_VALIDITY_PERIODS * valid_for_usec;
 }
 
-void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                         uint64_t now_usec, struct pm_emit *out)
 {
     if (out->count == PM_MAX_EMIT) {
@@ -207,7 +207,7 @@ void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
      * pull repeats the reading of the state it is reporting, for the same
      * reason. */
     state.self_activation =
-        self_activation_may_act(pm, fn_index)
+        pm_self_activation_may_act(pm, fn_index)
             ? PAYLOAD_SELF_ACTIVATION_ENABLED
             : PAYLOAD_SELF_ACTIVATION_DISABLED;
     mavlink_msg_payload_state_encode(pm->cfg->system_id, pm->cfg->component_id,
@@ -226,12 +226,12 @@ void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
  * Exhaustion shows as EXHAUSTED with a zero remaining count, and only a
  * changed replenishment epoch — a Replenishment — refills it.
  */
-bool function_advertises_resource(const struct pm_function_config *fn)
+bool pm_function_advertises_resource(const struct pm_function_config *fn)
 {
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_RESOURCE) != 0;
 }
 
-void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
                            uint64_t now_usec, struct pm_emit *out)
 {
     if (out->count == PM_MAX_EMIT) {
@@ -275,7 +275,7 @@ void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_usec)
              * pair 0, so the spent Function's report does not carry the
              * requester of whichever request last happened to arrive. */
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_POLICY, 0, 0, now_usec);
-            renewal_on_change(pm, i, now_usec);
+            pm_renewal_on_change(pm, i, now_usec);
         }
     }
 }
@@ -462,7 +462,7 @@ static void emit_inhibit_record(struct payload_manager *pm, uint8_t fn_index,
  * observation alike. The copies share one report_sequence — the record has
  * one stream, and the Client deduplicates copies on inhibit_id and
  * report_sequence, as it does on resource id for the one pool. */
-void emit_inhibit_reports_filtered(struct payload_manager *pm,
+void pm_emit_inhibit_reports_filtered(struct payload_manager *pm,
                                    uint16_t inhibit_id,
                                    uint16_t function_selector,
                                    uint64_t now_usec, struct pm_emit *out)
@@ -477,9 +477,9 @@ void emit_inhibit_reports_filtered(struct payload_manager *pm,
      * gap with no frame behind it reads to a Client as a lost report. */
     bool any = false;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (selector_matches(function_selector, pm->cfg->functions[i].function_id) &&
+        if (pm_selector_matches(function_selector, pm->cfg->functions[i].function_id) &&
             function_advertises_inhibit(&pm->cfg->functions[i]) &&
-            pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+            pm_pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
                                        inhibit_id)) {
             any = true;
             break;
@@ -490,9 +490,9 @@ void emit_inhibit_reports_filtered(struct payload_manager *pm,
     }
     uint32_t report_sequence = ++inhibit_record(pm, inhibit_id)->report_sequence;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        if (!selector_matches(function_selector, pm->cfg->functions[i].function_id) ||
+        if (!pm_selector_matches(function_selector, pm->cfg->functions[i].function_id) ||
             !function_advertises_inhibit(&pm->cfg->functions[i]) ||
-            !pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
+            !pm_pass_rule_schedules_record(pm, pm->cfg->functions[i].function_id,
                                         inhibit_id)) {
             continue;
         }
@@ -500,10 +500,10 @@ void emit_inhibit_reports_filtered(struct payload_manager *pm,
     }
 }
 
-void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
+void pm_emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
                           uint64_t now_usec, struct pm_emit *out)
 {
-    emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
+    pm_emit_inhibit_reports_filtered(pm, inhibit_id, 0, now_usec, out);
 
     /* A change is an observation of the record like any other: set its bit
      * beside the Renewal duty's, so a PAYLOAD_INHIBIT rule due on this same
@@ -534,21 +534,21 @@ void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
  * a scheduled pass a record already sent this tick — by the Renewal duty or
  * by a change — is skipped, as §10 records for PAYLOAD_STATE; a one-shot pull
  * is not a pass and always gets its own observation. */
-void emit_raised_inhibit_reports(struct payload_manager *pm,
+void pm_emit_raised_inhibit_reports(struct payload_manager *pm,
                                 uint16_t function_selector,
                                 uint16_t record_selector,
                                 uint64_t now_usec, struct pm_emit *out)
 {
     for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
         if (!pm->inhibits[i].raised ||
-            !selector_matches(record_selector,
+            !pm_selector_matches(record_selector,
                               pm_inhibit_descriptors[i].inhibit_id)) {
             continue;
         }
         if (pm->pass_rule != NULL && ((pm->reported_inhibit_mask >> i) & 1u) != 0) {
             continue; /* a renewal or change already sent this record */
         }
-        emit_inhibit_reports_filtered(pm,
+        pm_emit_inhibit_reports_filtered(pm,
                                       pm_inhibit_descriptors[i].inhibit_id,
                                       function_selector, now_usec, out);
     }
@@ -558,7 +558,7 @@ void emit_raised_inhibit_reports(struct payload_manager *pm,
  * the window's end, 0 at the end instant itself. It exists only while the
  * window holds — after the clear there is nothing left to count — and its
  * value goes out on request or on schedule, never as a change. */
-void emit_measurement_reports(struct payload_manager *pm,
+void pm_emit_measurement_reports(struct payload_manager *pm,
                               uint16_t function_selector,
                               uint64_t now_usec, struct pm_emit *out)
 {
@@ -571,9 +571,9 @@ void emit_measurement_reports(struct payload_manager *pm,
     bool any = false;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         const struct pm_function_config *fn = &pm->cfg->functions[i];
-        if (selector_matches(function_selector, fn->function_id) &&
+        if (pm_selector_matches(function_selector, fn->function_id) &&
             (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT) != 0 &&
-            pass_rule_schedules_record(pm, fn->function_id,
+            pm_pass_rule_schedules_record(pm, fn->function_id,
                                        PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING)) {
             any = true;
             break;
@@ -588,9 +588,9 @@ void emit_measurement_reports(struct payload_manager *pm,
         1000000.0f;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         const struct pm_function_config *fn = &pm->cfg->functions[i];
-        if (!selector_matches(function_selector, fn->function_id) ||
+        if (!pm_selector_matches(function_selector, fn->function_id) ||
             (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_MEASUREMENT) == 0 ||
-            !pass_rule_schedules_record(pm, fn->function_id,
+            !pm_pass_rule_schedules_record(pm, fn->function_id,
                                         PM_MEASUREMENT_ID_SAFE_SEPARATION_REMAINING) ||
             out->count == PM_MAX_EMIT) {
             continue;
@@ -635,7 +635,7 @@ uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
 /* The Activation is the separation: an accepted Activation opens the window
  * for the payload. The record's ACTIVE report goes out with the other
  * change reports, after the answer to the request. */
-bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
+bool pm_open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
 {
     if (pm->cfg->safe_separation_duration_usec == 0) {
         return false; /* this payload type opens no window */
@@ -652,13 +652,13 @@ bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec)
 /* The window closes on the first tick strictly later than its end: the
  * closing is a change, and until this moment — however the countdown has
  * read — the record still says ACTIVE. */
-void close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
+void pm_close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
                            struct pm_emit *out)
 {
     struct pm_inhibit_record *sep = &pm->inhibits[PM_INHIBIT_SAFE_SEPARATION];
     if (sep->raised && sep->active && now_usec > sep->until_usec) {
         sep->active = false;
-        emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
+        pm_emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
 }
 
@@ -673,13 +673,13 @@ void payload_manager_report_link(struct payload_manager *pm, bool down,
     }
     link->raised = true;
     link->active = down;
-    emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
+    pm_emit_inhibit_reports(pm, PM_INHIBIT_ID_LINK_LOSS, now_usec, out);
 }
 
 /* Run the renewal duty for this tick and return a bitmask of the Function
  * indices whose state report was just emitted, so the scheduled pass can see
  * that a due PAYLOAD_STATE rule is already answered. */
-uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
+uint8_t pm_emit_renewals(struct payload_manager *pm, uint64_t now_usec,
                       struct pm_emit *out)
 {
     uint8_t renewed_mask = 0;
@@ -692,7 +692,7 @@ uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
             st->renewal_pending = false; /* the tail ran out: quiet */
             continue;
         }
-        emit_payload_state(pm, i, now_usec, out);
+        pm_emit_payload_state(pm, i, now_usec, out);
         st->next_renewal_usec = now_usec + renewal_interval_usec(&pm->cfg->functions[i]);
         renewed_mask |= (uint8_t)(1u << i);
     }
@@ -709,7 +709,7 @@ uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
  * under no rule renews exactly as one under a rule does. A Client that lost
  * the open report then learns the record is held rather than reading silence
  * as clear. Returns the record indices renewed, for the scheduled pass. */
-uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
+uint8_t pm_emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
                               struct pm_emit *out)
 {
     uint8_t renewed_mask = 0;
@@ -723,7 +723,7 @@ uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
             rec->renewal_pending = false; /* the tail ran out: quiet */
             continue;
         }
-        emit_inhibit_reports_filtered(pm, pm_inhibit_descriptors[i].inhibit_id, 0,
+        pm_emit_inhibit_reports_filtered(pm, pm_inhibit_descriptors[i].inhibit_id, 0,
                                       now_usec, out);
         rec->next_renewal_usec = now_usec + half_valid_for_usec;
         renewed_mask |= (uint8_t)(1u << i);

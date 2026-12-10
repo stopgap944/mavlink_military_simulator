@@ -60,7 +60,7 @@ bool pm_row_sends_events(const struct payload_manager *pm)
  * (§ Events: an event only notifies, and the state, inhibit and measurement
  * reports stay the state of record, so the events bound here carry no data
  * arguments of their own). */
-void emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
                       uint16_t event_id, uint8_t log_levels,
                       uint64_t now_usec, struct pm_emit *out)
 {
@@ -107,7 +107,7 @@ void emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
  * lost events even if no new events are sent." Protocol traffic on the
  * reserve beside the heartbeat; the reset flag rides the first broadcast
  * after a sequence reset and no later one. */
-void emit_current_event_sequence(struct payload_manager *pm,
+void pm_emit_current_event_sequence(struct payload_manager *pm,
                                  uint64_t now_usec, struct pm_emit *out)
 {
     if (out->count == PM_MAX_EMIT) {
@@ -133,7 +133,7 @@ void emit_current_event_sequence(struct payload_manager *pm,
  * a range beyond it is answered as far as it fits and the Client re-sends
  * its REQUEST_EVENT after its own timeout, upgrade when a Client asks for
  * more than PM_MAX_EMIT events at once. */
-void handle_request_event(struct payload_manager *pm,
+void pm_handle_request_event(struct payload_manager *pm,
                           const mavlink_message_t *msg,
                           struct pm_emit *out)
 {

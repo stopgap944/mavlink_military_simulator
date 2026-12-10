@@ -23,7 +23,7 @@
  * an armable function in its safe state", INACTIVE for "a non-armable function
  * that is waiting to operate"). Every Function on the shipped rows advertises
  * ARM, so this reads true for all of them today. */
-bool function_can_be_armed(const struct pm_function_config *fn)
+bool pm_function_can_be_armed(const struct pm_function_config *fn)
 {
     return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_ARM) != 0;
 }
@@ -32,7 +32,7 @@ bool function_can_be_armed(const struct pm_function_config *fn)
  * row that never has an ARMED to lose. */
 static uint8_t resting_activation_state(const struct pm_function_config *fn)
 {
-    return function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_DISARMED
+    return pm_function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_DISARMED
                                      : PAYLOAD_ACTIVATION_STATE_INACTIVE;
 }
 
@@ -54,7 +54,7 @@ static uint8_t resting_activation_state(const struct pm_function_config *fn)
  * detection wait is a device this simulation holds still, and reporting
  * ENABLED for it would promise a Client an act the manager never performs —
  * the very thing this behaviour exists to stop. */
-bool self_activation_may_act(const struct payload_manager *pm,
+bool pm_self_activation_may_act(const struct payload_manager *pm,
                              uint8_t fn_index)
 {
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
@@ -64,9 +64,9 @@ bool self_activation_may_act(const struct payload_manager *pm,
     }
     switch (pm->functions[fn_index].activation_state) {
     case PAYLOAD_ACTIVATION_STATE_ARMED:
-        return function_can_be_armed(fn);
+        return pm_function_can_be_armed(fn);
     case PAYLOAD_ACTIVATION_STATE_INACTIVE:
-        return !function_can_be_armed(fn);
+        return !pm_function_can_be_armed(fn);
     default:
         return false;
     }
@@ -160,9 +160,9 @@ void payload_manager_init(struct payload_manager *pm, const struct pm_config *cf
     pm->event_reset_flag = true;
     /* The served documents are built last, once the manager epoch they
      * carry is settled. */
-    build_catalogue_document(pm);
-    build_general_metadata(pm);
-    build_events_document(pm);
+    pm_build_catalogue_document(pm);
+    pm_build_general_metadata(pm);
+    pm_build_events_document(pm);
 }
 
 /* The signing timestamp rides the same monotonic clock the reports stamp:
@@ -214,7 +214,7 @@ void payload_manager_restart_instance(struct payload_manager *pm,
             r->stage != PAYLOAD_OPERATION_STAGE_CANCELLING) {
             continue;
         }
-        emit_operation_status(pm, r, r->target_system_id, r->target_component_id,
+        pm_emit_operation_status(pm, r, r->target_system_id, r->target_component_id,
                               now_usec, 0, PAYLOAD_OPERATION_STAGE_FAILED,
                               PAYLOAD_OPERATION_RESULT_STALE_INSTANCE, out);
     }
@@ -372,7 +372,7 @@ void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
     st->change_requester_system_id = requester_sys;
     st->change_requester_component_id = requester_comp;
     st->self_due_usec =
-        self_activation_may_act(pm, fn_index)
+        pm_self_activation_may_act(pm, fn_index)
             ? now_usec + pm_scaled_duration_usec(
                              pm->cfg,
                              pm->cfg->functions[fn_index].self_activation_delay_usec)
@@ -388,9 +388,9 @@ void payload_manager_announce_startup(struct payload_manager *pm,
         .payload_selector = pm->cfg->payload_id,
     };
     /* An unscheduled report is broadcast, so the requester pair is 0,0. */
-    emit_route_catalogue_status(pm, &sel, now_usec, 0, 0, 0, out);
+    pm_emit_route_catalogue_status(pm, &sel, now_usec, 0, 0, 0, out);
     sel.message_id = MAVLINK_MSG_ID_PAYLOAD_INFO;
-    emit_route_info(pm, &sel, now_usec, 0, 0, 0, out);
+    pm_emit_route_info(pm, &sel, now_usec, 0, 0, 0, out);
 }
 
 bool payload_manager_accept_unsigned(const struct payload_manager *pm,
@@ -443,7 +443,7 @@ static uint8_t pm_run_self_activations(struct payload_manager *pm, uint64_t now_
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
         struct pm_function_state *st = &pm->functions[i];
         const struct pm_function_config *fn = &pm->cfg->functions[i];
-        if (!self_activation_may_act(pm, i) || st->self_due_usec == 0) {
+        if (!pm_self_activation_may_act(pm, i) || st->self_due_usec == 0) {
             continue;
         }
 #if PGM_BENCH
@@ -451,13 +451,13 @@ static uint8_t pm_run_self_activations(struct payload_manager *pm, uint64_t now_
             continue;
         }
 #endif
-        if (function_advertises_resource(fn) && pm->pool.remaining_count == 0) {
+        if (pm_function_advertises_resource(fn) && pm->pool.remaining_count == 0) {
             continue; /* nothing to spend: the act is refused as a request would be */
         }
         if (now_usec < st->self_due_usec) {
             continue;
         }
-        if (function_advertises_resource(fn)) {
+        if (pm_function_advertises_resource(fn)) {
             uint32_t burst = fn->burst_size != 0 ? fn->burst_size : 1;
             uint32_t spend = burst < pm->pool.remaining_count ? burst
                                                               : pm->pool.remaining_count;
@@ -477,15 +477,15 @@ static uint8_t pm_run_self_activations(struct payload_manager *pm, uint64_t now_
          * the arming's ids would blame it for a change it had nothing to do
          * with. */
         pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0, now_usec);
-        emit_payload_state(pm, i, now_usec, out);
-        if (function_advertises_resource(fn)) {
-            emit_payload_resource(pm, i, now_usec, out);
+        pm_emit_payload_state(pm, i, now_usec, out);
+        if (pm_function_advertises_resource(fn)) {
+            pm_emit_payload_resource(pm, i, now_usec, out);
         }
-        if (open_safe_separation(pm, now_usec)) {
-            emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
+        if (pm_open_safe_separation(pm, now_usec)) {
+            pm_emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER,
                                  now_usec, out);
         }
-        renewal_on_change(pm, i, now_usec);
+        pm_renewal_on_change(pm, i, now_usec);
         reported_mask |= (uint8_t)(1u << i);
     }
     return reported_mask;
@@ -510,7 +510,7 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * beside the heartbeat, whenever this row binds events at all. */
     if (pm_row_sends_events(pm) &&
         (now_usec - pm->last_event_seq_usec) >= PM_EVENT_SEQUENCE_INTERVAL_USEC) {
-        emit_current_event_sequence(pm, now_usec, out);
+        pm_emit_current_event_sequence(pm, now_usec, out);
     }
 
 #if PGM_BENCH
@@ -537,13 +537,13 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
     reported_mask |= pm_run_self_activations(pm, now_usec, out);
     /* The Safe separation timer closes as a change before the scheduled
      * pass, so a rule due this same tick observes the closed record. */
-    close_safe_separation(pm, now_usec, out);
-    reported_mask |= emit_renewals(pm, now_usec, out);
+    pm_close_safe_separation(pm, now_usec, out);
+    reported_mask |= pm_emit_renewals(pm, now_usec, out);
     /* The inhibit records renew on the same duty and the same reserve, and
      * their bits join the ones the change reports above set, so a due rule
      * takes whichever copy went out first; a tick that sent neither leaves
      * the mask clear for the scheduled pass below. */
-    pm->reported_inhibit_mask |= emit_inhibit_renewals(pm, now_usec, out);
+    pm->reported_inhibit_mask |= pm_emit_inhibit_renewals(pm, now_usec, out);
 
     /* Capacity is checked against the configured numbers on every tick, so
      * a fall in the row's budget suspends on this tick and a recovery
@@ -553,7 +553,7 @@ void payload_manager_tick(struct payload_manager *pm, uint64_t now_usec,
      * just went under sends nothing this tick either. */
     pm_run_capacity(pm, now_usec, out);
 
-    emit_scheduled_reports(pm, now_usec, reported_mask, out);
+    pm_emit_scheduled_reports(pm, now_usec, reported_mask, out);
 }
 
 void payload_manager_select_function(struct payload_manager *pm,
@@ -631,25 +631,25 @@ void payload_manager_handle_message(struct payload_manager *pm,
 
     switch (msg->msgid) {
     case MAVLINK_MSG_ID_COMMAND_LONG:
-        handle_command_long(pm, msg, now_usec, out);
+        pm_handle_command_long(pm, msg, now_usec, out);
         break;
     case MAVLINK_MSG_ID_COMMAND_INT:
-        handle_command_int(pm, msg, out);
+        pm_handle_command_int(pm, msg, out);
         break;
     case MAVLINK_MSG_ID_TIMESYNC:
         handle_timesync(pm, msg, now_usec, out);
         break;
     case MAVLINK_MSG_ID_PAYLOAD_OPERATION_REQUEST:
-        handle_operation_request(pm, msg, now_usec, out);
+        pm_handle_operation_request(pm, msg, now_usec, out);
         break;
     case MAVLINK_MSG_ID_PAYLOAD_OPERATION_CANCEL:
-        handle_operation_cancel(pm, msg, now_usec, out);
+        pm_handle_operation_cancel(pm, msg, now_usec, out);
         break;
     case MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL:
-        handle_ftp(pm, msg, out);
+        pm_handle_ftp(pm, msg, out);
         break;
     case MAVLINK_MSG_ID_REQUEST_EVENT:
-        handle_request_event(pm, msg, out);
+        pm_handle_request_event(pm, msg, out);
         break;
     case PM_MSG_ID_CONTROL_STATUS:
         handle_control_status(pm, msg);

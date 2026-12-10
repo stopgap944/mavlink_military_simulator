@@ -50,7 +50,7 @@ static bool activate_precondition_met(const struct pm_function_config *fn,
         return true;
     }
     return activation_state == PAYLOAD_ACTIVATION_STATE_INACTIVE &&
-           !function_can_be_armed(fn);
+           !pm_function_can_be_armed(fn);
 }
 
 /* A generic stop is a DISARM or DEACTIVATE of a Function that does not
@@ -209,7 +209,7 @@ static uint8_t canonical_json_str(const char *s, uint8_t *out)
 }
 
 /* Everything § Processing Order has to say about one PROFILE request, as
- * verdicts the chain in handle_operation_request fires at each step's place
+ * verdicts the chain in pm_handle_operation_request fires at each step's place
  * — "answers at the first check that fails" is what that placement is for.
  * A request that survives them all carries the resolved entry and its role:
  * read, write, or action, the action's effect then runs the chain's generic
@@ -552,7 +552,7 @@ static bool request_matches_record(const mavlink_payload_operation_request_t *re
  * offsets 69 and 70, who sent the stop) and preempting_change_source as its
  * single extension (offset 135, the cause — REQUEST for a stop); left zero
  * they trim off the wire and a receiver reads them back as 0. */
-void emit_operation_status(const struct payload_manager *pm,
+void pm_emit_operation_status(const struct payload_manager *pm,
                            const struct pm_operation_record *rec,
                            uint8_t target_sys, uint8_t target_comp,
                            uint64_t now_usec, uint64_t cancel_time_usec,
@@ -608,7 +608,7 @@ void emit_operation_status(const struct payload_manager *pm,
                                                 &out->msgs[out->count++], &s);
 }
 
-void handle_operation_request(struct payload_manager *pm,
+void pm_handle_operation_request(struct payload_manager *pm,
                               const mavlink_message_t *msg,
                               uint64_t now_usec, struct pm_emit *out)
 {
@@ -684,19 +684,19 @@ void handle_operation_request(struct payload_manager *pm,
             /* descriptor_revision or profile_version differs: REJECTED with
              * PROFILE_MISMATCH, under the repeat's own status key so it does
              * not match the recorded request's status. */
-            emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+            pm_emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                                   PAYLOAD_OPERATION_STAGE_REJECTED,
                                   PAYLOAD_OPERATION_RESULT_PROFILE_MISMATCH, out);
         } else if (!request_matches_record(&req, found)) {
             /* A field other than the key and the descriptor differs. */
-            emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
+            pm_emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
                                   PAYLOAD_OPERATION_STAGE_UNKNOWN,
                                   PAYLOAD_OPERATION_RESULT_DUPLICATE, out);
         } else if (found->result_time_usec == 0) {
             /* Every field matches but no status has been sent for the request
              * yet: replay its current (not yet final) stage at the replay time,
              * there being no recorded result time to age it with. */
-            emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
+            pm_emit_operation_status(pm, found, msg->sysid, msg->compid, now_usec, 0,
                                   found->stage, found->result, out);
         } else {
             /* The recorded outcome — the current stage of a request still
@@ -704,7 +704,7 @@ void handle_operation_request(struct payload_manager *pm,
              * carried at the time the manager originally produced it, so a
              * resend after a lost final status recovers the outcome without
              * re-running the operation. */
-            emit_operation_status(pm, found, msg->sysid, msg->compid,
+            pm_emit_operation_status(pm, found, msg->sysid, msg->compid,
                                   found->result_time_usec, 0,
                                   found->stage, found->result, out);
         }
@@ -713,7 +713,7 @@ void handle_operation_request(struct payload_manager *pm,
     if (released_key_known(pm, &req)) {
         /* The key is still recognised but its outcome is no longer held:
          * UNKNOWN with DUPLICATE, and the repeat is not executed. */
-        emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+        pm_emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                               PAYLOAD_OPERATION_STAGE_UNKNOWN,
                               PAYLOAD_OPERATION_RESULT_DUPLICATE, out);
         return;
@@ -751,7 +751,7 @@ void handle_operation_request(struct payload_manager *pm,
      * nothing to spend, whoever armed it and whatever the other Modes did.
      * With no Function named the steps 6/7 rejection below answers first and
      * there is nothing to read the pool for. */
-    bool pool_dry = fn_index >= 0 && function_advertises_resource(fn) &&
+    bool pool_dry = fn_index >= 0 && pm_function_advertises_resource(fn) &&
                     pm->pool.remaining_count == 0;
 
     uint32_t needed = capability_for_operation(req.operation);
@@ -1067,7 +1067,7 @@ void handle_operation_request(struct payload_manager *pm,
          * sequence diagrams show it. Dialect
          * (PAYLOAD_OPERATION_STAGE): "RECEIVED, ACCEPTED, EXECUTING, and
          * CANCELLING carry UNKNOWN". */
-        if (function_advertises_resource(fn)) {
+        if (pm_function_advertises_resource(fn)) {
             uint32_t burst = fn->burst_size != 0 ? fn->burst_size : 1;
             uint32_t spend = burst < pm->pool.remaining_count ? burst
                                                               : pm->pool.remaining_count;
@@ -1088,10 +1088,10 @@ void handle_operation_request(struct payload_manager *pm,
                              : PAYLOAD_OPERATION_STAGE_EXECUTING;
         result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
         report_state = true;
-        report_pool = function_advertises_resource(fn);
+        report_pool = pm_function_advertises_resource(fn);
         /* The separation opens the Safe separation window: arming is not
          * yet permitted until it closes, and the record says so. */
-        window_opened = open_safe_separation(pm, now_usec);
+        window_opened = pm_open_safe_separation(pm, now_usec);
     } else if ((eff_op == PAYLOAD_OPERATION_DISARM ||
                 eff_op == PAYLOAD_OPERATION_DEACTIVATE) &&
                st->activation_state == PAYLOAD_ACTIVATION_STATE_ACTIVE) {
@@ -1112,7 +1112,7 @@ void handle_operation_request(struct payload_manager *pm,
         st->stop_final_state =
             eff_op == PAYLOAD_OPERATION_DISARM
                 ? PAYLOAD_ACTIVATION_STATE_DISARMED
-                : (function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_ARMED
+                : (pm_function_can_be_armed(fn) ? PAYLOAD_ACTIVATION_STATE_ARMED
                                              : PAYLOAD_ACTIVATION_STATE_INACTIVE);
         if (stop_usec != 0) {
             st->stop_pending = true;
@@ -1155,7 +1155,7 @@ void handle_operation_request(struct payload_manager *pm,
             running->preempting_change_source = PAYLOAD_CHANGE_SOURCE_REQUEST;
             running->preempting_system_id = req.requester_system_id;
             running->preempting_component_id = req.requester_component_id;
-            emit_operation_status(pm, running,
+            pm_emit_operation_status(pm, running,
                                   running->target_system_id,
                                   running->target_component_id,
                                   now_usec, 0,
@@ -1202,7 +1202,7 @@ void handle_operation_request(struct payload_manager *pm,
     /* The status is produced now, so the record ages a replay from this time. */
     rec.result_time_usec = now_usec;
 
-    emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
+    pm_emit_operation_status(pm, &rec, msg->sysid, msg->compid, now_usec, 0,
                           stage, result, out);
     if (report_state) {
         /* This request is the cause of the state the report below first
@@ -1213,21 +1213,21 @@ void handle_operation_request(struct payload_manager *pm,
         pm_note_change(pm, (uint8_t)fn_index, PAYLOAD_CHANGE_SOURCE_REQUEST,
                        req.requester_system_id, req.requester_component_id,
                        now_usec);
-        emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
-        renewal_on_change(pm, (uint8_t)fn_index, now_usec);
+        pm_emit_payload_state(pm, (uint8_t)fn_index, now_usec, out);
+        pm_renewal_on_change(pm, (uint8_t)fn_index, now_usec);
     }
     if (report_pool) {
-        emit_payload_resource(pm, (uint8_t)fn_index, now_usec, out);
+        pm_emit_payload_resource(pm, (uint8_t)fn_index, now_usec, out);
     }
     if (window_opened) {
-        emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
+        pm_emit_inhibit_reports(pm, PM_INHIBIT_ID_SAFE_SEPARATION_TIMER, now_usec, out);
     }
     if (report_inhibit) {
         /* The refusal names what is holding: every record still active goes
          * out beside the status, in table order. */
         for (uint8_t i = 0; i < PM_INHIBIT_COUNT; i++) {
             if (pm->inhibits[i].active) {
-                emit_inhibit_reports_filtered(pm,
+                pm_emit_inhibit_reports_filtered(pm,
                                               pm_inhibit_descriptors[i].inhibit_id,
                                               req.function_id, now_usec, out);
             }
@@ -1305,7 +1305,7 @@ static bool pm_cancel_duty(struct payload_manager *pm, uint8_t fn_index,
             rec->stage = PAYLOAD_OPERATION_STAGE_CANCELLING;
             rec->result = PAYLOAD_OPERATION_RESULT_UNKNOWN;
             rec->result_time_usec = now_usec;
-            emit_operation_status(pm, rec, st->cancel_target_system_id,
+            pm_emit_operation_status(pm, rec, st->cancel_target_system_id,
                                   st->cancel_target_component_id, now_usec,
                                   st->cancel_time_usec,
                                   PAYLOAD_OPERATION_STAGE_CANCELLING,
@@ -1316,7 +1316,7 @@ static bool pm_cancel_duty(struct payload_manager *pm, uint8_t fn_index,
             rec->stage = PAYLOAD_OPERATION_STAGE_CANCELLED;
             rec->result = PAYLOAD_OPERATION_RESULT_CANCELLED;
             rec->result_time_usec = now_usec;
-            emit_operation_status(pm, rec, st->cancel_target_system_id,
+            pm_emit_operation_status(pm, rec, st->cancel_target_system_id,
                                   st->cancel_target_component_id, now_usec,
                                   st->cancel_time_usec,
                                   PAYLOAD_OPERATION_STAGE_CANCELLED,
@@ -1328,7 +1328,7 @@ static bool pm_cancel_duty(struct payload_manager *pm, uint8_t fn_index,
 
     if (now_usec >= st->cancel_bound_due_usec && !st->cancel_bound_answered) {
         st->cancel_bound_answered = true;
-        emit_operation_status(pm, rec, st->cancel_target_system_id,
+        pm_emit_operation_status(pm, rec, st->cancel_target_system_id,
                               st->cancel_target_component_id, now_usec,
                               st->cancel_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED, out);
@@ -1336,7 +1336,7 @@ static bool pm_cancel_duty(struct payload_manager *pm, uint8_t fn_index,
     return false;
 }
 
-void handle_operation_cancel(struct payload_manager *pm,
+void pm_handle_operation_cancel(struct payload_manager *pm,
                              const mavlink_message_t *msg, uint64_t now_usec,
                              struct pm_emit *out)
 {
@@ -1386,7 +1386,7 @@ void handle_operation_cancel(struct payload_manager *pm,
      * key with the cancel's stamp echoed, and the target's request is not
      * re-run or re-checked. */
     if (stage_is_final(rec->stage)) {
-        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+        pm_emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage, rec->result, out);
         return;
     }
@@ -1398,7 +1398,7 @@ void handle_operation_cancel(struct payload_manager *pm,
      * and changes nothing, like every answer from steps 4 to 7. */
     if (request_is_expired(cancel.request_time_usec, cancel.time_basis,
                            cancel.valid_for_msec, now_usec, false)) {
-        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+        pm_emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_EXPIRED, out);
         return;
@@ -1435,14 +1435,14 @@ void handle_operation_cancel(struct payload_manager *pm,
     if (fn == NULL || fn->cancel_response_usec == 0 ||
         rec->operation == PAYLOAD_OPERATION_PROFILE ||
         is_generic_stop(rec->operation, fn)) {
-        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+        pm_emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_UNSUPPORTED, out);
         return;
     }
     struct pm_function_state *st = &pm->functions[fn_index];
     if (st->activation_state != PAYLOAD_ACTIVATION_STATE_ACTIVATING) {
-        emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
+        pm_emit_operation_status(pm, rec, msg->sysid, msg->compid, now_usec,
                               cancel.request_time_usec, rec->stage,
                               PAYLOAD_OPERATION_RESULT_CANCEL_REFUSED, out);
         return;
@@ -1482,7 +1482,7 @@ static uint8_t post_run_ladder_state(const struct payload_manager *pm,
                                      uint8_t fn_index)
 {
     const struct pm_function_config *fn = &pm->cfg->functions[fn_index];
-    return (function_advertises_resource(fn) && pm->pool.remaining_count == 0)
+    return (pm_function_advertises_resource(fn) && pm->pool.remaining_count == 0)
                ? PAYLOAD_ACTIVATION_STATE_COMPLETED
                : PAYLOAD_ACTIVATION_STATE_ARMED;
 }
@@ -1504,7 +1504,7 @@ static void end_run_record(struct payload_manager *pm, uint8_t fn_index,
     running->stage = stage;
     running->result = result;
     running->result_time_usec = now_usec;
-    emit_operation_status(pm, running, running->target_system_id,
+    pm_emit_operation_status(pm, running, running->target_system_id,
                           running->target_component_id, now_usec, 0,
                           stage, result, out);
 }
@@ -1570,8 +1570,8 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
              * accepted: a change made in carrying out an accepted request keeps
              * that request as its source, including the report that ends it, so
              * no re-note happens here. */
-            emit_payload_state(pm, i, now_usec, out);
-            renewal_on_change(pm, i, now_usec);
+            pm_emit_payload_state(pm, i, now_usec, out);
+            pm_renewal_on_change(pm, i, now_usec);
             reported_mask |= (uint8_t)(1u << i);
             continue;
         }
@@ -1594,8 +1594,8 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_REQUEST,
                            st->cancel_requester_system_id,
                            st->cancel_requester_component_id, now_usec);
-            emit_payload_state(pm, i, now_usec, out);
-            renewal_on_change(pm, i, now_usec);
+            pm_emit_payload_state(pm, i, now_usec, out);
+            pm_renewal_on_change(pm, i, now_usec);
             reported_mask |= (uint8_t)(1u << i);
             continue;
         }
@@ -1628,8 +1628,8 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
             end_run_record(pm, i, PAYLOAD_OPERATION_STAGE_FAILED,
                            PAYLOAD_OPERATION_RESULT_FAULT, now_usec, out);
             pm_note_change(pm, i, PAYLOAD_CHANGE_SOURCE_FUNCTION, 0, 0, now_usec);
-            emit_payload_state(pm, i, now_usec, out);
-            renewal_on_change(pm, i, now_usec);
+            pm_emit_payload_state(pm, i, now_usec, out);
+            pm_renewal_on_change(pm, i, now_usec);
             reported_mask |= (uint8_t)(1u << i);
             continue;
         }
@@ -1660,7 +1660,7 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
                     pm->operation_records[run].stage == PAYLOAD_OPERATION_STAGE_ACCEPTED) {
                     struct pm_operation_record *running = &pm->operation_records[run];
                     running->stage = PAYLOAD_OPERATION_STAGE_EXECUTING;
-                    emit_operation_status(pm, running,
+                    pm_emit_operation_status(pm, running,
                                           running->target_system_id,
                                           running->target_component_id,
                                           now_usec, 0,
@@ -1689,7 +1689,7 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
          * no bound profile, like the bomb's proximity, sends nothing. */
         if (pm->cfg->functions[i].activation_pattern !=
             PAYLOAD_ACTIVATION_PATTERN_CONTINUOUS) {
-            emit_bound_event(pm, i, PM_EVENT_SUB_ACTIVATION_COMPLETED,
+            pm_emit_bound_event(pm, i, PM_EVENT_SUB_ACTIVATION_COMPLETED,
                              PM_EVENT_LOGS_INFO, now_usec, out);
         }
         /* The run ending is a state change: its report is the change-driven
@@ -1702,8 +1702,8 @@ uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
          * PAYLOAD_CHANGE_SOURCE), so no re-note happens here, and a run a
          * Function started for itself ends under the FUNCTION cause it was
          * noted with instead. */
-        emit_payload_state(pm, i, now_usec, out);
-        renewal_on_change(pm, i, now_usec);
+        pm_emit_payload_state(pm, i, now_usec, out);
+        pm_renewal_on_change(pm, i, now_usec);
         reported_mask |= (uint8_t)(1u << i);
     }
     return reported_mask;
