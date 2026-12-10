@@ -184,7 +184,7 @@ Labelled observations:
   than 17 bytes. The harness prints the wire length, and that one number is the
   discriminator.
 - **The device's TIMESYNC field convention is the reverse of the documented
-  one.** `handle_timesync` (`lib/payload_manager/payload_manager.c:3637`) packs
+  one.** `handle_timesync` (`lib/payload_manager/payload_manager.c`) packs
   the client's `ts1` into the reply's `tc1` and its own clock into `ts1`;
   `common.xml` says a response mirrors `ts1` back unchanged in `ts1` and carries
   the responder's timestamp in `tc1`. Both images do this, so it is not a
@@ -324,7 +324,7 @@ The fixes, all applied: `request_message` now packs `0.0` in all three run
 scripts (`bench_capture_bomb_pc.py`, `bench_capture_dropper_pc.py`,
 `bench_capture_before_pc.py`), the anchor is taken before the step, and a stale
 comment in the `MAV_CMD_REQUEST_MESSAGE` branch of
-`lib/payload_manager/payload_manager.c` - which told the reader a client may
+`lib/payload_manager/pm_streaming.c` - which told the reader a client may
 leave any unused parameter at NaN - now reads against the selector table. State
 it plainly: **the harness was wrong against the protocol; the device was right.**
 The 23 green host suites did not see it because no host suite ever sent the
@@ -449,7 +449,7 @@ Proven, by this sitting:
   them inside the opening backlog burst - 0 after it in all four runs.** The junk
   is the attach boundary (the first read starts mid-frame), not the parser.
 - Its expectations are not hard-coded. `load_row()` reads payload id, lifetimes
-  and the duration fields straight out of `lib/payload_manager/payload_manager.c`,
+  and the duration fields straight out of `lib/payload_manager/pm_tables.c`,
   so the claims follow the table: change `activation_duration_usec` and the
   harness expects the new number without an edit.
 - Four scripts ran to completion against the live board without crashing and
