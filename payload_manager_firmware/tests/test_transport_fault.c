@@ -78,8 +78,9 @@ static void test_junk_passes_short_blocks_whole(void)
     transport_fault_junk_inject(chunk, 7, 5000, 1000);
     CHECK(chunk[0] == 0x00 && chunk[3] == 0x00);
 
-    /* The shortest block that tears: eight bytes, spliced at four. */
-    transport_fault_junk_inject(chunk, 8, 6000, 1000);
+    /* Still the same period, and it was not consumed: the shortest
+     * block that tears, eight bytes, is spliced at four. */
+    transport_fault_junk_inject(chunk, 8, 5500, 1000);
     CHECK(chunk[4] == 0xDE && chunk[7] == 0xEF);
 }
 
