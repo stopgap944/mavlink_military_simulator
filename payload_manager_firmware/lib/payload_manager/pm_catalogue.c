@@ -73,7 +73,7 @@ static const char *profile_effect_name(uint8_t effect)
     }
 }
 
-void build_catalogue_document(struct payload_manager *pm)
+void pm_build_catalogue_document(struct payload_manager *pm)
 {
     const struct pm_config *cfg = pm->cfg;
     char *buf = (char *)pm->catalogue_bytes;
@@ -188,7 +188,7 @@ void build_catalogue_document(struct payload_manager *pm)
  * events metadata file defining the bound events — § Event Bindings sends
  * a Client to COMP_METADATA_TYPE_EVENTS for exactly that. No CRC on the
  * entries, as the payload metadata service directs for a catalogue. */
-void build_general_metadata(struct payload_manager *pm)
+void pm_build_general_metadata(struct payload_manager *pm)
 {
     char *buf = (char *)pm->metadata_bytes;
     size_t cap = sizeof(pm->metadata_bytes);
@@ -224,7 +224,7 @@ static const char *event_def_name(uint16_t event_id)
     }
 }
 
-void build_events_document(struct payload_manager *pm)
+void pm_build_events_document(struct payload_manager *pm)
 {
     char *buf = (char *)pm->events_bytes;
     size_t cap = sizeof(pm->events_bytes);
@@ -258,7 +258,7 @@ void build_events_document(struct payload_manager *pm)
     pm->events_crc32 = pm_crc32(pm->events_bytes, pm->events_len);
 }
 
-void emit_catalogue_status(struct payload_manager *pm,
+void pm_emit_catalogue_status(struct payload_manager *pm,
                            uint64_t now_usec, uint8_t requester_sysid,
                            uint8_t requester_compid, struct pm_emit *out)
 {
@@ -407,12 +407,12 @@ static void ftp_nak(const struct payload_manager *pm,
                    &err, 1, out);
 }
 
-void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
+void pm_handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
                 struct pm_emit *out)
 {
     mavlink_file_transfer_protocol_t ftp;
     mavlink_msg_file_transfer_protocol_decode(msg, &ftp);
-    if (!command_for_this_manager(pm, ftp.target_system,
+    if (!pm_command_for_this_manager(pm, ftp.target_system,
                                   ftp.target_component)) {
         return;
     }

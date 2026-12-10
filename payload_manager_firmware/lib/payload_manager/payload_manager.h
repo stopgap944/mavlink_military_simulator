@@ -753,7 +753,7 @@ struct payload_manager {
     uint8_t ftp_session_file; /* served-file index the session holds open */
     uint8_t ftp_next_session;
     /* The correlation key (command parameters 4 and 5) of the
-     * PAYLOAD_CATALOGUE_STATUS being answered right now; emit_catalogue_status
+     * PAYLOAD_CATALOGUE_STATUS being answered right now; pm_emit_catalogue_status
      * consumes it, so streamed and broadcast statuses carry 0. */
     uint32_t catalogue_request_id;
     uint32_t catalogue_session_id;
@@ -790,7 +790,7 @@ struct payload_manager {
     bool capacity_text_sent;
     uint64_t last_capacity_text_usec;
     /* The rule the scheduled emission pass is visiting right now, non-NULL
-     * only inside emit_scheduled_reports. Emission is per record, not per
+     * only inside pm_emit_scheduled_reports. Emission is per record, not per
      * rule: where several rules match one record the shortest interval wins
      * and the record has one schedule (Querying and Streaming Reports), so a
      * report route puts a matched record on the wire only for the one rule

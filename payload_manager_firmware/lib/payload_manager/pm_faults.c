@@ -85,11 +85,11 @@ static uint8_t emit_fault_change(struct payload_manager *pm, uint64_t now_usec,
 {
     uint8_t reported_mask = 0;
     for (uint8_t i = 0; i < pm->cfg->function_count; i++) {
-        emit_payload_state(pm, i, now_usec, out);
-        renewal_on_change(pm, i, now_usec);
+        pm_emit_payload_state(pm, i, now_usec, out);
+        pm_renewal_on_change(pm, i, now_usec);
         reported_mask |= (uint8_t)(1u << i);
     }
-    emit_inhibit_reports(pm, PM_INHIBIT_ID_FAULT, now_usec, out);
+    pm_emit_inhibit_reports(pm, PM_INHIBIT_ID_FAULT, now_usec, out);
     return reported_mask;
 }
 
@@ -117,7 +117,7 @@ uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
          * profile bound is the first Function's: its events are sent under
          * that Function's identity, as the record's own reports are filed
          * under the Functions that advertise it (issue #33). */
-        emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_CLEARED,
+        pm_emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_CLEARED,
                          PM_EVENT_LOGS_NOTICE, now_usec, out);
         /* Back in service: the seeded timer runs again for the next surprise. */
         pm->fault_state.next_strike_usec =
@@ -154,7 +154,7 @@ uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
     fault_rec->raised = true;
     fault_rec->active = true;
     uint8_t reported_mask = emit_fault_change(pm, now_usec, out);
-    emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_RAISED,
+    pm_emit_bound_event(pm, 0, PM_EVENT_SUB_FAULT_RAISED,
                      PM_EVENT_LOGS_WARNING, now_usec, out);
     return reported_mask;
 }

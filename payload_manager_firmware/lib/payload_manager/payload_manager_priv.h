@@ -80,43 +80,43 @@ extern const struct pm_inhibit_descriptor
     pm_inhibit_descriptors[PM_INHIBIT_COUNT];
 
 /* ---- payload_manager.c ---- */
-bool function_can_be_armed(const struct pm_function_config *fn);
+bool pm_function_can_be_armed(const struct pm_function_config *fn);
 void pm_note_change(struct payload_manager *pm, uint8_t fn_index,
                     uint8_t source, uint8_t requester_sys,
                     uint8_t requester_comp, uint64_t now_usec);
 void pm_refresh_signing_clock(struct payload_manager *pm, uint64_t now_usec);
-bool self_activation_may_act(const struct payload_manager *pm,
+bool pm_self_activation_may_act(const struct payload_manager *pm,
                              uint8_t fn_index);
 
 /* ---- pm_reports.c ---- */
-void close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
+void pm_close_safe_separation(struct payload_manager *pm, uint64_t now_usec,
                            struct pm_emit *out);
-void copy_label(char *dst, size_t dst_len, const char *src);
-uint8_t emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
+void pm_copy_label(char *dst, size_t dst_len, const char *src);
+uint8_t pm_emit_inhibit_renewals(struct payload_manager *pm, uint64_t now_usec,
                               struct pm_emit *out);
-void emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
+void pm_emit_inhibit_reports(struct payload_manager *pm, uint16_t inhibit_id,
                           uint64_t now_usec, struct pm_emit *out);
-void emit_inhibit_reports_filtered(struct payload_manager *pm,
+void pm_emit_inhibit_reports_filtered(struct payload_manager *pm,
                                    uint16_t inhibit_id,
                                    uint16_t function_selector,
                                    uint64_t now_usec, struct pm_emit *out);
-void emit_measurement_reports(struct payload_manager *pm,
+void pm_emit_measurement_reports(struct payload_manager *pm,
                               uint16_t function_selector,
                               uint64_t now_usec, struct pm_emit *out);
-void emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_info(const struct payload_manager *pm, uint8_t fn_index,
                        uint64_t now_usec, struct pm_emit *out);
-void emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_resource(struct payload_manager *pm, uint8_t fn_index,
                            uint64_t now_usec, struct pm_emit *out);
-void emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_payload_state(struct payload_manager *pm, uint8_t fn_index,
                         uint64_t now_usec, struct pm_emit *out);
-void emit_raised_inhibit_reports(struct payload_manager *pm,
+void pm_emit_raised_inhibit_reports(struct payload_manager *pm,
                                 uint16_t function_selector,
                                 uint16_t record_selector,
                                 uint64_t now_usec, struct pm_emit *out);
-uint8_t emit_renewals(struct payload_manager *pm, uint64_t now_usec,
+uint8_t pm_emit_renewals(struct payload_manager *pm, uint64_t now_usec,
                       struct pm_emit *out);
-bool function_advertises_resource(const struct pm_function_config *fn);
-bool open_safe_separation(struct payload_manager *pm, uint64_t now_usec);
+bool pm_function_advertises_resource(const struct pm_function_config *fn);
+bool pm_open_safe_separation(struct payload_manager *pm, uint64_t now_usec);
 #if PGM_BENCH
 bool pm_fault_active(const struct pm_fault_state *fault);
 #endif
@@ -124,7 +124,7 @@ bool pm_inhibit_holds(const struct payload_manager *pm);
 void pm_refresh_replenishment(struct payload_manager *pm, uint64_t now_usec);
 uint64_t pm_scaled_duration_usec(const struct pm_config *cfg,
                                  uint32_t duration_usec);
-void renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
+void pm_renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
                        uint64_t now_usec);
 
 /* ---- pm_faults.c ---- */
@@ -135,67 +135,67 @@ uint8_t pm_run_faults(struct payload_manager *pm, uint64_t now_usec,
 #endif
 
 /* ---- pm_streaming.c ---- */
-bool command_for_this_manager(const struct payload_manager *pm,
+bool pm_command_for_this_manager(const struct payload_manager *pm,
                               uint8_t target_system,
                               uint8_t target_component);
-void emit_route_catalogue_status(struct payload_manager *pm,
+void pm_emit_route_catalogue_status(struct payload_manager *pm,
                                  const struct pm_selector_tuple *sel,
                                  uint64_t now_usec, uint8_t renewed_mask,
                                  uint8_t requester_sysid,
                                  uint8_t requester_compid,
                                  struct pm_emit *out);
-void emit_route_info(struct payload_manager *pm,
+void pm_emit_route_info(struct payload_manager *pm,
                      const struct pm_selector_tuple *sel,
                      uint64_t now_usec, uint8_t renewed_mask,
                      uint8_t requester_sysid, uint8_t requester_compid,
                      struct pm_emit *out);
-void emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
+void pm_emit_scheduled_reports(struct payload_manager *pm, uint64_t now_usec,
                             uint8_t renewed_mask, struct pm_emit *out);
-void handle_command_int(const struct payload_manager *pm,
+void pm_handle_command_int(const struct payload_manager *pm,
                         const mavlink_message_t *msg, struct pm_emit *out);
-void handle_command_long(struct payload_manager *pm,
+void pm_handle_command_long(struct payload_manager *pm,
                          const mavlink_message_t *msg, uint64_t now_usec,
                          struct pm_emit *out);
-bool pass_rule_schedules_record(const struct payload_manager *pm,
+bool pm_pass_rule_schedules_record(const struct payload_manager *pm,
                                 uint16_t function_id,
                                 uint16_t record_id);
 void pm_run_capacity(struct payload_manager *pm, uint64_t now_usec,
                      struct pm_emit *out);
-bool selector_matches(uint16_t selector, uint16_t id);
+bool pm_selector_matches(uint16_t selector, uint16_t id);
 
 /* ---- pm_operations.c ---- */
-void emit_operation_status(const struct payload_manager *pm,
+void pm_emit_operation_status(const struct payload_manager *pm,
                            const struct pm_operation_record *rec,
                            uint8_t target_sys, uint8_t target_comp,
                            uint64_t now_usec, uint64_t cancel_time_usec,
                            uint8_t stage, uint16_t result,
                            struct pm_emit *out);
-void handle_operation_cancel(struct payload_manager *pm,
+void pm_handle_operation_cancel(struct payload_manager *pm,
                              const mavlink_message_t *msg, uint64_t now_usec,
                              struct pm_emit *out);
-void handle_operation_request(struct payload_manager *pm,
+void pm_handle_operation_request(struct payload_manager *pm,
                               const mavlink_message_t *msg,
                               uint64_t now_usec, struct pm_emit *out);
 uint8_t pm_advance_activations(struct payload_manager *pm, uint64_t now_usec,
                                struct pm_emit *out);
 
 /* ---- pm_catalogue.c ---- */
-void build_catalogue_document(struct payload_manager *pm);
-void build_events_document(struct payload_manager *pm);
-void build_general_metadata(struct payload_manager *pm);
-void emit_catalogue_status(struct payload_manager *pm,
+void pm_build_catalogue_document(struct payload_manager *pm);
+void pm_build_events_document(struct payload_manager *pm);
+void pm_build_general_metadata(struct payload_manager *pm);
+void pm_emit_catalogue_status(struct payload_manager *pm,
                            uint64_t now_usec, uint8_t requester_sysid,
                            uint8_t requester_compid, struct pm_emit *out);
-void handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
+void pm_handle_ftp(struct payload_manager *pm, const mavlink_message_t *msg,
                 struct pm_emit *out);
 
 /* ---- pm_events.c ---- */
-void emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
+void pm_emit_bound_event(struct payload_manager *pm, uint8_t fn_index,
                       uint16_t event_id, uint8_t log_levels,
                       uint64_t now_usec, struct pm_emit *out);
-void emit_current_event_sequence(struct payload_manager *pm,
+void pm_emit_current_event_sequence(struct payload_manager *pm,
                                  uint64_t now_usec, struct pm_emit *out);
-void handle_request_event(struct payload_manager *pm,
+void pm_handle_request_event(struct payload_manager *pm,
                           const mavlink_message_t *msg,
                           struct pm_emit *out);
 bool pm_row_sends_events(const struct payload_manager *pm);
