@@ -62,7 +62,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 GEN_ROOT = os.path.join(REPO, "deps", "generated", "include")
 TABLE_SRC = os.path.join(REPO, "payload_manager_firmware", "lib",
-                         "payload_manager", "payload_manager.c")
+                         "payload_manager", "pm_tables.c")
 
 
 # ---- message ids and crc_extra, resolved by scanning the generated headers ----
@@ -536,7 +536,7 @@ def _fields_of(text):
 def load_row(row="dropper"):
     """The row's own numbers, so a capture asserts against the configured data.
 
-    Reads pm_config_<row> in lib/payload_manager/payload_manager.c: the
+    Reads pm_config_<row> in lib/payload_manager/pm_tables.c: the
     payload-level fields and one dict per Function entry. Nothing here changes
     the firmware; when the row moves, the expectation in the run script moves.
     """
