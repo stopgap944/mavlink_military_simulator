@@ -237,6 +237,65 @@ static void test_signed_inbound_is_answered_when_switch_is_on(void)
     teardown();
 }
 
+/* --- Every unit that packs signs, not just the core's ---
+ *
+ * The signing state is per translation unit, so a pm_<file>_wire_channel()
+ * call that payload_manager_init stops making leaves that one file's frames
+ * unsigned while every other frame still verifies. The guard is therefore
+ * every frame in the emit set, never one message picked by id — and one
+ * message per emitting unit has to be named as due, or a unit that emits
+ * nothing passes the loop without signing anything. */
+static void check_every_frame_signed(const struct pm_emit *out)
+{
+    for (uint8_t i = 0; i < out->count; i++) {
+        CHECK(is_signed(&out->msgs[i]));
+    }
+}
+
+static void test_every_unit_that_packs_signs_its_frames(void)
+{
+    struct pm_emit out;
+    pm_setup_signing(true);
+
+    mavlink_signing_t peer;
+    memset(&peer, 0, sizeof(peer));
+    memcpy(peer.secret_key, pm.signing.secret_key, sizeof(peer.secret_key));
+    peer.flags = MAVLINK_SIGNING_FLAG_SIGN_OUTGOING;
+
+    /* payload_manager.c's heartbeat and pm_events.c's sequence broadcast. */
+    payload_manager_tick(&pm, 4000000ULL, &out);
+    check_every_frame_signed(&out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_HEARTBEAT) == 1);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_CURRENT_EVENT_SEQUENCE) == 1);
+
+    /* pm_reports.c's record and pm_streaming.c's answer to the command. */
+    peer.timestamp = 5000000ULL;
+    inject_signed_command_long(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_PAYLOAD_INFO,
+                               &peer, 5000000ULL, &out);
+    check_every_frame_signed(&out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_INFO) == 2);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_COMMAND_ACK) == 1);
+
+    /* pm_catalogue.c's served-document status. */
+    peer.timestamp = 6000000ULL;
+    inject_signed_command_long(MAV_CMD_REQUEST_MESSAGE,
+                               MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS,
+                               &peer, 6000000ULL, &out);
+    check_every_frame_signed(&out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_CATALOGUE_STATUS) == 1);
+
+    /* pm_operations.c's answer to an operation request, packed on this unit's
+     * channel by the shared injector: sign it with the peer here. */
+    peer.timestamp = 7000000ULL;
+    mavlink_signing_t *saved = comm0()->signing;
+    comm0()->signing = &peer;
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 1, 77, 7000000ULL, &out);
+    comm0()->signing = saved;
+    check_every_frame_signed(&out);
+    CHECK(emit_count(&out, MAVLINK_MSG_ID_PAYLOAD_OPERATION_STATUS) == 1);
+    teardown();
+}
+
 static void test_setup_signing_is_the_drop_rules_exception(void)
 {
     pm_setup_signing(true);
@@ -402,6 +461,7 @@ int main(void)
     test_enabling_signs_outbound_and_the_peer_can_verify();
     test_unsigned_inbound_is_dropped_when_switch_is_on();
     test_signed_inbound_is_answered_when_switch_is_on();
+    test_every_unit_that_packs_signs_its_frames();
     test_setup_signing_is_the_drop_rules_exception();
     test_signing_timestamp_shares_the_report_clock();
     test_wire_timestamps_never_repeat_within_one_clock();
