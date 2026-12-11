@@ -384,9 +384,10 @@ device now, with our numbers:
   (*Wildcard Query Too Large*) narrows a one-shot `MAV_CMD_REQUEST_MESSAGE`; the stream-rule page
   (*Stream Limits*) prescribes no recovery for a refused install at all. The bench client takes the
   refusal literally: it installs every rule with `payload_id`, `function_id` and `record` all `0`,
-  has no key naming a narrower rule, and pressing the same key again repeats the identical wildcard
-  and gets the identical answer. The operator is the narrowing agent — they stop asking for a kind
-  the row cannot take, and cycle the state rate (`r`) down until the schedule fits. Narrowing is on
+  has no key naming a narrower rule, and pressing the same panel key again repeats the identical
+  wildcard and gets the identical answer (`r` is the exception: its refusals advance the state rate
+  ladder). The operator is the narrowing agent — they stop asking for a kind the row cannot take,
+  and cycle the state rate (`r`) down until the schedule fits. Narrowing is on
   the wire if you want it, and cheap: one Function charges 4 fps where the record-keyed wildcard
   charges 16. Only do not fall back to one rule per Function on the lean row — the dropper's three
   Functions still charge 12 fps against its 6 fps budget, because the wildcard record level pads to
