@@ -10,27 +10,32 @@ import unittest
 from bench_client import modes
 from bench_client.clock import SteppedClock
 from bench_client.transport import FakeLink
-from wiretest import (from_device, heartbeat, payload_info, timesync_reply)
+from wiretest import (DEV_COMP, DEV_SYS, from_device, heartbeat, payload_info,
+                      timesync_reply)
 
 
-def clocked_inbound(replies, target):
+def clocked_inbound(replies, target, source=None):
     """A board that greets, advertises one Function, then answers the clock
-    burst."""
+    burst; source overrides the sys/comp that sends the answers.
+    """
+    sender = source or (DEV_SYS, DEV_COMP)
     inbound = [from_device(heartbeat()), None,
                from_device(payload_info(payload_id=12, function_id=1,
                                         function_label=b"release")), None]
     for marker, device_usec in replies:
         inbound.append(from_device(timesync_reply(marker, device_usec,
-                                                 target=target)))
+                                                 target=target),
+                                   sys_id=sender[0], comp_id=sender[1]))
     return inbound
 
 
 def startup_run(replies=((1, 6_000_000), (2, 6_001_000)), target=None,
-                inbound=None):
+                source=None, inbound=None):
     """replies are the marker each answer echoes - a burst marker this Client
     really asked for, or some other number - and the device clock it carries.
     """
-    frames = clocked_inbound(replies, target) if inbound is None else inbound
+    frames = (clocked_inbound(replies, target, source) if inbound is None
+              else inbound)
     with tempfile.TemporaryDirectory() as run_dir:
         out = io.StringIO()
         clock = SteppedClock(start=0, step=0)
@@ -71,6 +76,14 @@ class AStartupRunThatDoesNotHold(unittest.TestCase):
         self.assertNotEqual(result.exit_status, 0)
         self.assertIn("startup assertion clock-target: FAILED", out)
         self.assertIn("sys 9 comp 9", out)
+
+    def test_a_reply_from_another_component_fails_the_clock_echo(self):
+        # A foreign component answering the probe from its own clock carries
+        # the same mirrored ts1; its estimate is not the device's (#125).
+        result, out = startup_run(replies=((1, 6_000_000),), source=(3, 17))
+        self.assertNotEqual(result.exit_status, 0)
+        self.assertIn("startup assertion clock-echo: FAILED", out)
+        self.assertIn("sys 3 comp 17", out)
 
     def test_a_reply_that_asks_instead_of_answering_fails_the_clock_echo(self):
         result, out = startup_run(replies=((0, 6_000_000),))
