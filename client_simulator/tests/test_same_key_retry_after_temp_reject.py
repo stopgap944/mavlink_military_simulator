@@ -82,6 +82,17 @@ class SameKeyRetry(unittest.TestCase):
                                            ("T", "T"))
         self.assertIn("acknowledgement ACTIVATE request 1: COMPLETED", out)
 
+    def test_a_third_press_with_the_resend_unanswered_takes_a_new_key(self):
+        # The refusal was answered once, its resend not at all: the newest
+        # request on the wire is the unanswered one, so the third press is a
+        # new request under a new key, not a second reuse of the refused
+        # request's key - scanning back over the open resend would put two
+        # live requests on the wire under one key.
+        result, _ = run_after_rejection([temp_rejected()], ("T", "T", "T"))
+        requests = operation_requests(result)
+        self.assertEqual([request.request_id for request in requests],
+                         [1, 1, 2])
+
     def test_a_press_of_another_operation_after_a_rejection_is_a_new_key(self):
         result, _ = run_after_rejection([temp_rejected()], ("T", "A"))
         requests = operation_requests(result)
