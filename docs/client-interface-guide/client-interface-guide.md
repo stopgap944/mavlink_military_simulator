@@ -539,7 +539,7 @@ sent either.
 The map of all forty-five upstream diagrams against this device is §19 of the contract, kept
 there rather than copied here. For this device's own exchanges rather than the upstream pictures,
 `docs/communication-patterns/` (start at `index.html`) draws every pattern between a Client and a Payload
-Manager over eighteen short pages: the four request shapes, what the device sends unasked, the correlation
+Manager over seventeen pattern pages behind an index: the four request shapes, what the device sends unasked, the correlation
 key each one hangs on, the requests that are answered with nothing, then one message at a time - which
 fields and which enums it carries - and how any of it was shown on the wire. What a client needs out of it:
 
