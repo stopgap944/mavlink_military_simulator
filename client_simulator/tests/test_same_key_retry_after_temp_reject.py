@@ -3,9 +3,10 @@ under the same key, as the protocol's one exception to the new-key retry
 requires (generic_payload, Request Resent After No Room): the answer leaves
 the outcome unknown, and a key the device already recorded answers from its
 record instead of running the action twice. A press that changes anything
-still takes a new key - including a refusal whose own status names a newer
-epoch, which the row adopts, so the re-press names a different Instance
-than the refused request did.
+still takes a new key - including a refusal whose own status names an
+epoch other than the row's, which the row adopts (a reflashed board
+restarts at 1), so the re-press names a different Instance than the
+refused request did.
 """
 import io
 import tempfile
@@ -118,10 +119,11 @@ class SameKeyRetry(unittest.TestCase):
 
     def test_a_rejection_whose_status_adopts_a_new_epoch_takes_a_new_key(self):
         # The two PRs' interaction: the refusal's own status names an epoch
-        # newer than the row's, the row adopts it, and the re-press names
-        # that adopted epoch - a different Instance, so not the identical
-        # request, so a new key (generic_payload, Repeated Requests and
-        # Records: only the identical request goes back under the same key).
+        # other than the row's - a reflashed board restarts at 1 - the row
+        # adopts it, and the re-press names that adopted epoch - a different
+        # Instance, so not the identical request, so a new key
+        # (generic_payload, Repeated Requests and Records: only the
+        # identical request goes back under the same key).
         moved = from_device(operation_status(
             request_id=1,
             stage=mav.PAYLOAD_OPERATION_STAGE_REJECTED,

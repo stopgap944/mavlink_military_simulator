@@ -566,8 +566,10 @@ What the Client does take from every status answering a request it sent is `curr
 the Function row adopts it — whatever its value, 0 adopting nothing — so the press after a
 `STALE_INSTANCE` refusal names the live Instance without waiting for the sweep (contract §12's
 saving), and the rejected request is still not carried over to it: the refusal executes nothing
-(§11), so the operator decides again on the rebuilt view. This is a deliberate reading, not an
-oversight; a maintainer restoring the probe should first name what the sweep misses.
+(§11), so the operator decides again on the rebuilt view. Once the row adopts, the rejected request
+is no longer the identical request, so a re-press of it takes a new `request_id`: the same-key
+resend (§6) is only for a refusal whose status leaves the epoch where it was. This is a deliberate
+reading, not an oversight; a maintainer restoring the probe should first name what the sweep misses.
 
 ## 14. Diagrams, for a client
 
