@@ -25,6 +25,12 @@ budget could never take either. At one second the function-keyed kinds
 charge four and install on every shipped row; the record-keyed kinds
 charge sixteen and stay refused on the lean row, the guide's own outcome -
 "Stream Limits" refuses a 50 ms all-records MEASUREMENT wildcard too.
+
+A refusal is repeated, not narrowed: no key installs a rule naming a
+Function, so the operator is the narrowing agent. The protocol's
+narrowing sentence ("Incomplete Exchanges") narrows a one-shot query,
+not a rule; the reading is recorded in the contract's §10 and guide
+§8 (issue #126).
 """
 from collections import namedtuple
 

@@ -379,6 +379,19 @@ device now, with our numbers:
   `TEMPORARILY_REJECTED` and **changes nothing**: the rules you had already installed stay, and
   the refused one schedules nothing. A full eight-entry rule table refuses the same way instead
   of quietly evicting an entry you installed earlier.
+- **A refused Stream rule is an answer, not a retry.** The protocol page asks a Client to narrow a
+  wildcard that came back `TEMPORARILY_REJECTED` (*Incomplete Exchanges*), and its worked example
+  (*Wildcard Query Too Large*) narrows a one-shot `MAV_CMD_REQUEST_MESSAGE`; the stream-rule page
+  (*Stream Limits*) prescribes no recovery for a refused install at all. The bench client takes the
+  refusal literally: it installs every rule with `payload_id`, `function_id` and `record` all `0`,
+  has no key naming a narrower rule, and pressing the same panel key again repeats the identical
+  wildcard and gets the identical answer (`r` is the exception: its refusals advance the state rate
+  ladder). The operator is the narrowing agent — they stop asking for a kind the row cannot take,
+  and cycle the state rate (`r`) down until the schedule fits. Narrowing is on
+  the wire if you want it, and cheap: one Function charges 4 fps where the record-keyed wildcard
+  charges 16. Only do not fall back to one rule per Function on the lean row — the dropper's three
+  Functions still charge 12 fps against its 6 fps budget, because the wildcard record level pads to
+  four records either way, so that fallback is refused again where refusal is routine.
 - A rule is suspended whole when the schedule stops fitting, and resumes only when its whole
   reservation fits again. Each suspension and each resumption sends a `STATUSTEXT` — `WARNING`
   for suspended, `INFO` for resumed — at most one per second, so watch for it rather than
@@ -721,3 +734,6 @@ those rows, so a key added to the map means a line added here too.
     board's, and a requester key carrying a 0 — in `requester_system_id`,
     `requester_component_id` or `session_id` — gets no status because none could be matched
     to it, so a client that sends component 0 asks inaudibly.
+18. Read a refused wildcard Stream rule as arithmetic that will not change: repeating it repeats
+    the same answer. The bench client never narrows one — no key installs a rule for one
+    Function — so the operator narrows by choosing which kinds the row is asked for at all (§8).
