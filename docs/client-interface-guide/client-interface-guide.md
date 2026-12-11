@@ -532,6 +532,20 @@ named in the contract, not carried on the wire — recognise them from the docum
 `EXTENDED_SYS_STATE`, which `<svg>/44-recovery-parachute-through-two-flights.svg` leans on, is not
 sent either.
 
+**No `NONE` probe from the bench client, either.** The protocol has a Client that sends requests
+probe an uncertain Instance epoch with a `NONE` request whose refusal names the current epoch
+(contract §7, checklist item 15). The bench client never sends one: re-discovery answers the same
+question — a moved `instance_epoch`, a restarted `report_sequence` or an unseen Payload in a
+`PAYLOAD_STATE` or `PAYLOAD_INFO` rebuilds the catalogue on its own, and the `d` key asks for the
+sweep when nothing is streaming. The sweep costs a full `PAYLOAD_INFO` round where the probe costs
+one request, and it refreshes the rows a probe would leave stale, which is why the bench takes it.
+What the Client does take from every status answering a request it sent is `current_instance_epoch`:
+the Function row adopts it — whatever its value, 0 adopting nothing — so the press after a
+`STALE_INSTANCE` refusal names the live Instance without waiting for the sweep (contract §12's
+saving), and the rejected request is still not carried over to it: the refusal executes nothing
+(§11), so the operator decides again on the rebuilt view. This is a deliberate reading, not an
+oversight; a maintainer restoring the probe should first name what the sweep misses.
+
 ## 14. Diagrams, for a client
 
 The map of all forty-five upstream diagrams against this device is §19 of the contract, kept
@@ -697,7 +711,7 @@ those rows, so a key added to the map means a line added here too.
 14. Measure the rate you get, not the rate you installed: the board's 100 ms poll caps one
     Function at about 10 Hz.
 15. Read the probe as `REJECTED` + `UNSUPPORTED` and take `current_instance_epoch` from it — not
-    success or failure.
+    success or failure. The bench client itself never probes; it re-discovers (§13).
 16. Watch for the capacity `STATUSTEXT` (`WARNING` when a rule is suspended, `INFO` when it
     resumes) rather than inferring capacity pressure from gaps in a stream.
 17. Name a target that exists. A request with `payload_id` or `function_id` 0, or naming a
