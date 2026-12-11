@@ -663,11 +663,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                  "%s %s payload %d function %d epoch %d request %d"
                  % ("resend" if retry else "send", operation, payload_id,
                     row[1], epoch, exchange.request_id))
+        basis, stamp = clock_sync.stamp_request(
+            exchange.command_usec, stop=operation in ops.STOPS)
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,
-            clock_sync.stamp_request(exchange.command_usec),
-            session_id=exchange.session_id), key=key)
+            stamp, session_id=exchange.session_id, time_basis=basis), key=key)
         controls.remember_operation(row, operation)
 
     def press_deliberate(key, kind):
@@ -693,10 +694,12 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                  "send CANCEL payload %d function %d request %d"
                  % (exchange.payload_id, exchange.function_id,
                     exchange.request_id))
+        # A cancel keeps the instance-monotonic basis whatever the estimate
+        # looks like: UNKNOWN is invalid on a cancel.
+        _, stamp = clock_sync.stamp_request(clock())
         send(ops.operation_cancel(exchange.request_id, exchange.payload_id,
                                   exchange.function_id, target(), requester,
-                                  clock_sync.stamp_request(clock()),
-                                  exchange.session_id), key=key)
+                                  stamp, exchange.session_id), key=key)
 
     # The clock burst goes out before the operator can press anything, so the
     # run holds an offset with its bound before its first operation. Its

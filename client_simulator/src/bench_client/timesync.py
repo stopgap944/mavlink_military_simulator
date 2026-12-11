@@ -158,23 +158,34 @@ class Timesync:
             return True
         return now_usec - self._last_request_usec >= self.interval_usec
 
-    def stamp_request(self, host_usec):
-        """One outbound request_time_usec on the instance-monotonic basis.
+    def stamp_request(self, host_usec, stop=False):
+        """The outbound (time_basis, request_time_usec) pair for one request
+        or cancel.
 
-        The dialect defines that basis for a request as the payload
-        manager's clock, which the requester sets from its TIMESYNC
-        estimate of that clock, less the estimate's uncertainty - so the
-        stamp is the host time carried over by the offset with the bound
-        taken off. A session with no estimate yet has nothing to convert
-        by and sends the host value as it always did.
+        The dialect defines the instance-monotonic basis for a request as
+        the payload manager's clock, which the requester sets from its
+        TIMESYNC estimate of that clock, less the estimate's uncertainty -
+        so the stamp is the host time carried over by the offset with the
+        bound, grown by the drift allowance since the exchange, taken off.
+
+        With no estimate yet a stop (a generic DISARM or DEACTIVATE) goes
+        out on the UNKNOWN basis with request_time_usec 0 - the pair the
+        dialect and the protocol's own diagram name for a requester with no
+        clock, and what the library spec obliges: "a stop is stamped on the
+        UNKNOWN basis". Any other request has nothing to convert by and
+        sends the host value as it always did; UNKNOWN is invalid on a
+        cancel, and this Client has no trusted UTC to offer instead.
 
         Firmware issue #31 leaves EXPIRED unenforced on this device, so
         the corrected stamp changes the field, not yet the bench's answer.
         """
         if self.estimate is None:
-            return host_usec
-        return int(self.estimate.host_to_device(host_usec)
-                   - self.estimate.bound_usec)
+            if stop:
+                return mav.PAYLOAD_TIME_BASIS_UNKNOWN, 0
+            return mav.PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC, host_usec
+        return (mav.PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC,
+                int(self.estimate.host_to_device(host_usec)
+                    - self.estimate.uncertainty_at(host_usec)))
 
     def estimate_row(self):
         """The current estimate as a metrics row: offset, bound, and the round
