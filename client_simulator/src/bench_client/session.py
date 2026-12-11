@@ -165,11 +165,15 @@ def announce(log, interface, line):
     interface.note_log(line)
 
 
-def report_status(log, interface, exchanges, msg, requester, clock):
+def report_status(log, interface, exchanges, catalogue, msg, requester, clock):
     """Correlate one PAYLOAD_OPERATION_STATUS to the request it answers, time
-    it on the host clock, print it, and hand the line to the exchange log.
+    it on the host clock, adopt the Instance epoch it names, print it, and
+    hand the line to the exchange log.
     A status naming another requester, or a request this Client never sent,
-    is recorded and left alone.
+    is recorded and left alone - adoption is only for a status answering a
+    request this Client sent, and a status carrying epoch 0 adopts nothing
+    (the client guide's section 13 records the reading, with the probe half
+    of the same clause answered by re-discovery).
 
     The acknowledgement and the stage reports are printed as two different
     things on purpose: the first status under a key is the acknowledgement the
@@ -213,6 +217,14 @@ def report_status(log, interface, exchanges, msg, requester, clock):
                 "%s" % (heading, note.stage, _ms(note.since_prev_usec),
                         note.previous_stage))
     announce(log, interface, line)
+    row = catalogue.rows.get((msg.payload_id, msg.function_id))
+    if row is not None and msg.current_instance_epoch \
+            and row.instance_epoch != msg.current_instance_epoch:
+        log.write("payload %d function %d epoch %s -> %d adopted from the "
+                  "status answering request %d - the next press names it\n"
+                  % (msg.payload_id, msg.function_id, row.instance_epoch,
+                     msg.current_instance_epoch, exchange.request_id))
+        row.instance_epoch = msg.current_instance_epoch
 
 
 def run(link, keys=(), clock=None, out=None, run_dir=None,
@@ -352,7 +364,8 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
                 log.write(describe_estimate(clock_sync.estimate))
                 recorder.metric(clock_sync.estimate_row())
         elif kind == "PAYLOAD_OPERATION_STATUS":
-            report_status(log, interface, exchanges, msg, requester, clock)
+            report_status(log, interface, exchanges, catalogue, msg,
+                          requester, clock)
         elif kind == "COMMAND_ACK":
             item = pending.take(msg.command)
             if item is not None:
