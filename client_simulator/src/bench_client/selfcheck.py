@@ -1,9 +1,9 @@
 """The offline self-check: what `--check` runs with no board attached.
 
-Six areas, each a claim - encode, decode, the discovery ladder, the key map,
+Six areas - encode, decode, the discovery ladder, the key map,
 the clock math and the record format - written in the shape the bench captures
 use: one labelled observation per claim, counted at the end so a run reads as
-"14 claims, 0 failures" rather than as a wall of text.
+one "<n> claims, 0 failures" line rather than as a wall of text.
 
 Nothing here opens a port, so the check runs on a machine with nothing plugged
 in, and in a fresh worktree where the only generated thing present is the
