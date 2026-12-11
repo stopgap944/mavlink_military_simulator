@@ -113,11 +113,11 @@ class Timesync:
 
         It answers rather than asks, it names this Client as its requester,
         its ts1 is a marker still outstanding, and it came from the component
-        that probe addressed - another component may answer the probe from its
-        own clock with the same mirrored ts1, and its estimate is not ours.
-        Anything else belongs to someone
-        else's exchange and is left in the raw record alone, with the reason it
-        was left there kept for the startup run to assert on.
+        that probe addressed: a reply from the wrong component is rejected by
+        source, so a foreign answer mirroring the same ts1 cannot collide
+        with the live probe from the probed component. Anything else belongs
+        to someone else's exchange and is left in the raw record alone, with
+        the reason it was left there kept for the startup run to assert on.
         """
         if msg.tc1 == 0:
             return self._rejected(

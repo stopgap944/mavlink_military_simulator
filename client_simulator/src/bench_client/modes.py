@@ -62,11 +62,13 @@ def drawing(out, clock, interface=None):
 def startup_readings(result):
     """The readings the unattended run asserts rather than prints: that the
     Bench link answered at all, that a clock reply echoed a marker this Client
-    asked, and that the answers it read named it as the requester.
+    asked, that the answers it read named it as the requester, and that they
+    came from the component the probes addressed.
 
     The clock readings are the ones a startup chain cannot leave unasked: a
-    reply that echoes nothing asked, or that names some other requester, means
-    the offset on screen belongs to another Client.
+    reply that echoes nothing asked, that names some other requester, or that
+    comes from some other component means the offset on screen belongs to
+    another Client.
     """
     sync = result.timesync
     if result.silent:
@@ -89,7 +91,15 @@ def startup_readings(result):
         target = ("clock-target", False,
                   sync.rejections.get(sync.TARGET)
                   or "no reply was read as an answer")
-    return [link, echo, target]
+    if sync.answers and sync.SOURCE not in sync.rejections:
+        source = ("clock-source", True,
+                  "%d answers came from the component each probe addressed"
+                  % sync.answers)
+    else:
+        source = ("clock-source", False,
+                  sync.rejections.get(sync.SOURCE)
+                  or "no reply was read as an answer")
+    return [link, echo, target, source]
 
 
 def startup(link, out, clock=None, run_dir=None,

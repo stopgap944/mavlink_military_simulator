@@ -57,6 +57,9 @@ class AStartupRunThatHolds(unittest.TestCase):
     def test_the_requester_assertion_is_reported_as_held(self):
         self.assertIn("startup assertion clock-target: held", self.out)
 
+    def test_the_source_assertion_is_reported_as_held(self):
+        self.assertIn("startup assertion clock-source: held", self.out)
+
     def test_the_run_says_it_completed(self):
         self.assertIn("== startup complete", self.out)
 
@@ -83,6 +86,7 @@ class AStartupRunThatDoesNotHold(unittest.TestCase):
         result, out = startup_run(replies=((1, 6_000_000),), source=(3, 17))
         self.assertNotEqual(result.exit_status, 0)
         self.assertIn("startup assertion clock-echo: FAILED", out)
+        self.assertIn("startup assertion clock-source: FAILED", out)
         self.assertIn("sys 3 comp 17", out)
 
     def test_a_reply_that_asks_instead_of_answering_fails_the_clock_echo(self):
