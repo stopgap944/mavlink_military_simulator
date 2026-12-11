@@ -28,8 +28,8 @@ static const struct gpio_dt_spec arm_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpio
  * object, and decides nothing about the protocol itself. */
 static struct payload_manager pm;
 
-/* The emit collection the core fills is sixteen MAVLink messages — measured
- * at 4657 bytes against this thread's 2048-byte stack. An emit as a plain
+/* The emit collection the core fills is twenty-four MAVLink messages — 6985
+ * bytes measured against this thread's 2048-byte stack. An emit as a plain
  * local overflowed the mav thread and faulted before USB enumeration, which
  * is why it lives in static storage below: the assertion pins that
  * relationship so a change to PM_MAX_EMIT, the message size or the stack

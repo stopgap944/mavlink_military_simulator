@@ -106,7 +106,7 @@ _Avoid_: setting, profile option, submode
 **Inhibit record**:
 One named reason a Payload is holding, reported with its own `inhibit_id` and reason, on an axis
 independent of activation state, availability, health and data quality. This device names three:
-the Safe separation timer, link loss, and the injected fault.
+the Safe separation timer, link loss, and — bench persona only (ADR-0009) — the injected fault.
 _Avoid_: interlock, block, inhibition (that word names the axis, not the record)
 
 **Safe separation timer**:

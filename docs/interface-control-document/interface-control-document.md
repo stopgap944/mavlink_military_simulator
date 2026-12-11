@@ -594,7 +594,7 @@ rides, so the stage is named with it:
 | `NOT_IN_CONTROL` | `REJECTED` | Refused at step 5, once the manager has received a system-manager `CONTROL_STATUS` naming a controlling GCS (§7, §14): the requesting system is not `gcs_main` (nor a `gcs_secondary` member for a non-special request), and the request is not exempt. A stop (generic or by an action), a cancel, a profile property read, and a request from a component of the manager's own system are never refused for control, and a special controlled operation — an arm or activate, generic or by an action, or a protective `DISARM`/`DEACTIVATE`, generic or by an action — is refused from any system but `gcs_main`. Never reported while no `CONTROL_STATUS` has been received, so a bench that sends none never sees it. |
 | `INHIBITED` | `REJECTED` | An active or indeterminate inhibit record holds the operation — arming inside the Safe separation window or under link loss — or the fault gate is raised. |
 | `WRONG_STATE` | `REJECTED` | An Activation precondition: the Function is not armed, or the pool has spent it. And the answer *Lifecycle Preconditions* gives an action where the generic repeat of a reached state would complete: an action that arms a Function not `DISARMED`, or an action that activates one already `ACTIVE`. |
-| `UNSUPPORTED` | `REJECTED` | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound — a profile action in flight included, no shipped row declaring one. A resolved `PROFILE` action whose effect the Function does not advertise answers this too, exactly as the generic operation it mirrors would. |
+| `UNSUPPORTED` | `REJECTED`, and the run's current stage for the named cancel | A generic operation the addressed Function does not advertise; the probe (`operation = NONE`); a cancel naming a run whose Function declares no cancellation bound — a profile action in flight included, no shipped row declaring one — which answers with the target's current stage, as the enum entry says. A resolved `PROFILE` action whose effect the Function does not advertise answers this too, exactly as the generic operation it mirrors would. |
 | `UNKNOWN_ACTION` | `REJECTED` | The generic step-6 answer for an operation carrying a nonzero `profile_version`, `action_id`, `property_id` or `binding_id` — a generic operation needs only `operation`, its profile fields zero (issue #48) — and the `PROFILE` answers of steps 6 and 11: a request whose shape is wrong (both or neither of `action_id` and `property_id`, or `binding_id` 0), and one whose action, property or binding no bound profile declares — including an id of the wrong kind, a binding the matched item does not carry or whose role does not fit (a write on the read-only string), and any `PROFILE` request to a Function with no profile bound. Before issue #36 every `PROFILE` request answered `UNSUPPORTED` here; that blanket refusal is gone. |
 | `INVALID_INPUT` | `REJECTED` | The generic step-6 answer for a nonzero `input_len` — a generic operation carries no input, and even `{}` is two bytes (issue #48) — and the `PROFILE` answers of steps 6 and 12: `input_len` past the 64-byte field, and input that is not the RFC 8785 serialisation of a value the declared schema accepts — a malformed or out-of-range integer write, or input carried for an action that declares no `inputSchema`. No side effect: the next read shows the old value. |
 | `OUTPUT_TOO_LARGE` | `COMPLETED` | A profile read whose value validated but whose canonical form does not fit the 64-byte `output` field — reading the bomb's factory-programmed string is the reachable case. `output` is not defined; the value is not truncated onto the wire. |
@@ -816,8 +816,8 @@ out whether a behaviour is a bug, a choice, or a rule.
   as `zephyr,settings-partition`, with ZMS as the settings backend over the flash map. The
   persisted value is `pm/instance_epoch`, a `uint64_t`. The battery-backed register on the
   processor survives a warm reset but not a power cycle, so it is a cache and not the answer.
-  Teensy 4.1 and the Nucleo have nothing carved and no settings backend as configured: they pass
-  no persist hook, so their epoch lives in memory and is lost on a power cycle.
+  Teensy 4.1 and the Nucleo have nothing carved and no settings backend as configured: their
+  persist hook stores nothing, so their epoch lives in memory and is lost on a power cycle.
 - Two restart modes exist. The default is a real device reboot (`sys_reboot`), which drops the
   bench link and forces the host to re-enumerate — the failure mode an integrator meets first.
   `CONFIG_PGM_RESTART_INSTANCE_ONLY` restarts the device-side Instance only, keeping the
@@ -884,9 +884,9 @@ passing through the payload manager seam.
 
 - **`STATUSTEXT` is now emitted.** It is the manager's one unsolicited standard message: sent with
   no request behind it, when a Stream rule is suspended for capacity, with severity `WARNING`,
-  and when a rule resumes, with severity `INFO`, at most one per second so a rule flapping
-  across the budget boundary "cannot flood the link that is already short of capacity"
-  (*Querying and Streaming Reports*). Nothing else sends it.
+  and when a rule resumes, with severity `INFO`, at most one per second — the page's own rate
+  limit for the announcement: "the _Payload Manager_ sends a rate-limited `STATUSTEXT` when a
+  rule is suspended or resumed" (*Querying and Streaming Reports*). Nothing else sends it.
 - **`CANCELLING` now appears**, while a cancellation the manager accepted is still being decided
   (§7).
 - **`ACCEPTED` and `EXECUTING` now appear** whenever the addressed Function has a non-zero
@@ -964,8 +964,9 @@ ids with their identity arguments; the general file lists it under
 `COMP_METADATA_TYPE_EVENTS` (4) beside the catalogue; and the catalogue's profile block
 gains `eventScope` and the `events` list of `eventId`/`bindingId` pairs. The bomb row's
 catalogue document grew from 854 bytes to 966, both as actually served, and its burst is
-six frames where it was five. The bench Client can download the three documents and ask for
-missed events today; making it consume events on arrival is follow-on work.
+six frames where it was five. The bench Client does neither the download nor the event
+ask today — it opens no File Transfer session and sends no `REQUEST_EVENT` — so fetching
+the documents and consuming events on arrival are both follow-on work.
 
 ### Accepted inbound
 
@@ -1025,7 +1026,7 @@ is the latitude register in §10, and none of it needs repairing.
 | Deviation | Reason |
 | --- | --- |
 | No ESAD-specific message is put on the bench link at all, and none is relocated to a debug link. | The drone speaks one uniform protocol to any payload, while the arming hardware below the Payload's own boundary keeps a comms spec its manufacturers will not replace. A capture of the connector is therefore a true record of what a drone would see. This board has one UART and routes nothing to a debug link, so the ESAD detail is absent rather than relocated. |
-| The `ESAD_LOCAL_REQUEST_EXECUTE` (2) arming request value is dropped, not translated. | It was never part of the upstream `MAVLINK_M_ESAD_ARMING_REQUEST` enum, which defines only DISARM and ARM. It was this project's invented third value for "fire, as distinct from arm", and the generic model already says it: `PAYLOAD_OPERATION_ACTIVATE`. |
+| The `ESAD_LOCAL_REQUEST_EXECUTE` (2) arming request value is dropped, not translated. | It was never part of the upstream `MAVLINK_M_ESAD_ARMING_REQUEST` enum, which defines only `NONE` (0), `ARM` (15) and `DISARM` (51). It was this project's invented third value for "fire, as distinct from arm", and the generic model already says it: `PAYLOAD_OPERATION_ACTIVATE`. |
 | Signing is off by default, though the dialect mandates signing for the link. | The dialect explicitly names a bench or simulation as a setup without authentication. Key distribution is out of scope: there is no well-known bench key and no standard assignment mechanism, so requiring signing today would need a secret no mechanism can deliver. |
 | The served catalogue is a minimum document, and the File Transfer server a read-only subset of it. | Issue #35 ends the ADR-0005 deferral in its smallest complete form: two generated documents, the read-side opcodes only, one open read session, paths matched on their final segment. The catalogue carries no `prevents` list, no cancel-response declaration and no definition manifest, so the §10 gate, the §7 cancellation declaration and the all-zero digest stand as before; adding those fields later is a document change, not a protocol change. The Client follows the documented fallback of using `PAYLOAD_INFO` until it fetches the document. |
 | The bomb's Functions are typed `VENDOR_DEFINED` rather than the standard `ELECTRONIC_SAFE_AND_ARM`. | The generic protocol's own text pins the safe-and-arm function type to single-use activation and ties its disarm path to the ESAD messages, which no longer ride the connector. The private keys in §4 carry the meaning instead. |
@@ -1034,7 +1035,7 @@ is the latitude register in §10, and none of it needs repairing.
 | `INHIBIT` and `MEASUREMENT` are filed under the Functions the operator's countdown concerns — both bomb Functions, both firearm Modes, the dropper's `release` — and not under every Function on the row: the dropper's marker-light advertises `MEASUREMENT` but not `INHIBIT`, and its grapple neither. | The operator's countdown needs the record plus its linked remaining-time measurement, which is why those two capabilities appear at all in this branch; this reverses an earlier decision to leave both off. A Function that draws no Unit files no pool report, and one that holds no countdown files no Inhibit record. |
 | `PAYLOAD_OPERATION_STATUS` is the only answer to an operation request; a `COMMAND_ACK` is never sent for one. | The protocol's own correlation rules: operation status carries the Instance, the stage, the result and the preemption fields a `COMMAND_ACK` cannot. |
 | A `PAYLOAD_RESOURCE` pull ignores the record selector of §6: a `resource_id` the Payload does not have still answers its pool. The inhibit and measurement pulls honour it. | Every row here owns one pool with one `resource_id`, so the selector cannot distinguish anything today, and honouring it would only answer nothing where the pool is the true answer. Fix it when a Payload carries more than one pool, not before. Recorded from the hardware capture rather than found in review. |
-| `ARMING` and `INACTIVE` are never reported. | `ARMING` is an arming that takes time, and nothing here simulates one: an accepted `ARM` answers `COMPLETED` with `SUCCESS` and the Function is `ARMED` in the same answer. `INACTIVE` is the resting state of a Function that cannot be armed, and every Function on the shipped rows advertises `ARM`. The rest of the ladder is reported: `DISARMED`, `ARMED`, `ACTIVATING`, `COMPLETED`, and `ACTIVE` and `DEACTIVATING` on the dropper's marker-light, whose `CONTINUOUS` run has a real start and stop interval (§8). On the bomb and firearm rows `ACTIVATING` still lasts one tick, because those rows set `activation_duration_usec` to 0 (§3) — a data choice on the row, not a limit of the core, and any row that wants a longer ladder has only to say so. The renewal duty treats all five live states as live and the heartbeat mirror rule (§2) ranks the full ladder, so a row that reports them needs no rule change. Deliberate; confirm with the owner before any "fix" adds a duration a device does not have. |
+| `ARMING` and `INACTIVE` are never reported — nor is `UNKNOWN`, which the core never emits, because the simulation always knows its activation state. | `ARMING` is an arming that takes time, and nothing here simulates one: an accepted `ARM` answers `COMPLETED` with `SUCCESS` and the Function is `ARMED` in the same answer. `INACTIVE` is the resting state of a Function that cannot be armed, and every Function on the shipped rows advertises `ARM`. The rest of the ladder is reported: `DISARMED`, `ARMED`, `ACTIVATING`, `COMPLETED`, and `ACTIVE` and `DEACTIVATING` on the dropper's marker-light, whose `CONTINUOUS` run has a real start and stop interval (§8). On the bomb and firearm rows `ACTIVATING` still lasts one tick, because those rows set `activation_duration_usec` to 0 (§3) — a data choice on the row, not a limit of the core, and any row that wants a longer ladder has only to say so. The renewal duty treats all five live states as live and the heartbeat mirror rule (§2) ranks the full ladder, so a row that reports them needs no rule change. Deliberate; confirm with the owner before any "fix" adds a duration a device does not have. |
 | `RECEIVED` is the only operation stage never emitted. | The rest of the vocabulary is reachable now: `ACCEPTED` and `EXECUTING` on a Function with a non-zero duration, `FAILED` when a fault or a lost Instance ends a run, `CANCELLING` while a cancellation is undecided (§14). What remains is the reason this row was first written down, and it still binds a Client: on a zero-duration row the first stage of a successful Activation is `EXECUTING`, whose `result` is `UNKNOWN` because the result carries nothing until the stage says so, so **a Client must not wait for `ACCEPTED`**. Distinct from a `COMMAND_ACK` `result=ACCEPTED`, which means a command was accepted. |
 
 ## 16. Payload type selection
@@ -1055,7 +1056,7 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-nine test binaries):
+`make test` (thirty-one test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
   the "selector matches nothing" case; catalogue status with counts, served state and document
@@ -1146,8 +1147,10 @@ of the bench link showing the expected message set.
 - `change_source` and the change requester pair on `PAYLOAD_STATE`, naming the request behind a
   requested change and the Function itself behind a self-activation (`state_change_source`).
 
-**Proven by build**: all three payload types compile for the Teensy 4.0, and the other supported
-boards (Teensy 4.1, Nucleo-F103RB) still compile; the headers regenerate from the pinned
+**Proven by build**: all three payload types compile for the Teensy 4.0, and the other
+supported boards — the README matrix's set of Teensy 4.1, Portenta H7, Feather RP2040,
+Raspberry Pi Pico, Trinket M0 and Nucleo F103RB across their transports — still compile;
+`make matrix` is the sweep that proves it. The headers regenerate from the pinned
 definitions by the one script.
 
 **The rule the boot defect left behind.** The first real-hardware failure was a mav-thread
@@ -1365,7 +1368,8 @@ files are tracked.
 | `<svg>/04-overlapping-streams.svg` | overlapping rules, and the note "one schedule each": the faster rule wins while both are installed, and removing it leaves the wildcard | seam: `stream_rule_resolution` — the shorter rule's visit emits the record and the longer rule holds it back, so one observation, one `report_sequence` |
 | `<svg>/05-removing-a-rule-after-its-target-is-gone.svg` | a rule installs even when its selectors match no Function; removal answers `ACCEPTED` | seam: rule installation and removal by identical entry, `-1` to remove, `0` for default |
 | `<svg>/06-stream-limits.svg` | a rate the budget cannot take refused with `TEMPORARILY_REJECTED` and existing rules unchanged, then a whole rule suspended and resumed, each with its `STATUSTEXT` | seam: `stream_capacity`. `STATUSTEXT` was seen in none of the three post-pass runs either — the over-budget install was refused outright and no schedule went short of capacity — so that half of this row still rests on the seam (§17) |
-| `<svg>/09-wildcard-query-too-large.svg` | a query whose replies would not fit the spare budget inside the reply window refused, sending nothing | seam: `stream_capacity`. On the shipped rows' 200 frame/s budget it needs a nearly full schedule to trip |
+| `<svg>/07-rules-reinstalled-after-a-restart.svg` | a manager restart discards the installed rules; the Client detects the restart from the moved `manager_epoch` on `PAYLOAD_CATALOGUE_STATUS` and reinstalls the rules it needs | seam: `epochs_restart` (the rule table is gone with the core and `manager_epoch` moves only on a real restart, §12) and the Client's `stream_rule_reinstall` — on an epoch move it puts every wanted rule back by identical entry, and on an instance-only restart it reinstalls nothing, because the Manager epoch says the rules survived |
+| `<svg>/09-wildcard-query-too-large.svg` | a query whose replies would not fit the spare budget inside the reply window refused, sending nothing | seam: `stream_capacity`. On the bomb and firearm rows' 200 frame/s budget (6 on the dropper row) it needs a nearly full schedule to trip |
 | `<svg>/11-non-safe-state-kept-current.svg` | the Renewal duty keeping a live Function current, and a suspended rule announcing itself | seam: `payload_manager_renewal` and `stream_capacity`; the renewal cadence itself was captured on the firearm image |
 | `<svg>/14-indefinitely-repeatable-operation.svg` | a Function that repeats without limit and is never spent | seam: `indefinite_never_completes`, on the dropper's `grapple` |
 | `<svg>/15-continuous-operation.svg` | start, `ACTIVE` while it runs, stop, and no resource traffic at all | seam: `continuous_operation`, on the dropper's `marker-light`; the measured 2 s start and 1.5 s stop were captured in run A (§17) |

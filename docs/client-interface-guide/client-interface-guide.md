@@ -80,7 +80,8 @@ The Nucleo's real UART has no such line state, so its link-loss record is simply
 
 **The first read is a burst, not a rate.** Opening the port flushes the device's 1024-byte CDC ring
 buffer at once. Saved drains have come back as **45 heartbeats at once on one capture and 39 on
-another**, because the buffer holds roughly a second's traffic and a heartbeat is 1 Hz. Drain before
+another**: the ring holds roughly forty-five unsigned heartbeat frames, so a full one is some
+forty-five seconds of 1 Hz traffic — the backlog the device built while the host was away. Drain before
 you measure anything periodic, or your 1 Hz heartbeat will look like 40 Hz.
 
 What arrives at the open, from `bench-capture-signing-runA.log` — note the burst is truncated by the
@@ -293,9 +294,9 @@ PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=2 
 PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=2 req=1015090717
 
 duration declared (dropper marker-light, dropper grapple)
-PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=ACCEPTED   result=UNKNOWN      fn=3 req=1015090717
-PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=3 req=1015090717
-PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=3 req=1015090717
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=ACCEPTED   result=UNKNOWN      fn=2 req=65877441
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=EXECUTING  result=UNKNOWN      fn=2 req=65877441
+PAYLOAD_OPERATION_STATUS  op=ACTIVATE stage=COMPLETED result=SUCCESS       fn=2 req=65877441
 ```
 
 The second block was captured in the post-pass dropper run (§15;
@@ -384,7 +385,8 @@ device now, with our numbers:
   emitted once per period with one `report_sequence`. A wildcard plus a single-Function rule no
   longer doubles the rate, and a rule fully shadowed by a shorter one over the same records
   schedules nothing of its own.
-- The Bench link has a periodic budget of 200 frames per second, and a wildcard is charged at an
+- The Bench link's periodic budget is 200 frames per second on the bomb and firearm rows,
+  6 on the dropper row, and a wildcard is charged at an
   inventory of four records of each type. An install the schedule cannot take is refused
   `TEMPORARILY_REJECTED` and **changes nothing**: the rules you had already installed stay, and
   the refused one schedules nothing. A full eight-entry rule table refuses the same way instead
@@ -585,7 +587,7 @@ reading, not an oversight; a maintainer restoring the probe should first name wh
 The map of all forty-five upstream diagrams against this device is §19 of the contract, kept
 there rather than copied here. For this device's own exchanges rather than the upstream pictures,
 `docs/communication-patterns/` (start at `index.html`) draws every pattern between a Client and a Payload
-Manager over eighteen short pages: the four request shapes, what the device sends unasked, the correlation
+Manager over seventeen pattern pages behind an index: the four request shapes, what the device sends unasked, the correlation
 key each one hangs on, the requests that are answered with nothing, then one message at a time - which
 fields and which enums it carries - and how any of it was shown on the wire. What a client needs out of it:
 
@@ -637,7 +639,7 @@ adopt; an epoch-0 request refused `STALE_INSTANCE` and executing nothing; a
 repeat replaying the recorded `COMPLETED` + `SUCCESS` at the recorded time; a
 Function with a declared duration opening `ACCEPTED` → `EXECUTING` →
 `COMPLETED` — the marker-light's 2 s start measured 2.002 s, `ACTIVE` held 3 s
-on renewal duty alone, the 1.5 s stop 1.502 s through `DEACTIVATING` back to
+on renewal duty alone, the 1.5 s stop 1.501 s through `DEACTIVATING` back to
 `ARMED`, no `PAYLOAD_RESOURCE` in the phase — and the `INDEFINITE` grapple
 completing twice without the completed lifecycle state; overlapping rules still
 one copy per interval; `TEMPORARILY_REJECTED` on an over-budget install with the
@@ -673,7 +675,7 @@ DISARM fn 2                                         -> COMPLETED / SUCCESS
 A post-pass counterpart, compressed the same way but with the frame lines
 verbatim from `docs/evidence/payload-protocol-conformance/bench-capture-dropper-runA.log`
 (steps 5c-5f — the marker-light start and stop; the bracketed stamps are host
-arrival, 2.002 s grant-to-completion, 1.502 s EXECUTING-to-COMPLETED stop, `ACTIVE`
+arrival, 2.002 s grant-to-completion, 1.501 s EXECUTING-to-COMPLETED stop, `ACTIVE`
 held between them on renewal duty):
 
 ```
@@ -687,7 +689,7 @@ held between them on renewal duty):
 The reusable harness that produced these lines — `bench_capture.py` and its siblings under
 `docs/evidence/generic-payload-manager/` — is standard library only, hand-parses v2 frames and validates
 every CRC against the generated headers. It is a working reference for the byte-level details this
-guide summarises. The post-pass scripts are `bench_capture_base.py` and its three run scripts under
+guide summarises. The post-pass scripts are `bench_capture_base.py` and its six run scripts under
 `docs/evidence/payload-protocol-conformance/`; they read the durations out of the payload table, so a
 changed duration moves what they expect instead of falsifying the claim.
 

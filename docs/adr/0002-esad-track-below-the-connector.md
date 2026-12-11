@@ -30,9 +30,10 @@ drop below it and become device behaviour:
   became device data in `pm_config.safe_separation_duration_usec`; its
   arming/ignition/pin fields became the activation ladder.
 - `ESAD_LOCAL_REQUEST_EXECUTE` (2) is deleted rather than translated. It was never part
-  of the upstream `MAVLINK_M_ESAD_ARMING_REQUEST` enum, which defines only DISARM and
-  ARM; it was this project's invented third value for "fire, as distinct from arm". The
-  generic model already says it: `PAYLOAD_OPERATION_ACTIVATE`.
+  of the upstream `MAVLINK_M_ESAD_ARMING_REQUEST` enum (pinned commit), which defines only
+  `NONE` (0),
+  `ARM` (15) and `DISARM` (51); it was this project's invented third value for "fire, as
+  distinct from arm". The generic model already says it: `PAYLOAD_OPERATION_ACTIVATE`.
 - The board layer neither assembles nor decodes an ESAD frame. An `ESAD_ARMING` arriving
   inbound is ignored by the core, which is what a legacy frame on the connector should do.
 
