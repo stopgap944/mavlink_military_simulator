@@ -1,31 +1,32 @@
 # Issue tracker: GitHub Issues
 
-Issues are GitHub issues on `stopgap944/teensy_mavlink`. `gh` is authenticated for it. Specs and working
+Issues are GitHub issues on `stopgap944/mavlink_military_simulator`. `gh` is authenticated for it. Specs and working
 notes stay as local markdown under `.scratch/`.
 
 ## Conventions
 
-- **Issue**: one unit of work. Reference it as `stopgap944/teensy_mavlink#12`, or `#12` inside this repo.
+- **Issue**: one unit of work. Reference it as `stopgap944/mavlink_military_simulator#12`, or `#12` inside this repo.
 - **Triage state**: a label. `triage-labels.md` maps the five canonical roles to the label strings, and all
   five exist on this repo. `conformance` marks an issue about the payload protocol's own rules.
 - **Spec**: local, at `.scratch/<feature-slug>/spec.md`. The issue body names that path.
 - **Conversation**: issue comments. A local file's `## Comments` block holds history from before the move.
-- **Local ticket files**: `.scratch/<feature-slug>/issues/<NN>-<slug>.md` are the record of the
-  payload-protocol-conformance pass. Each carries a `Tracked on GitHub as` line under its title pointing at
-  its mirrored issue. New work opens on GitHub.
+- **Local ticket files**: `.scratch/<feature-slug>/issues/<NN>-<slug>.md` were the pre-move record of a
+  pass. The generic-payload-manager and payload-protocol-conformance tickets are now closed on GitHub and
+  their files retired, leaving only active work under `.scratch/`; the bench captures that backed them
+  are under `docs/evidence/`. New work opens on GitHub.
 
 ## When a skill says "publish to the issue tracker"
 
 Create one issue, with exactly one triage label and one type label:
 
-    gh issue create -R stopgap944/teensy_mavlink --title "..." \
+    gh issue create -R stopgap944/mavlink_military_simulator --title "..." \
       --label conformance --label ready-for-agent --body-file - <<'EOF'
     ...
     EOF
 
 ## When a skill says "fetch the relevant ticket"
 
-    gh issue view <n> -R stopgap944/teensy_mavlink --comments
+    gh issue view <n> -R stopgap944/mavlink_military_simulator --comments
 
 An argument that reads as a path is a file: the specs and the pre-move tickets live under `.scratch/`.
 

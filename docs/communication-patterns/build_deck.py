@@ -496,7 +496,7 @@ BODIES["16-method"] = bullets(
     "The bracketed number counts seconds from the start of the capture. The message kind and its decoded "
     "fields follow. A <code>PASS</code> line names the claim and prints the evidence the harness used.",
     "<b>Exit code 0 means the harness saw every labelled claim.</b> Logs, build commands and the failed "
-    "attempts sit in <code>.scratch/payload-protocol-conformance/</code>.",
+    "attempts sit in <code>docs/evidence/payload-protocol-conformance/</code>.",
     "<b>What the bench cannot reach.</b> One CDC path with one Client cannot drive the multi-path and "
     "record-space cases, so the 24 host suites carry those instead.",
 )
@@ -522,7 +522,7 @@ BODIES["17-proven"] = table(
     "refuse both: <code>NaN</code> in a spare parameter, and a reused request id carrying a stale "
     "recorded epoch. The write-up records both with the runs, because they are the reason three green "
     "suites were not enough.",
-    "Full write-up: <code>.scratch/payload-protocol-conformance/bench-capture-conformance.md</code>, "
+    "Full write-up: <code>docs/evidence/payload-protocol-conformance/bench-capture-conformance.md</code>, "
     "including what each failed attempt was actually caused by.",
 )
 

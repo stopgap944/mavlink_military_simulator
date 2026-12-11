@@ -7,7 +7,15 @@ build/
 .cache/
 .claude/
 src.zip
-python_client/*
-!python_client/client_sim.py
+client_simulator/.client_venv/
+client_simulator/docs/
+client_simulator/src/bench_client/mavlink_military.py
 __pycache__/
+*.egg-info/
 deps/generated/
+
+# Operator notes stay local
+docs/notes/
+
+# Per-machine Makefile overrides
+local.mk

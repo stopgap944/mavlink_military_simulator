@@ -1,0 +1,202 @@
+# Application options for the simulated payload.
+
+menu "Payload manager application"
+
+choice PGM_TRANSPORT
+	prompt "Bench link transport"
+	default PGM_TRANSPORT_CDC if BOARD_TEENSY40 || BOARD_TEENSY41
+	default PGM_TRANSPORT_CDC if BOARD_ADAFRUIT_FEATHER_RP2040 || BOARD_RPI_PICO || BOARD_ADAFRUIT_TRINKET_M0
+	default PGM_TRANSPORT_UART
+	help
+	  Which one link one firmware image carries the Bench link on,
+	  selected at compile time the way the payload row is (ADR-0008):
+	  exactly one transport is compiled in, and a link change is a
+	  reflash, not a patch. The default is what each board's wire is
+	  today: USB CDC-ACM on the Teensys, the Feather RP2040, the
+	  Raspberry Pi Pico and the Trinket M0, the USART2 UART on the
+	  Nucleo.
+	  The transport module (open, poll, read, write, link-present) is
+	  byte plumbing only; the Payload Manager core never sees bytes.
+
+config PGM_TRANSPORT_UART
+	bool "UART (the mavlink-uart device, always present)"
+config PGM_TRANSPORT_CDC
+	bool "USB CDC-ACM (link presence from the host data-terminal signal)"
+config PGM_TRANSPORT_ETH
+	bool "Ethernet (UDP, static IPv4 and IPv6; Teensy 4.1)"
+	depends on BOARD_TEENSY41
+	help
+	  MAVLink over a UDP socket on the Teensy 4.1's ENET and DP83825
+	  PHY, with the static addresses below and the network stack itself
+	  carried by the variant config boards/teensy41_eth.conf
+	  (make teensy41-eth). Link presence is the PHY carrier.
+
+endchoice
+
+if PGM_TRANSPORT_ETH
+
+config PGM_ETH_UDP_PORT
+	int "Bench UDP port"
+	default 14550
+	help
+	  The port both family sockets bind to, and the port the Bench
+	  Client dials. No peer address is configured: the device answers
+	  whichever peer last spoke on that family, so the Client learns
+	  the device from the address it dials and the device learns the
+	  Client from its first request. The default is the Client's own
+	  default endpoint port.
+
+config PGM_ETH_IPV4_ADDR
+	string "Static IPv4 address"
+	default "192.168.1.10"
+	help
+	  The device's static IPv4 on the bench network, applied at open
+	  through net_if_ipv4_addr_add. Set it to an address your bench LAN
+	  assigns to the device.
+
+config PGM_ETH_IPV6_ADDR
+	string "Static IPv6 address"
+	default "2001:db8::10"
+	help
+	  The device's static IPv6, applied at open through
+	  net_if_ipv6_addr_add — the runtime API, because the IPv6 has no
+	  devicetree property and the NET_CONFIG strings are sample-grade.
+	  The link-local address still comes from the interface itself;
+	  SLAAC and DHCPv6 go unused. The default is a documentation-prefix
+	  address, so give the bench a real one.
+
+endif # PGM_TRANSPORT_ETH
+
+choice
+	prompt "Simulated payload type"
+	default PGM_PAYLOAD_BOMB
+	help
+	  Which payload row one firmware image presents, selected at compile
+	  time: one image simulates any of the three and nothing else changes.
+	  The row is the single source of the identity, Functions, patterns,
+	  capability flags, capacity, burst size, labels, arm delay, default
+	  intervals and fault profile. Bomb is the default so a build that says
+	  nothing presents the same payload it always did.
+
+config PGM_PAYLOAD_BOMB
+	bool "Bomb (payload id 11)"
+config PGM_PAYLOAD_FIREARM
+	bool "Firearm (payload id 10)"
+config PGM_PAYLOAD_DROPPER
+	bool "Dropper (payload id 12)"
+
+endchoice
+
+config PGM_RESTART_INSTANCE_ONLY
+	bool "Restart the device-side instance only"
+	default n
+	help
+	  A restart raises the instance epoch and keeps the installed stream
+	  rules and the running manager, instead of rebooting the whole
+	  device, so scripted runs keep their log and their rules. Off by
+	  default: the default restart is a real device reboot, which drops
+	  the bench link, forces the host to re-enumerate, and shows the gap
+	  in the log — the failure mode an integrator meets first.
+
+config PGM_BENCH_PROFILE
+	bool "Compile the bench apparatus in (bench persona)"
+	default n
+	help
+	  The one persona switch (ADR-0009). On is the bench persona: the
+	  image carries the bench apparatus — the fault profile and seed
+	  knobs below, the bench time scale, and the injected-fault Inhibit
+	  record — which is what the client-sim evidence flow runs on, so
+	  the Teensy 4.0 and 4.1 board configs turn it on. Off is the
+	  modeling persona, the hardware-matrix target: the apparatus is
+	  compiled out of the image, not merely idle in it, which is what
+	  lets the smallest chips hold the firmware. A build that says
+	  nothing here is a modeling image: the payload table's own truth
+	  (no faults, no time scale) is what a drone gets.
+
+if PGM_BENCH_PROFILE
+
+config PGM_FAULT_PROFILE
+	int "Fault injection profile"
+	default 0
+	help
+	  Which class of misbehaviour the simulated payload produces: 0 off,
+	  1 a fault that clears itself on its timer, 2 a Fail-safe that holds
+	  until the payload restarts and refuses operations, 3 both classes in
+	  one log, self-clearing first. Off by default, so an image flashed for
+	  a drone behaves as it did before faults existed. The values mirror
+	  enum pm_fault_profile in the payload manager header.
+
+config PGM_FAULT_SEED
+	hex "Fault injection seed"
+	default 0
+	help
+	  The whole source of randomness for the fault timer. The core calls no
+	  random source of its own, so the same seed with the same clock and the
+	  same inbound traffic replays the same run exactly; a surprising bench
+	  run is reproducible by pinning this one number. 0 is read as a fixed
+	  nonzero start rather than as a random seed.
+
+config PGM_ARM_DELAY_SCALE_PERCENT
+	int "Scale for the arm delay, percent"
+	default 100
+	help
+	  A bench run's factor on the device-truth waits — the arm delay, which
+	  is this payload's Safe separation timer — so a full fault-and-rearm
+	  cycle does not cost thirty seconds of waiting. 100 shows the truth,
+	  which is what an image for a drone carries; 50 halves the window.
+
+config PGM_LINK_FLAP_PERIOD_MS
+	int "Injected link-flap period, ms (0 = off)"
+	default 0
+	help
+	  A transport-level fault for the bench link (issue #73): with a
+	  nonzero period the link observation goes away for the first
+	  PGM_LINK_FLAP_DOWN_MS of every period of uptime and back for the
+	  rest of it, so the link-loss Inhibit record fires and recovers on a
+	  schedule. The flap is ANDed with the hardware signal — DTR on CDC,
+	  the PHY carrier on Ethernet, always-present on a bare UART — so a
+	  Client that really let go stays down. Uptime drives it, so the same
+	  knobs and the same traffic replay the same run. 0, the default,
+	  compiles the flap out.
+
+config PGM_LINK_FLAP_DOWN_MS
+	int "Injected link-flap down time, ms"
+	range 200 600000
+	default 1000
+	help
+	  How long the link stays away inside each flap period. The range
+	  keeps it at least two ticks (200 ms) so both edges land on an
+	  observation, and at most 600000 ms; a value at or beyond the
+	  period never lets the link back.
+
+config PGM_JUNK_PERIOD_MS
+	int "Injected junk splice period, ms (0 = off)"
+	default 0
+	help
+	  Junk mid-stream rather than only at open (issue #73, generalizing
+	  the #38 finding): once per period that received bytes, four fixed
+	  junk bytes are stamped over the middle of the received block,
+	  tearing a frame in progress so the firmware parser must resync. The
+	  junk injects toward the device; the Client keeps meeting its junk at
+	  open. The fixed pattern and the uptime clock make the tear
+	  reproducible. 0, the default, compiles the splice out.
+
+endif # PGM_BENCH_PROFILE
+
+config PGM_SIGNING_ENABLED
+	bool "Sign the MAVLink traffic on the bench link"
+	default n
+	help
+	  The signing switch at build time, off by default: the device speaks
+	  unsigned and accepts unsigned inbound. Turning it on signs outbound
+	  traffic and arms the rule that drops unsigned inbound frames except
+	  SETUP_SIGNING, so the two directions can never disagree and strand
+	  the link. It raises the payload table's signing_enabled for this
+	  build — a table that says nothing still boots unsigned — so signing
+	  is one configuration change, not an edit to the table. Key material
+	  stays the integrator-filled bench_secret_key in the board layer;
+	  see ADR-0006.
+
+endmenu
+
+source "Kconfig.zephyr"

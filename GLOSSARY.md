@@ -1,7 +1,7 @@
 # Simulated Payload (MAVLink-M)
 
-A Teensy 4.0 bench device that speaks the MAVLink-M generic payload protocol over USB, presenting
-a simulated ESAD store to a control server.
+A bench device that speaks the MAVLink-M generic payload protocol over one link — USB CDC,
+UART, or Ethernet, chosen at build time — presenting a simulated ESAD store to a control server.
 
 ## Language
 
@@ -67,9 +67,16 @@ it sees it move.
 _Avoid_: boot id, uptime, session id
 
 **Bench link**:
-The direct USB connection between this Payload Manager and one Client, with no router or Gateway
-in between.
+The one direct link between this Payload Manager and one Client — USB CDC, UART, or Ethernet,
+chosen at build time (ADR-0008) — with no router or Gateway in between.
 _Avoid_: serial link, console
+
+**Host-side**:
+The label on every timing number the Bench Client prints or records — `clock` values, fields
+like `command_to_ack_host_usec`, the `ms host-side` figures on its lines: timed on the clock of
+the machine running the Client, never on the device's own clock. The machine is the host in this
+label; the component on it is the Client.
+_Avoid_: client-side, device clock (for these numbers)
 
 **Activation**:
 One discrete action of a Function, requested with `ACTIVATE`. On a single-use or multiple-use
@@ -127,5 +134,7 @@ _Avoid_: subscription, stream (bare), timer
 **Renewal duty**:
 The Payload Manager re-reporting a live Function's state at no more than half the validity period it
 last reported, and a changed state for three validity periods more, so a Client never shows a stale
-state. It comes from the safety reserve and is independent of any Stream rule the Client installed.
+state; and re-reporting every raised Inhibit record in the same way, so a Client never reads silence
+as that inhibition being clear. It comes from the safety reserve and is independent of any Stream
+rule the Client installed.
 _Avoid_: heartbeat, keep-alive, polling

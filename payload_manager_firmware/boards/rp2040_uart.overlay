@@ -1,0 +1,16 @@
+/* UART-transport variant of the RP2040 builds (matrix, issue #83): the Bench
+ * link moves from the USB CDC device to UART0 — GP0 (TX) and GP1 (RX), the
+ * pads a flight controller's UART wires into on both the Feather RP2040 and
+ * the Pi Pico, at the Bench link's 57600 as on the Teensy variant. Applied as
+ * EXTRA_DTC_OVERLAY_FILE, after the board overlay, so the alias override
+ * wins. */
+&uart0 {
+    current-speed = <57600>;
+    status = "okay";
+};
+
+/ {
+    aliases {
+        mavlink-uart = &uart0;
+    };
+};

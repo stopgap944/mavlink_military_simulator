@@ -1,0 +1,26 @@
+{"metric": "discovery", "rung": 1, "metadata": "refused", "descriptor_revision": 1, "catalogue_state": 60, "function_count": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713104.5, "bound_usec": 737.5, "round_trip_usec": 1475, "spread_usec": 0, "samples": 1}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713203.5, "bound_usec": 677.5, "round_trip_usec": 1355, "spread_usec": 120, "samples": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713258.5, "bound_usec": 643.5, "round_trip_usec": 1287, "spread_usec": 188, "samples": 3}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713299.0, "bound_usec": 622.0, "round_trip_usec": 1244, "spread_usec": 231, "samples": 4}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713369.0, "bound_usec": 570.0, "round_trip_usec": 1140, "spread_usec": 335, "samples": 5}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713413.5, "bound_usec": 542.5, "round_trip_usec": 1085, "spread_usec": 390, "samples": 6}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713479.0, "bound_usec": 495.0, "round_trip_usec": 990, "spread_usec": 485, "samples": 7}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422713519.5, "bound_usec": 468.5, "round_trip_usec": 937, "spread_usec": 538, "samples": 8}
+{"metric": "exchange", "request_id": 1, "operation": "ARM", "payload_id": 11, "function_id": 1, "instance_epoch": 1, "clock": "host-side", "command_host_usec": 1796591614193847, "ack_host_usec": 1796591614195471, "command_to_ack_host_usec": 1624, "ack_stage": "COMPLETED", "ack_result": "SUCCESS", "first_stage_report_host_usec": null, "command_to_first_stage_report_host_usec": null, "stage_deltas_host_usec": [], "stage_reports": []}
+{"metric": "exchange", "request_id": 2, "operation": "ACTIVATE", "payload_id": 11, "function_id": 1, "instance_epoch": 1, "clock": "host-side", "command_host_usec": 1796591614250529, "ack_host_usec": 1796591614252195, "command_to_ack_host_usec": 1666, "ack_stage": "EXECUTING", "ack_result": "UNKNOWN", "first_stage_report_host_usec": 1796591614352434, "command_to_first_stage_report_host_usec": 101905, "stage_deltas_host_usec": [], "stage_reports": [{"host_usec": 1796591614352434, "stage": "COMPLETED", "result": "SUCCESS"}]}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INHIBIT", "installed_interval_usec": null, "installed_hz": null, "reports": 4, "delivered_hz": 13.301233024301352, "jitter_usec": 150334.0, "first_report_host_usec": 1796591614026719, "last_report_host_usec": 1796591614252262}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_CATALOGUE_STATUS", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591614082402, "last_report_host_usec": 1796591614082402}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INFO", "installed_interval_usec": null, "installed_hz": null, "reports": 2, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591614082523, "last_report_host_usec": 1796591614082544}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_STATE", "installed_interval_usec": null, "installed_hz": null, "reports": 3, "delivered_hz": 12.741694008218392, "jitter_usec": 21762.5, "first_report_host_usec": 1796591614195502, "last_report_host_usec": 1796591614352467}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_RESOURCE", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591614252240, "last_report_host_usec": 1796591614252240}
+{"metric": "census", "kind": "COMMAND_ACK", "count": 3}
+{"metric": "census", "kind": "HEARTBEAT", "count": 17}
+{"metric": "census", "kind": "PAYLOAD_CATALOGUE_STATUS", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_INFO", "count": 2}
+{"metric": "census", "kind": "PAYLOAD_INHIBIT", "count": 4}
+{"metric": "census", "kind": "PAYLOAD_OPERATION_STATUS", "count": 3}
+{"metric": "census", "kind": "PAYLOAD_RESOURCE", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_STATE", "count": 3}
+{"metric": "census", "kind": "TIMESYNC", "count": 8}
+{"metric": "unread_bytes", "bytes": 6, "refusals": 1}

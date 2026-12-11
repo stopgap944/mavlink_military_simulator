@@ -13,7 +13,7 @@
              -> device clock 2.002 s, host arrival 2.002 s (100 ms device tick)
 
    [  9.267] STATUSTEXT                 sev=4 'payload stream rule suspended'
-     PASS  suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended'</pre><ul class="notes"><li>The bracketed number counts seconds from the start of the capture. The message kind and its decoded fields follow. A <code>PASS</code> line names the claim and prints the evidence the harness used.</li><li><b>Exit code 0 means the harness saw every labelled claim.</b> Logs, build commands and the failed attempts sit in <code>.scratch/payload-protocol-conformance/</code>.</li><li><b>What the bench cannot reach.</b> One CDC path with one Client cannot drive the multi-path and record-space cases, so the 24 host suites carry those instead.</li></ul>
+     PASS  suspension STATUSTEXT: severity WARNING (4), text 'payload stream rule suspended'</pre><ul class="notes"><li>The bracketed number counts seconds from the start of the capture. The message kind and its decoded fields follow. A <code>PASS</code> line names the claim and prints the evidence the harness used.</li><li><b>Exit code 0 means the harness saw every labelled claim.</b> Logs, build commands and the failed attempts sit in <code>docs/evidence/payload-protocol-conformance/</code>.</li><li><b>What the bench cannot reach.</b> One CDC path with one Client cannot drive the multi-path and record-space cases, so the 24 host suites carry those instead.</li></ul>
 </main>
 <footer class="nav"><a href="15-enums.html">&#8592; The enum values behind those fields</a><span class="count">16 / 17</span><a href="17-proven.html">What the bench proved, and where &#8594;</a></footer>
 <script src="diag.js"></script>

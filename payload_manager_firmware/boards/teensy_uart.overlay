@@ -1,0 +1,16 @@
+/* UART-transport variant of the Teensy builds (issue #76): the Bench link
+ * moves from the USB CDC device to LPUART4 — Teensy 4.0 and 4.1 pins 0 (RX)
+ * and 1 (TX), the pads a flight controller's UART wires into. The console
+ * stays on LPUART6 (pins 7/8), so the two never share a device. Applied as
+ * EXTRA_DTC_OVERLAY_FILE, after the board overlay, so the alias override
+ * wins. */
+&lpuart4 {
+    current-speed = <57600>;
+    status = "okay";
+};
+
+/ {
+    aliases {
+        mavlink-uart = &lpuart4;
+    };
+};

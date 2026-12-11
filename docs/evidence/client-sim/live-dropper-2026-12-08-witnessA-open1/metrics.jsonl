@@ -1,0 +1,19 @@
+{"metric": "discovery", "rung": 1, "metadata": "answered", "descriptor_revision": 1, "catalogue_state": 15, "function_count": 3}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345862627.5, "bound_usec": 804.5, "round_trip_usec": 1609, "spread_usec": 0, "samples": 1}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345862627.5, "bound_usec": 804.5, "round_trip_usec": 1609, "spread_usec": 42, "samples": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345862627.5, "bound_usec": 804.5, "round_trip_usec": 1609, "spread_usec": 42, "samples": 3}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345862925.5, "bound_usec": 765.5, "round_trip_usec": 1531, "spread_usec": 120, "samples": 4}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345862968.5, "bound_usec": 740.5, "round_trip_usec": 1481, "spread_usec": 170, "samples": 5}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345863007.5, "bound_usec": 718.5, "round_trip_usec": 1437, "spread_usec": 214, "samples": 6}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345863073.0, "bound_usec": 668.0, "round_trip_usec": 1336, "spread_usec": 315, "samples": 7}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796746345863118.0, "bound_usec": 637.0, "round_trip_usec": 1274, "spread_usec": 377, "samples": 8}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INHIBIT", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796746364602853, "last_report_host_usec": 1796746364602853}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_CATALOGUE_STATUS", "installed_interval_usec": null, "installed_hz": null, "reports": 1, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796746364602902, "last_report_host_usec": 1796746364602902}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INFO", "installed_interval_usec": null, "installed_hz": null, "reports": 3, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796746364602928, "last_report_host_usec": 1796746364602963}
+{"metric": "census", "kind": "COMMAND_ACK", "count": 3}
+{"metric": "census", "kind": "COMPONENT_METADATA", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_CATALOGUE_STATUS", "count": 1}
+{"metric": "census", "kind": "PAYLOAD_INFO", "count": 3}
+{"metric": "census", "kind": "PAYLOAD_INHIBIT", "count": 1}
+{"metric": "census", "kind": "TIMESYNC", "count": 8}
+{"metric": "unread_bytes", "bytes": 0, "refusals": 0}

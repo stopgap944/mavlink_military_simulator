@@ -1,0 +1,14 @@
+&zephyr_udc0 {
+    cdc_acm_uart0: cdc_acm_uart0 {
+        compatible = "zephyr,cdc-acm-uart";
+        /* #56: pace the writer at ring-full instead of discarding. See
+         * transport_write for the arithmetic. */
+        hw-flow-control;
+    };
+};
+
+/ {
+    aliases {
+        mavlink-uart = &cdc_acm_uart0;
+    };
+};

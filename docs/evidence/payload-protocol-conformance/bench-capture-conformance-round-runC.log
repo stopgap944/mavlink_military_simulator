@@ -1,0 +1,332 @@
+# Bench capture - the #33-#36 conformance round (catalogue, Events, FTP, step-5 inertness)
+# device: Teensy 4.0 sys 2 comp 190 at /dev/cu.usbmodem101
+# image: build/teensy40/zephyr/zephyr.hex, bomb row, built from d1aad4c 2026-12-09 (the d60cdcf paced-CDC fix in the image: fault profile off, signing off, bench time scale 100 percent); a fresh flash and boot, so the store is full and the activation claims take the fresh path
+# build: make teensy40 && teensy_loader_cli --mcu=imxrt1062 -v -w build/teensy40/zephyr/zephyr.hex
+# branch tip: d1aad4c on spec/client-sim
+# row: payload 11 'bomb', bench_time_scale 1.00, budget 200 fps, reserve 0 fps, wildcard inventory 4, safe separation 30.0 s
+#   fn 1 command-detonate: pattern 15, activation 0 us, stop 0 us, self_activation_delay 0 us, cancel_response 500000 us, cancel_decision 0 us
+#   fn 2 proximity: pattern 15, activation 0 us, stop 0 us, self_activation_delay 5000000 us, cancel_response 0 us, cancel_decision 0 us
+# started 2026-12-09 14:50:30 EST
+== drained 8 backlog frame(s) in the first 1.2 s: {'HEARTBEAT': 2, 'PAYLOAD_INHIBIT': 6}
+   bad/resync bytes: 0
+
+=== 1. probe: operation=NONE - refused UNSUPPORTED, still names the current epoch ===
+  [  1.455] PAYLOAD_OPERATION_STATUS   op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=475759062 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [  1.656] PAYLOAD_INHIBIT            fn=1 iid=2 seq=42 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  1.656] PAYLOAD_INHIBIT            fn=2 iid=2 seq=42 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.157] HEARTBEAT                  custom=DISARMED status=4
+  [  2.157] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+  [  2.157] PAYLOAD_INHIBIT            fn=1 iid=2 seq=43 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.157] PAYLOAD_INHIBIT            fn=2 iid=2 seq=43 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.657] PAYLOAD_INHIBIT            fn=1 iid=2 seq=44 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  [  2.657] PAYLOAD_INHIBIT            fn=2 iid=2 seq=44 mid=0 role=NONE state=CLEAR reason=COMMUNICATION
+  PASS probe refused UNSUPPORTED and named the epoch to adopt  -> op=NONE stage=REJECTED result=UNSUPPORTED fn=1 req=475759062 sess=1 redep=0 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0), curep=1
+   adopted Instance epoch: 1
+
+=== 2. watch 10 s of the idle stream: CURRENT_EVENT_SEQUENCE every nominal 3 s, reset flag only on the boot frame ===
+  [  3.158] HEARTBEAT                  custom=DISARMED status=4
+  [  4.159] HEARTBEAT                  custom=DISARMED status=4
+  [  5.160] HEARTBEAT                  custom=DISARMED status=4
+  [  5.160] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+  [  6.161] HEARTBEAT                  custom=DISARMED status=4
+  [  7.162] HEARTBEAT                  custom=DISARMED status=4
+  [  8.163] HEARTBEAT                  custom=DISARMED status=4
+  [  8.163] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+  [  9.164] HEARTBEAT                  custom=DISARMED status=4
+  [ 10.165] HEARTBEAT                  custom=DISARMED status=4
+  [ 11.168] HEARTBEAT                  custom=DISARMED status=4
+  [ 11.168] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+  [ 12.168] HEARTBEAT                  custom=DISARMED status=4
+   3 CURRENT_EVENT_SEQUENCE frame(s) in 10 s, host gaps [3.003, 3.006] s, median 3.005 s
+     [  5.160] seq=0 flags=0
+     [  8.163] seq=0 flags=0
+     [ 11.168] seq=0 flags=0
+  PASS CURRENT_EVENT_SEQUENCE broadcasts at the nominal 3 s interval  -> median gap 3.005 s over 3 broadcast(s)
+  PASS no observed CURRENT_EVENT_SEQUENCE carries the reset flag (the board booted long before attach; the flag rides the first broadcast after a manager init and no later one)  -> flags seen: [0, 0, 0]
+
+=== 3. REQUEST_MESSAGE PAYLOAD_STATE: fresh store (ARM and ACTIVATE, spending the unit) or post-activation (the EVENT from the buffer, arm fn 2 to spend nothing) ===
+  [ 12.962] PAYLOAD_STATE              fn=1 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.962] PAYLOAD_STATE              fn=2 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+  [ 12.962] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 13.263] HEARTBEAT                  custom=DISARMED status=4
+  [ 14.264] HEARTBEAT                  custom=DISARMED status=4
+  [ 14.264] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+     fn=1 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+     fn=2 ep=1 seq=1 act=DISARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=UNKNOWN chg_req=(0,0) self=DISABLED
+   store: fresh (spending it now)
+
+=== 4. REQUEST_MESSAGE PAYLOAD_CATALOGUE_STATUS: the served document reports AVAILABLE, revision 1, file CRC ===
+  [ 14.468] PAYLOAD_CATALOGUE_STATUS   mepoch=1 rev=1 fcrc=3b2f6a7c pc=1 fc=2 seq=2 state=AVAILABLE req=(1,0) digest0=allzero
+  [ 14.468] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 15.269] HEARTBEAT                  custom=DISARMED status=4
+  PASS PAYLOAD_CATALOGUE_STATUS state=AVAILABLE, catalogue_revision=1  -> mepoch=1 rev=1 fcrc=3b2f6a7c pc=1 fc=2 seq=2 state=AVAILABLE req=(1,0) digest0=allzero
+  PASS catalogue_file_crc is nonzero (the CRC32 of the served bytes)  -> catalogue_file_crc=3b2f6a7c
+
+=== 5. REQUEST_MESSAGE PAYLOAD_INFO: every Function reports the descriptor revision #36 made per-epoch ===
+  [ 15.972] PAYLOAD_INFO               pl=11 fn=1 caps=511 pat=15(SINGLE) drev=1 ep=1 plabel='bomb' flabel='command-detonate'
+  [ 15.972] PAYLOAD_INFO               pl=11 fn=2 caps=1023 pat=15(SINGLE) drev=1 ep=1 plabel='bomb' flabel='proximity'
+  [ 15.972] COMMAND_ACK                cmd=512 result=0(ACCEPTED) tgt=(1,0)
+  [ 16.273] HEARTBEAT                  custom=DISARMED status=4
+  [ 17.274] HEARTBEAT                  custom=DISARMED status=4
+  [ 17.274] CURRENT_EVENT_SEQUENCE     seq=0 flags=0
+   2 PAYLOAD_INFO frame(s): [(1, 1, 1), (2, 1, 1)]
+  PASS PAYLOAD_INFO descriptor_revision is 1 - the value eacaadb starts each Instance epoch at (nonzero, per-epoch state)  -> revisions [1] on 2 Function(s)
+
+=== 6. ARM command-detonate - step 5 stays permissive while no system-manager CONTROL_STATUS has been received ===
+  [ 17.476] PAYLOAD_OPERATION_STATUS   op=ARM stage=COMPLETED result=SUCCESS fn=1 req=475759063 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 17.476] PAYLOAD_STATE              fn=1 ep=1 seq=2 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 17.977] PAYLOAD_STATE              fn=1 ep=1 seq=3 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.277] HEARTBEAT                  custom=ARMED status=4
+  [ 18.478] PAYLOAD_STATE              fn=1 ep=1 seq=4 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  PASS ARM accepted COMPLETED/SUCCESS with no CONTROL_STATUS on the link (no NOT_IN_CONTROL anywhere on this boot)  -> op=ARM stage=COMPLETED result=SUCCESS fn=1 req=475759063 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+
+=== 6b. ACTIVATE command-detonate: the run completes and the bound activation_completed EVENT rides the change-driven reserve ===
+  [ 18.978] PAYLOAD_STATE              fn=1 ep=1 seq=5 act=ARMED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.978] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=EXECUTING result=UNKNOWN fn=1 req=475759064 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 18.978] PAYLOAD_STATE              fn=1 ep=1 seq=6 act=ACTIVATING avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 18.979] PAYLOAD_RESOURCE           fn=1 res=1 seq=1 rem=0 cap=1 state=EXHAUSTED
+  [ 18.979] PAYLOAD_INHIBIT            fn=1 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 18.979] PAYLOAD_INHIBIT            fn=2 iid=1 seq=1 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 19.080] PAYLOAD_OPERATION_STATUS   op=ACTIVATE stage=COMPLETED result=SUCCESS fn=1 req=475759064 sess=1 redep=1 curep=1 tgt=(1,17) reqp=(1,17) cancel_t=0 preempt=(0,0,0)
+  [ 19.080] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000100000000000000
+  [ 19.080] PAYLOAD_STATE              fn=1 ep=1 seq=7 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 19.280] HEARTBEAT                  custom=COMPLETED status=4
+  [ 19.481] PAYLOAD_INHIBIT            fn=1 iid=1 seq=2 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 19.481] PAYLOAD_INHIBIT            fn=2 iid=1 seq=2 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 19.581] PAYLOAD_STATE              fn=1 ep=1 seq=8 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 19.981] PAYLOAD_INHIBIT            fn=1 iid=1 seq=3 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 19.981] PAYLOAD_INHIBIT            fn=2 iid=1 seq=3 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 20.082] PAYLOAD_STATE              fn=1 ep=1 seq=9 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.282] HEARTBEAT                  custom=COMPLETED status=4
+  [ 20.282] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 20.482] PAYLOAD_INHIBIT            fn=1 iid=1 seq=4 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 20.482] PAYLOAD_INHIBIT            fn=2 iid=1 seq=4 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 20.583] PAYLOAD_STATE              fn=1 ep=1 seq=10 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 20.983] PAYLOAD_INHIBIT            fn=1 iid=1 seq=5 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 20.983] PAYLOAD_INHIBIT            fn=2 iid=1 seq=5 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.085] PAYLOAD_STATE              fn=1 ep=1 seq=11 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.284] HEARTBEAT                  custom=COMPLETED status=4
+   every stage this key got: ['EXECUTING', 'COMPLETED']
+  PASS ACTIVATE completed: EXECUTING then COMPLETED/SUCCESS under its key  -> stages: ['EXECUTING', 'COMPLETED'] final result: SUCCESS
+  PASS the activation_completed EVENT is on the wire with the composed id (component_id<<24)|eventId = 3187671041  -> 1 EVENT frame(s) with that id
+   event: id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000100000000000000 (expected log_levels 0x66, dest (0,0))
+  PASS its sequence continues CURRENT_EVENT_SEQUENCE (0 -> 1)  -> last CURRENT_EVENT_SEQUENCE 0, EVENT sequence 1
+  PASS its arguments are the 12 identity bytes little-endian (payload_id=11, function_id=1, instance_epoch=1) and log_levels is INFO, broadcast destination  -> args[:12]=0b0001000100000000000000 logs=66 dest=(0, 0)
+
+=== 7. REQUEST_EVENT at 1 twice more in one command: the buffer answers every pull with the same frame ===
+  [ 21.484] PAYLOAD_INHIBIT            fn=1 iid=1 seq=6 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.484] PAYLOAD_INHIBIT            fn=2 iid=1 seq=6 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.484] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000100000000000000
+  [ 21.485] EVENT                      id=3187671041 seq=1 dest=(0,0) logs=102 args=0b0001000100000000000000
+  [ 21.585] PAYLOAD_STATE              fn=1 ep=1 seq=12 act=COMPLETED avail=AVAILABLE health=NOMINAL dq=NOMINAL chg=REQUEST chg_req=(1,17) self=DISABLED
+  [ 21.986] PAYLOAD_INHIBIT            fn=1 iid=1 seq=7 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 21.986] PAYLOAD_INHIBIT            fn=2 iid=1 seq=7 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 22.286] HEARTBEAT                  custom=COMPLETED status=4
+  [ 22.486] PAYLOAD_INHIBIT            fn=1 iid=1 seq=8 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 22.486] PAYLOAD_INHIBIT            fn=2 iid=1 seq=8 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 22.987] PAYLOAD_INHIBIT            fn=1 iid=1 seq=9 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 22.987] PAYLOAD_INHIBIT            fn=2 iid=1 seq=9 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS the buffered EVENT is returned verbatim (2 identical frame(s) on repeat pulls)  -> 2 EVENT frame(s)
+
+=== 9. REQUEST_EVENT at sequence 0, which the eight-deep buffer holds no more: reason UNAVAILABLE naming the oldest sequence still held ===
+  [ 22.989] RESPONSE_EVENT_ERROR       req_seq=0 oldest=1 tgt=(1,0) reason=0
+  [ 23.290] HEARTBEAT                  custom=COMPLETED status=4
+  [ 23.290] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 23.490] PAYLOAD_INHIBIT            fn=1 iid=1 seq=10 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 23.490] PAYLOAD_INHIBIT            fn=2 iid=1 seq=10 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 23.991] PAYLOAD_INHIBIT            fn=1 iid=1 seq=11 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 23.991] PAYLOAD_INHIBIT            fn=2 iid=1 seq=11 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 24.292] HEARTBEAT                  custom=COMPLETED status=4
+  [ 24.492] PAYLOAD_INHIBIT            fn=1 iid=1 seq=12 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 24.492] PAYLOAD_INHIBIT            fn=2 iid=1 seq=12 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS REQUEST_EVENT(0,0) answers RESPONSE_EVENT_ERROR with reason UNAVAILABLE and sequence_oldest_available=1, addressed to the requester  -> req_seq=0 oldest=1 tgt=(1,0) reason=0
+
+=== 10. FTP OpenFileRO b'/payload_catalogue.json' ===
+  [ 24.500] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=100 sess=1 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 25.002] PAYLOAD_INHIBIT            fn=1 iid=1 seq=13 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 25.002] PAYLOAD_INHIBIT            fn=2 iid=1 seq=13 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 25.302] HEARTBEAT                  custom=COMPLETED status=4
+  [ 25.502] PAYLOAD_INHIBIT            fn=1 iid=1 seq=14 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 25.502] PAYLOAD_INHIBIT            fn=2 iid=1 seq=14 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   session 1, file size 966 byte(s)
+
+=== 10. FTP BurstReadFile b'/payload_catalogue.json', chunk 239 ===
+  [ 25.706] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=101 sess=1 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 25.706] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=102 sess=1 op=15 sz=239 req_op=15 burst=0 off=0
+  [ 25.707] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=103 sess=1 op=15 sz=239 req_op=15 burst=0 off=239
+  [ 25.709] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=104 sess=1 op=15 sz=239 req_op=15 burst=0 off=478
+  [ 25.709] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=105 sess=1 op=15 sz=239 req_op=15 burst=0 off=717
+  [ 25.709] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=106 sess=1 op=15 sz=10 req_op=15 burst=1 off=956
+  [ 26.009] PAYLOAD_INHIBIT            fn=1 iid=1 seq=15 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 26.009] PAYLOAD_INHIBIT            fn=2 iid=1 seq=15 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 26.310] HEARTBEAT                  custom=COMPLETED status=4
+  [ 26.310] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 26.511] PAYLOAD_INHIBIT            fn=1 iid=1 seq=16 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 26.511] PAYLOAD_INHIBIT            fn=2 iid=1 seq=16 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 27.011] PAYLOAD_INHIBIT            fn=1 iid=1 seq=17 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 27.011] PAYLOAD_INHIBIT            fn=2 iid=1 seq=17 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 27.311] HEARTBEAT                  custom=COMPLETED status=4
+  [ 27.512] PAYLOAD_INHIBIT            fn=1 iid=1 seq=18 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 27.512] PAYLOAD_INHIBIT            fn=2 iid=1 seq=18 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+
+=== 10. FTP CalcFileCRC32 b'/payload_catalogue.json' ===
+  [ 27.712] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=102 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 28.012] PAYLOAD_INHIBIT            fn=1 iid=1 seq=19 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 28.012] PAYLOAD_INHIBIT            fn=2 iid=1 seq=19 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 28.313] HEARTBEAT                  custom=COMPLETED status=4
+  [ 28.514] PAYLOAD_INHIBIT            fn=1 iid=1 seq=20 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 28.514] PAYLOAD_INHIBIT            fn=2 iid=1 seq=20 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS BurstReadFile of /payload_catalogue.json: ACK names the remaining 966 byte(s); the burst delivered the whole document  -> ack remaining=966, 966 of 966 byte(s), document_eof=True, ReadFile finished 0 frame(s), 0 bad bytes
+  PASS every data frame's offset continues where the last one stopped (no gap, no overlap)  -> 5 burst + 0 ReadFile frame(s)
+  PASS the complete document was received: bytes == the size OpenFileRO named (ICD: 966 bytes as served)  -> 966 of 966 byte(s)
+  PASS the reassembled bytes parse as JSON  -> 966 byte(s)
+  PASS the document's CRC32 == the CalcFileCRC32 answer == catalogue_file_crc in the status frame  -> local 3b2f6a7c, CalcFileCRC32 3b2f6a7c, status 3b2f6a7c
+  PASS the burst frame count is the chunk arithmetic (966 bytes at chunk 239)  -> 5 data frame(s)
+
+=== 10t. FTP TerminateSession, then 2 s of silence ===
+  [ 28.919] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=103 sess=1 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 29.019] PAYLOAD_INHIBIT            fn=1 iid=1 seq=21 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 29.019] PAYLOAD_INHIBIT            fn=2 iid=1 seq=21 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 29.320] HEARTBEAT                  custom=COMPLETED status=4
+  [ 29.320] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 29.520] PAYLOAD_INHIBIT            fn=1 iid=1 seq=22 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 29.520] PAYLOAD_INHIBIT            fn=2 iid=1 seq=22 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS TerminateSession answered with ACK  -> tgt=(0,1) seq=103 sess=1 op=128 sz=0 req_op=1 burst=0 off=0
+
+=== 10w. no fetch running: no unsolicited FTP frames ===
+  [ 30.021] PAYLOAD_INHIBIT            fn=1 iid=1 seq=23 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 30.021] PAYLOAD_INHIBIT            fn=2 iid=1 seq=23 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 30.322] HEARTBEAT                  custom=COMPLETED status=4
+  [ 30.522] PAYLOAD_INHIBIT            fn=1 iid=1 seq=24 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 30.522] PAYLOAD_INHIBIT            fn=2 iid=1 seq=24 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 31.022] PAYLOAD_INHIBIT            fn=1 iid=1 seq=25 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 31.023] PAYLOAD_INHIBIT            fn=2 iid=1 seq=25 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 31.323] HEARTBEAT                  custom=COMPLETED status=4
+  [ 31.523] PAYLOAD_INHIBIT            fn=1 iid=1 seq=26 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 31.523] PAYLOAD_INHIBIT            fn=2 iid=1 seq=26 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS no unsolicited FILE_TRANSFER_PROTOCOL frame while idle (and none at all before the first fetch: 0)  -> 0 FTP frame(s) in the idle 2 s, 0 before any fetch
+
+=== 11. FTP OpenFileRO b'/COMPONENT.metadata' ===
+  [ 31.927] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=104 sess=2 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 32.028] PAYLOAD_INHIBIT            fn=1 iid=1 seq=27 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 32.028] PAYLOAD_INHIBIT            fn=2 iid=1 seq=27 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 32.327] HEARTBEAT                  custom=COMPLETED status=4
+  [ 32.327] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 32.527] PAYLOAD_INHIBIT            fn=1 iid=1 seq=28 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 32.527] PAYLOAD_INHIBIT            fn=2 iid=1 seq=28 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 33.028] PAYLOAD_INHIBIT            fn=1 iid=1 seq=29 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 33.028] PAYLOAD_INHIBIT            fn=2 iid=1 seq=29 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   session 2, file size 128 byte(s)
+
+=== 11. FTP BurstReadFile b'/COMPONENT.metadata', chunk 239 ===
+  [ 33.132] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=105 sess=2 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 33.132] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=106 sess=2 op=15 sz=128 req_op=15 burst=1 off=0
+  [ 33.332] HEARTBEAT                  custom=COMPLETED status=4
+  [ 33.533] PAYLOAD_INHIBIT            fn=1 iid=1 seq=30 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 33.533] PAYLOAD_INHIBIT            fn=2 iid=1 seq=30 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 34.033] PAYLOAD_INHIBIT            fn=1 iid=1 seq=31 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 34.033] PAYLOAD_INHIBIT            fn=2 iid=1 seq=31 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 34.333] HEARTBEAT                  custom=COMPLETED status=4
+  [ 34.535] PAYLOAD_INHIBIT            fn=1 iid=1 seq=32 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 34.535] PAYLOAD_INHIBIT            fn=2 iid=1 seq=32 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 35.034] PAYLOAD_INHIBIT            fn=1 iid=1 seq=33 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 35.034] PAYLOAD_INHIBIT            fn=2 iid=1 seq=33 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+
+=== 11. FTP CalcFileCRC32 b'/COMPONENT.metadata' ===
+  [ 35.136] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=106 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 35.336] HEARTBEAT                  custom=COMPLETED status=4
+  [ 35.336] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 35.536] PAYLOAD_INHIBIT            fn=1 iid=1 seq=34 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 35.537] PAYLOAD_INHIBIT            fn=2 iid=1 seq=34 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 36.038] PAYLOAD_INHIBIT            fn=1 iid=1 seq=35 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 36.038] PAYLOAD_INHIBIT            fn=2 iid=1 seq=35 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 36.338] HEARTBEAT                  custom=COMPLETED status=4
+   metadataTypes listed: [(53000, 'mftp:///payload_catalogue.json'), (4, 'mftp:///EVENTS.metadata')]
+  PASS /COMPONENT.metadata: burst completes, parses as JSON, and lists /EVENTS.metadata under COMP_METADATA_TYPE_EVENTS (4) beside the catalogue  -> 128 byte(s), types [(53000, 'mftp:///payload_catalogue.json'), (4, 'mftp:///EVENTS.metadata')]
+
+=== 11t. FTP TerminateSession ===
+  [ 36.340] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=107 sess=2 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 36.542] PAYLOAD_INHIBIT            fn=1 iid=1 seq=36 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 36.542] PAYLOAD_INHIBIT            fn=2 iid=1 seq=36 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 37.042] PAYLOAD_INHIBIT            fn=1 iid=1 seq=37 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 37.042] PAYLOAD_INHIBIT            fn=2 iid=1 seq=37 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 37.342] HEARTBEAT                  custom=COMPLETED status=4
+
+=== 12. FTP OpenFileRO b'/EVENTS.metadata' ===
+  [ 37.347] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=108 sess=3 op=128 sz=4 req_op=4 burst=0 off=0
+  [ 37.547] PAYLOAD_INHIBIT            fn=1 iid=1 seq=38 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 37.547] PAYLOAD_INHIBIT            fn=2 iid=1 seq=38 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 38.048] PAYLOAD_INHIBIT            fn=1 iid=1 seq=39 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 38.048] PAYLOAD_INHIBIT            fn=2 iid=1 seq=39 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 38.348] HEARTBEAT                  custom=COMPLETED status=4
+  [ 38.348] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 38.549] PAYLOAD_INHIBIT            fn=1 iid=1 seq=40 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 38.549] PAYLOAD_INHIBIT            fn=2 iid=1 seq=40 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   session 3, file size 390 byte(s)
+
+=== 12. FTP BurstReadFile b'/EVENTS.metadata', chunk 239 ===
+  [ 38.551] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=109 sess=3 op=128 sz=4 req_op=15 burst=0 off=0
+  [ 38.552] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=110 sess=3 op=15 sz=239 req_op=15 burst=0 off=0
+  [ 38.552] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=111 sess=3 op=15 sz=151 req_op=15 burst=1 off=239
+  [ 39.052] PAYLOAD_INHIBIT            fn=1 iid=1 seq=41 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 39.052] PAYLOAD_INHIBIT            fn=2 iid=1 seq=41 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 39.354] HEARTBEAT                  custom=COMPLETED status=4
+  [ 39.552] PAYLOAD_INHIBIT            fn=1 iid=1 seq=42 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 39.552] PAYLOAD_INHIBIT            fn=2 iid=1 seq=42 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 40.054] PAYLOAD_INHIBIT            fn=1 iid=1 seq=43 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 40.054] PAYLOAD_INHIBIT            fn=2 iid=1 seq=43 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 40.353] HEARTBEAT                  custom=COMPLETED status=4
+
+=== 12. FTP CalcFileCRC32 b'/EVENTS.metadata' ===
+  [ 40.555] PAYLOAD_INHIBIT            fn=1 iid=1 seq=44 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 40.555] PAYLOAD_INHIBIT            fn=2 iid=1 seq=44 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 40.555] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=110 sess=0 op=128 sz=4 req_op=14 burst=0 off=0
+  [ 41.055] PAYLOAD_INHIBIT            fn=1 iid=1 seq=45 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 41.055] PAYLOAD_INHIBIT            fn=2 iid=1 seq=45 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 41.355] HEARTBEAT                  custom=COMPLETED status=4
+  [ 41.355] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 41.557] PAYLOAD_INHIBIT            fn=1 iid=1 seq=46 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 41.557] PAYLOAD_INHIBIT            fn=2 iid=1 seq=46 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+   events document defines ids: [3187671041, 3187671042, 3187671043]
+  PASS /EVENTS.metadata: burst completes, parses as JSON, and defines the bound events under their composed ids (3187671041, 3187671042, 3187671043)  -> 390 byte(s), ids [3187671041, 3187671042, 3187671043]
+
+=== 12t. FTP TerminateSession ===
+  [ 41.760] FILE_TRANSFER_PROTOCOL     tgt=(0,1) seq=111 sess=3 op=128 sz=0 req_op=1 burst=0 off=0
+  [ 42.060] PAYLOAD_INHIBIT            fn=1 iid=1 seq=47 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 42.060] PAYLOAD_INHIBIT            fn=2 iid=1 seq=47 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 42.361] HEARTBEAT                  custom=COMPLETED status=4
+  [ 42.561] PAYLOAD_INHIBIT            fn=1 iid=1 seq=48 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 42.562] PAYLOAD_INHIBIT            fn=2 iid=1 seq=48 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+
+=== 12w. fetches done: 2 s with no FTP on the wire ===
+  [ 43.061] PAYLOAD_INHIBIT            fn=1 iid=1 seq=49 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 43.061] PAYLOAD_INHIBIT            fn=2 iid=1 seq=49 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 43.362] HEARTBEAT                  custom=COMPLETED status=4
+  [ 43.565] PAYLOAD_INHIBIT            fn=1 iid=1 seq=50 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 43.565] PAYLOAD_INHIBIT            fn=2 iid=1 seq=50 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 44.062] PAYLOAD_INHIBIT            fn=1 iid=1 seq=51 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 44.062] PAYLOAD_INHIBIT            fn=2 iid=1 seq=51 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 44.363] HEARTBEAT                  custom=COMPLETED status=4
+  [ 44.363] CURRENT_EVENT_SEQUENCE     seq=1 flags=0
+  [ 44.563] PAYLOAD_INHIBIT            fn=1 iid=1 seq=52 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  [ 44.563] PAYLOAD_INHIBIT            fn=2 iid=1 seq=52 mid=1 role=REMAINING_UNTIL_CLEAR state=ACTIVE reason=LOCKOUT
+  PASS no FILE_TRANSFER_PROTOCOL frame after the last Terminate  -> 0 FTP frame(s)
+
+################ SUMMARY ################
+capture span: 44.77 s, 216 frames total, 0 bad/resync byte(s) (0 of them in the backlog burst, 0 after it)
+message kinds seen (count):
+  COMMAND_ACK                    3
+  CURRENT_EVENT_SEQUENCE         15
+  EVENT                          3
+  FILE_TRANSFER_PROTOCOL         20
+  HEARTBEAT                      43
+  PAYLOAD_CATALOGUE_STATUS       1
+  PAYLOAD_INFO                   2
+  PAYLOAD_INHIBIT                110
+  PAYLOAD_OPERATION_STATUS       4
+  PAYLOAD_RESOURCE               1
+  PAYLOAD_STATE                  13
+  RESPONSE_EVENT_ERROR           1
+  STATUSTEXT: never seen in this capture
+heartbeat count: 43, intervals: [1.0, 1.001, 1.001, 1.001, 1.001, 1.001, 1.001, 1.002, 1.003, 1.0, 1.095, 1.001, 1.005, 1.004, 1.001, 1.003, 1.003, 1.002, 1.002, 1.002, 1.004, 1.002, 1.01, 1.008, 1.001, 1.002, 1.007, 1.002, 1.001, 1.004, 1.005, 1.001, 1.003, 1.001, 1.004, 1.006, 1.006, 0.999, 1.001, 1.006, 1.001, 1.001]
+claims checked: 24, failures: 0 []

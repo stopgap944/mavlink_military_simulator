@@ -1,0 +1,17 @@
+{"metric": "discovery", "rung": 1, "metadata": "refused", "descriptor_revision": 1, "catalogue_state": 60, "function_count": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422708280.0, "bound_usec": 595.0, "round_trip_usec": 1190, "spread_usec": 0, "samples": 1}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422708333.0, "bound_usec": 578.0, "round_trip_usec": 1156, "spread_usec": 34, "samples": 2}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422708380.5, "bound_usec": 551.5, "round_trip_usec": 1103, "spread_usec": 87, "samples": 3}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422708433.5, "bound_usec": 523.5, "round_trip_usec": 1047, "spread_usec": 143, "samples": 4}
+{"metric": "clock", "clock": "host-side", "offset_usec": -1796591422708460.5, "bound_usec": 510.5, "round_trip_usec": 1021, "spread_usec": 169, "samples": 5}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_CATALOGUE_STATUS", "installed_interval_usec": null, "installed_hz": null, "reports": 2, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591438254397, "last_report_host_usec": 1796591438254727}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INFO", "installed_interval_usec": null, "installed_hz": null, "reports": 3, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591438254423, "last_report_host_usec": 1796591438254747}
+{"metric": "cadence", "clock": "host-side", "kind": "PAYLOAD_INHIBIT", "installed_interval_usec": null, "installed_hz": null, "reports": 4, "delivered_hz": null, "jitter_usec": null, "first_report_host_usec": 1796591438254463, "last_report_host_usec": 1796591438254698}
+{"metric": "census", "kind": "COMMAND_ACK", "count": 2}
+{"metric": "census", "kind": "HEARTBEAT", "count": 15}
+{"metric": "census", "kind": "PAYLOAD_CATALOGUE_STATUS", "count": 2}
+{"metric": "census", "kind": "PAYLOAD_INFO", "count": 3}
+{"metric": "census", "kind": "PAYLOAD_INHIBIT", "count": 4}
+{"metric": "census", "kind": "TIMESYNC", "count": 5}
+{"metric": "census", "kind": "UNKNOWN_16633708", "count": 1}
+{"metric": "unread_bytes", "bytes": 7, "refusals": 1}

@@ -1,0 +1,16 @@
+/* UART-only fallback (issue #81): the legacy USB device stack the other CDC
+ * boards use cannot coexist with this board's own USB device stack - the
+ * Portenta carries a USB_DEVICE_STACK_NEXT CDC console by default, and
+ * enabling CONFIG_USB_DEVICE_STACK on top duplicates the HAL_PCD_* callbacks
+ * (udc_stm32.c vs usb_dc_stm32.c) until the link fails. So the mavlink link
+ * here is a hardware UART and logs keep the board's USB-CDC console.
+ * Datasheet UART0 (uart4, MXM connector); USART1 belongs to the M4 core. */
+&uart4 {
+    status = "okay";
+};
+
+/ {
+    aliases {
+        mavlink-uart = &uart4;
+    };
+};
