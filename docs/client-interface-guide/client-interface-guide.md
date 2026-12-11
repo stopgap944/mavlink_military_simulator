@@ -243,6 +243,14 @@ id, request id. Consequences:
   clients' identical ids distinct.
 - A repeat under a recorded key whose `descriptor_revision` or `profile_version` differs from the
   recorded request is not replayed: it is refused `PROFILE_MISMATCH` under its own status key.
+- **After `TEMPORARILY_REJECTED` the retry keeps the same key.** A requester that tries a rejected
+  request again normally takes a new request id; the one exception is `TEMPORARILY_REJECTED`, whose
+  answer leaves the outcome unknown: the resend is the *identical request under the same key*, so a
+  copy the device did record is answered from that record instead of running the action twice
+  (generic_payload, *Request Resent After No Room*). The bench client applies this to its own
+  presses: re-pressing the same operation on the same row after a `TEMPORARILY_REJECTED` goes out
+  under the same key, announced `resend ...`; a press that changes anything takes a new key. There
+  is no automatic backoff resend — the pause between presses is the backoff.
 - **Name the Instance you adopted.** A request whose `instance_epoch` is 0 or is not the current
   epoch is refused `REJECTED` + `STALE_INSTANCE`, and the refusal executes nothing, so an epoch-0
   `ACTIVATE` spends no Unit. The status names `current_instance_epoch`, which is how you adopt
