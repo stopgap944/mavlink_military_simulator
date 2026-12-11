@@ -151,12 +151,39 @@ class AnAnswerThatIsNotOurs(unittest.TestCase):
         # The collision the dialect spec names: another component answers the
         # probe from its own clock with the same mirrored ts1, and the device
         # answering afterwards on that same marker still counts.
-        _result, _out, metrics = burst_run(
+        result, _out, metrics = burst_run(
             answers=((1, 2_000, 6_001_000, (3, 17)),
                      (1, 3_000, 6_002_000)))
         row = clock_rows(metrics)[-1]
         self.assertEqual(row["samples"], 1)
         self.assertEqual(row["offset_usec"], 5_000_500.0)
+        self.assertIn("sys 3 comp 17",
+                      result.timesync.rejections[result.timesync.SOURCE])
+
+    def test_a_foreign_echo_of_a_recycled_marker_does_not_contaminate(self):
+        # The recycled-marker sequence (#125): the device answers and its
+        # marker resolves, then a foreign responder that keeps echoing
+        # mirrored markers reaches the next request's value. Its late echo of
+        # the resolved marker is a plain marker reject, not a spurious SOURCE
+        # one, and its echo of the outstanding marker is left unaccepted, so
+        # the device's own answer on that marker still lands and the estimate
+        # stays the device's clock rather than the foreign one.
+        result, _out, metrics = burst_run(
+            answers=((1, 4_000, 6_001_000),
+                     (1, 4_500, 9_999_000, (3, 17)),
+                     (2, 5_500, 9_999_500, (3, 17)),
+                     (2, 6_000, 6_002_000)))
+        rows = clock_rows(metrics)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[-1]["round_trip_usec"], 4_000.0)
+        self.assertEqual(rows[-1]["offset_usec"], 4_999_000.0)
+        # The two counted round trips are the device's own 4.0 ms and 6.0 ms,
+        # not the foreign echo's 5.5 ms.
+        self.assertEqual(rows[-1]["spread_usec"], 2_000.0)
+        # The first SOURCE rejection names ts1 2, the outstanding marker -
+        # the late echo of resolved marker 1 was rejected as a marker.
+        self.assertIn("ts1 2",
+                      result.timesync.rejections[result.timesync.SOURCE])
 
 
 if __name__ == "__main__":
