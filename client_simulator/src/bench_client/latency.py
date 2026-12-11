@@ -55,13 +55,36 @@ class Exchanges:
         self._next_request_id = 1
 
     def begin(self, operation, payload_id, function_id, instance_epoch,
-              command_usec, session_id, requester):
-        exchange = Exchange(self._next_request_id, session_id, requester,
-                            operation, payload_id, function_id,
-                            instance_epoch, command_usec)
-        self._next_request_id += 1
+              command_usec, session_id, requester, request_id=None):
+        """Open one exchange. request_id reuses a key - only the resend of
+        a TEMPORARILY_REJECTED request does that; None takes the next id."""
+        if request_id is None:
+            request_id = self._next_request_id
+            self._next_request_id += 1
+        exchange = Exchange(request_id, session_id, requester, operation,
+                            payload_id, function_id, instance_epoch,
+                            command_usec)
         self.entries.append(exchange)
         return exchange
+
+    def same_key_retry(self, operation, payload_id, function_id,
+                       instance_epoch):
+        """The last exchange when a press repeats it exactly and the device
+        answered it TEMPORARILY_REJECTED - the one refusal that leaves the
+        outcome unknown, which the protocol recovers by resending the
+        identical request under the same key rather than a new one
+        (generic_payload, Request Resent After No Room)."""
+        if not self.entries:
+            return None
+        last = self.entries[-1]
+        if (last.operation, last.payload_id, last.function_id,
+                last.instance_epoch) != (operation, payload_id,
+                                         function_id, instance_epoch):
+            return None
+        if (last.statuses
+                and last.statuses[-1].result == "TEMPORARILY_REJECTED"):
+            return last
+        return None
 
     def match(self, session_id, request_id, requester):
         """The status correlation key: requester identity, session, request."""

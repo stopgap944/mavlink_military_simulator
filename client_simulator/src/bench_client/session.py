@@ -639,12 +639,17 @@ def run(link, keys=(), clock=None, out=None, run_dir=None,
         payload_id = row[0] if payload_id is None else payload_id
         if epoch is None:
             epoch = catalogue.rows[row].instance_epoch or 0
+        # A re-press of the request the device only TEMPORARILY_REJECTED is
+        # that request again, not a new one: it goes out under the same key.
+        retry = exchanges.same_key_retry(operation, payload_id, row[1], epoch)
         exchange = exchanges.begin(operation, payload_id, row[1], epoch,
-                                   clock(), run_session_id, requester)
+                                   clock(), run_session_id, requester,
+                                   request_id=None if retry is None
+                                   else retry.request_id)
         announce(log, interface,
-                 "send %s payload %d function %d epoch %d request %d"
-                 % (operation, payload_id, row[1], epoch,
-                    exchange.request_id))
+                 "%s %s payload %d function %d epoch %d request %d"
+                 % ("resend" if retry else "send", operation, payload_id,
+                    row[1], epoch, exchange.request_id))
         send(ops.operation_request(
             exchange.request_id, operation, payload_id, row[1], epoch,
             catalogue.descriptor_revision or 0, target(), requester,

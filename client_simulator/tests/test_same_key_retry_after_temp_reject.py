@@ -1,0 +1,112 @@
+"""A re-press after TEMPORARILY_REJECTED resends the identical request
+under the same key, as the protocol's one exception to the new-key retry
+requires (generic_payload, Request Resent After No Room): the answer leaves
+the outcome unknown, and a key the device already recorded answers from its
+record instead of running the action twice. A press that changes anything
+still takes a new key.
+"""
+import io
+import tempfile
+import unittest
+
+from bench_client import mavlink_military as mav
+from bench_client import session
+from bench_client.transport import FakeLink
+from wiretest import decode, from_device, heartbeat, operation_status, \
+    payload_info
+
+
+def temp_rejected(request_id=1):
+    return from_device(operation_status(
+        request_id=request_id,
+        stage=mav.PAYLOAD_OPERATION_STAGE_REJECTED,
+        result=mav.PAYLOAD_OPERATION_RESULT_TEMPORARILY_REJECTED))
+
+
+def run_after_rejection(statuses, keys):
+    """One Function on the wire and one batch per status to answer.
+
+    The pump that follows each press delivers the next batch before the
+    next key is read, so a press sees the refusal of the press before it.
+    """
+    inbound = [from_device(heartbeat()), None,
+               from_device(payload_info(payload_id=12, function_id=1,
+                                        instance_epoch=7,
+                                        function_label=b"release")),
+               None]
+    for status in statuses:
+        inbound.extend([status, None])
+    link = FakeLink(inbound)
+    out = io.StringIO()
+    with tempfile.TemporaryDirectory() as run_dir:
+        result = session.run(link=link, keys=keys, clock=lambda: 0,
+                             out=out, run_dir=run_dir)
+    return result, out.getvalue()
+
+
+def operation_requests(result):
+    return [m for m in decode(result.sent)
+            if m.get_type() == "PAYLOAD_OPERATION_REQUEST"]
+
+
+class SameKeyRetry(unittest.TestCase):
+    def test_a_re_press_after_temporarily_rejected_keeps_the_key(self):
+        result, _out = run_after_rejection([temp_rejected()], ("T", "T"))
+        requests = operation_requests(result)
+        self.assertEqual(len(requests), 2)
+        self.assertEqual((requests[1].session_id, requests[1].request_id),
+                         (requests[0].session_id, requests[0].request_id))
+
+    def test_the_resend_is_the_identical_request(self):
+        result, _ = run_after_rejection([temp_rejected()], ("T", "T"))
+        first, second = operation_requests(result)
+        for field in ("operation", "payload_id", "function_id",
+                      "instance_epoch", "descriptor_revision"):
+            self.assertEqual(getattr(second, field),
+                             getattr(first, field), field)
+
+    def test_the_resend_is_announced_as_a_resend(self):
+        _result, out = run_after_rejection([temp_rejected()], ("T", "T"))
+        self.assertIn("resend ACTIVATE payload 12 function 1", out)
+
+    def test_the_answer_to_the_resend_acknowledges_the_resend(self):
+        # The device answers the same key again - COMPLETED for the run the
+        # re-press finally got recorded. It belongs to the resend press, so
+        # it reads as that press's acknowledgement, not as a stage report
+        # on the refused one.
+        completed = from_device(operation_status(
+            request_id=1,
+            stage=mav.PAYLOAD_OPERATION_STAGE_COMPLETED,
+            result=mav.PAYLOAD_OPERATION_RESULT_SUCCESS))
+        _result, out = run_after_rejection([temp_rejected(), completed],
+                                           ("T", "T"))
+        self.assertIn("acknowledgement ACTIVATE request 1: COMPLETED", out)
+
+    def test_a_press_of_another_operation_after_a_rejection_is_a_new_key(self):
+        result, _ = run_after_rejection([temp_rejected()], ("T", "A"))
+        requests = operation_requests(result)
+        self.assertEqual(requests[1].operation, mav.PAYLOAD_OPERATION_ARM)
+        self.assertNotEqual(requests[1].request_id, requests[0].request_id)
+
+    def test_a_defective_replay_after_a_rejection_is_a_new_key(self):
+        # The deliberate bad-Payload key changes the request, so it is a
+        # different request under a new key, not the same-key resend.
+        result, _ = run_after_rejection([temp_rejected()], ("T", "n"))
+        requests = operation_requests(result)
+        self.assertEqual(requests[1].payload_id, 0)
+        self.assertNotEqual(requests[1].request_id, requests[0].request_id)
+
+
+class NewKeyOtherwise(unittest.TestCase):
+    def test_a_re_press_after_a_completed_run_keeps_the_old_behaviour(self):
+        completed = from_device(operation_status(
+            request_id=1,
+            stage=mav.PAYLOAD_OPERATION_STAGE_COMPLETED,
+            result=mav.PAYLOAD_OPERATION_RESULT_SUCCESS))
+        result, _ = run_after_rejection([completed], ("T", "T"))
+        requests = operation_requests(result)
+        self.assertNotEqual(requests[1].request_id, requests[0].request_id)
+
+
+if __name__ == "__main__":
+    unittest.main()
