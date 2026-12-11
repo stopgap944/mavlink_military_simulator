@@ -87,7 +87,10 @@ class Exchanges:
         return None
 
     def match(self, session_id, request_id, requester):
-        """The status correlation key: requester identity, session, request."""
+        """The status correlation key: requester identity, session, request.
+        A reused key - the same-key resend - leaves several entries with the
+        same correlation key; the reversed walk hands the status to the
+        newest press, the one the device is answering."""
         for exchange in reversed(self.entries):
             if (exchange.session_id == session_id
                     and exchange.request_id == request_id
