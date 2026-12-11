@@ -639,7 +639,7 @@ held between them on renewal duty):
 The reusable harness that produced these lines — `bench_capture.py` and its siblings under
 `docs/evidence/generic-payload-manager/` — is standard library only, hand-parses v2 frames and validates
 every CRC against the generated headers. It is a working reference for the byte-level details this
-guide summarises. The post-pass scripts are `bench_capture_base.py` and its three run scripts under
+guide summarises. The post-pass scripts are `bench_capture_base.py` and its six run scripts under
 `docs/evidence/payload-protocol-conformance/`; they read the durations out of the payload table, so a
 changed duration moves what they expect instead of falsifying the claim.
 

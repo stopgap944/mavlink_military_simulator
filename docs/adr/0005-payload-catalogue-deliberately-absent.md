@@ -56,8 +56,9 @@ catalogue itself. What changed:
 
 - The manager now serves two generated JSON documents over a read-only File Transfer
   subset (`OpenFileRO`, `ReadFile`, `BurstReadFile`, `CalcFileCRC32`, `TerminateSession`,
-  `ResetSessions`; everything else is NAK'd `UnknownCommand`): the general metadata file
-  `COMPONENT.metadata` and the catalogue `payload_catalogue.json`.
+  `ResetSessions`, and `NONE`, which is ignored and ACK'd; everything else is NAK'd
+  `UnknownCommand`): the general metadata file `COMPONENT.metadata` and the catalogue
+  `payload_catalogue.json`.
 - `REQUEST_MESSAGE` for `COMPONENT_METADATA` is answered with the general file's URI and
   CRC32, so the exchange named in Context now exists.
 - `PAYLOAD_CATALOGUE_STATUS` now answers `catalogue_state` = `AVAILABLE` with

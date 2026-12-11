@@ -1054,7 +1054,7 @@ What has been proven, and how. The board layer is not unit tested: its acceptanc
 of the bench link showing the expected message set.
 
 **Proven at the seam** — the payload manager core, host-compiled with an injected clock, run by
-`make test` (twenty-nine test binaries):
+`make test` (thirty-one test binaries):
 
 - enumeration of Functions by wildcard and specific selectors, with `PAYLOAD_INFO` content and
   the "selector matches nothing" case; catalogue status with counts, served state and document
@@ -1364,6 +1364,7 @@ files are tracked.
 | `<svg>/04-overlapping-streams.svg` | overlapping rules, and the note "one schedule each": the faster rule wins while both are installed, and removing it leaves the wildcard | seam: `stream_rule_resolution` — the shorter rule's visit emits the record and the longer rule holds it back, so one observation, one `report_sequence` |
 | `<svg>/05-removing-a-rule-after-its-target-is-gone.svg` | a rule installs even when its selectors match no Function; removal answers `ACCEPTED` | seam: rule installation and removal by identical entry, `-1` to remove, `0` for default |
 | `<svg>/06-stream-limits.svg` | a rate the budget cannot take refused with `TEMPORARILY_REJECTED` and existing rules unchanged, then a whole rule suspended and resumed, each with its `STATUSTEXT` | seam: `stream_capacity`. `STATUSTEXT` was seen in none of the three post-pass runs either — the over-budget install was refused outright and no schedule went short of capacity — so that half of this row still rests on the seam (§17) |
+| `<svg>/07-rules-reinstalled-after-a-restart.svg` | a manager restart discards the installed rules; the Client detects the restart from the moved `manager_epoch` on `PAYLOAD_CATALOGUE_STATUS` and reinstalls the rules it needs | seam: `epochs_restart` (the rule table is gone with the core and `manager_epoch` moves only on a real restart, §12) and the Client's `stream_rule_reinstall` — on an epoch move it puts every wanted rule back by identical entry, and on an instance-only restart it reinstalls nothing, because the Manager epoch says the rules survived |
 | `<svg>/09-wildcard-query-too-large.svg` | a query whose replies would not fit the spare budget inside the reply window refused, sending nothing | seam: `stream_capacity`. On the shipped rows' 200 frame/s budget it needs a nearly full schedule to trip |
 | `<svg>/11-non-safe-state-kept-current.svg` | the Renewal duty keeping a live Function current, and a suspended rule announcing itself | seam: `payload_manager_renewal` and `stream_capacity`; the renewal cadence itself was captured on the firearm image |
 | `<svg>/14-indefinitely-repeatable-operation.svg` | a Function that repeats without limit and is never spent | seam: `indefinite_never_completes`, on the dropper's `grapple` |

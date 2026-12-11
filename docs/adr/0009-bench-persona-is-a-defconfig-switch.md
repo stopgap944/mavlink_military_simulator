@@ -30,3 +30,11 @@ One compile-time switch, `CONFIG_PGM_BENCH_PROFILE`, gates the bench apparatus.
   modeling board that wants injected faults reflashes the bench persona.
 - Transport-level failure injection (link flap, junk mid-stream) being part of either
   persona today; it is a follow-up issue.
+
+## Update — 2026-12-09 (issue #73)
+
+The follow-up landed. Bench link flap and mid-stream junk are now injected at the
+transport seam (`PGM_LINK_FLAP_PERIOD_MS`, `PGM_LINK_FLAP_DOWN_MS`, `PGM_JUNK_PERIOD_MS`,
+all under `if PGM_BENCH_PROFILE`), so the foreclosed item above is lifted for the **bench
+persona only**: the apparatus sits behind this ADR's own switch, and the modeling persona
+still compiles it out of the shipped image, exactly as the decision intended.
