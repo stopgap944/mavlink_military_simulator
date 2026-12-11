@@ -17,11 +17,12 @@ def device_link(inbound=None):
     return FakeLink(inbound)
 
 
-def from_device(msg, v1=False):
-    """Pack a message as the device (sys 2, comp 190) would put it;
-    v1=True packs on the older wire version.
+def from_device(msg, v1=False, sys_id=DEV_SYS, comp_id=DEV_COMP):
+    """Pack a message as the device (sys 2, comp 190) would put it - or as
+    another component on the link, when sys_id/comp_id say so; v1=True packs
+    on the older wire version.
     """
-    dev = mav.MAVLink(None, srcSystem=DEV_SYS, srcComponent=DEV_COMP)
+    dev = mav.MAVLink(None, srcSystem=sys_id, srcComponent=comp_id)
     return bytes(msg.pack(dev, force_mavlink1=v1))
 
 

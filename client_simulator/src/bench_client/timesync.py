@@ -55,10 +55,12 @@ class Timesync:
 
     # Why a TIMESYNC that arrived was not read as the answer to a request this
     # Client asked: it was asking rather than answering, it echoed a marker
-    # never asked, or it named some other requester.
+    # never asked, it named some other requester, or it came from a component
+    # other than the one the probe was addressed to.
     ASKS = "asks"
     MARKER = "marker"
     TARGET = "target"
+    SOURCE = "source"
 
     def __init__(self, requester, burst=BURST_REQUESTS,
                  interval_usec=RE_ESTIMATE_INTERVAL_USEC):
@@ -98,7 +100,9 @@ class Timesync:
         elif kind == self.KEY:
             self.key_requests += 1
         self._last_request_usec = now_usec
-        self._asked[marker] = (now_usec, kind)
+        # The target is kept with the marker because the answer must come from
+        # this component, not merely mirror the marker (#125).
+        self._asked[marker] = (now_usec, kind, tuple(target))
         return mav.MAVLink_timesync_message(
             ts1=marker, tc1=0, target_system=target[0],
             target_component=target[1])
@@ -107,10 +111,13 @@ class Timesync:
         """Read one inbound TIMESYNC, and say whether it answers a request
         this Client asked.
 
-        It answers rather than asks, it names this Client as its requester, and
-        its ts1 is a marker still outstanding. Anything else belongs to someone
-        else's exchange and is left in the raw record alone, with the reason it
-        was left there kept for the startup run to assert on.
+        It answers rather than asks, it names this Client as its requester,
+        its ts1 is a marker still outstanding, and it came from the component
+        that probe addressed: a reply from the wrong component is rejected by
+        source, so a foreign answer mirroring the same ts1 cannot collide
+        with the live probe from the probed component. Anything else belongs
+        to someone else's exchange and is left in the raw record alone, with
+        the reason it was left there kept for the startup run to assert on.
         """
         if msg.tc1 == 0:
             return self._rejected(
@@ -126,7 +133,14 @@ class Timesync:
                              "Client sys %d comp %d"
                              % (msg.target_system, msg.target_component,
                                 self.requester[0], self.requester[1]))
-        sent_usec, kind = self._asked.pop(msg.ts1)
+        probed = self._asked[msg.ts1][2]
+        if (msg.get_srcSystem(), msg.get_srcComponent()) != probed:
+            return self._rejected(
+                self.SOURCE, "the reply echoes ts1 %d but came from sys %d "
+                             "comp %d, not the probed sys %d comp %d"
+                             % (msg.ts1, msg.get_srcSystem(),
+                                msg.get_srcComponent(), probed[0], probed[1]))
+        sent_usec, kind, _probe = self._asked.pop(msg.ts1)
         if kind != self.BURST:
             # A later exchange stands on its own, with its own bound. Holding
             # on to the sharpest sample forever is how drift gets assumed away.

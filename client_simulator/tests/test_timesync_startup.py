@@ -13,14 +13,17 @@ import unittest
 
 from bench_client import session
 from bench_client.clock import SteppedClock
-from wiretest import (ScheduledLink, decode, from_device, heartbeat,
-                      payload_info, timesync_reply, unlabelled_ms_readings)
+from wiretest import (DEV_COMP, DEV_SYS, ScheduledLink, decode, from_device,
+                      heartbeat, payload_info, timesync_reply,
+                      unlabelled_ms_readings)
 
 BURST_USEC = 1_000_000  # the burst goes out one second past, host clock
 
 # Eight answers, each echoing the marker of the request it answers and each
 # landing at a time the test set, so exactly one round trip is the fastest.
-# The device clock is microseconds here and nanoseconds on the wire.
+# The device clock is microseconds here and nanoseconds on the wire. An
+# answer may carry a fourth entry, the sys/comp that sent it, for a reply
+# from some other component on the link.
 ANSWERS = (
     (1, 8_000, 6_000_000),
     (2, 2_000, 6_001_000),
@@ -38,9 +41,12 @@ def burst_run(answers=ANSWERS, target=None, keys=(session.WAIT,)):
                from_device(payload_info(payload_id=12, function_id=1,
                                         function_label=b"release")), None]
     at = [0, 0, 0, BURST_USEC]
-    for marker, delay_usec, device_usec in answers:
+    for answer in answers:
+        marker, delay_usec, device_usec, source = (answer + (None,))[:4]
+        sender = source or (DEV_SYS, DEV_COMP)
         inbound.append(from_device(timesync_reply(marker, device_usec,
-                                                 target=target)))
+                                                 target=target),
+                                   sys_id=sender[0], comp_id=sender[1]))
         at.append(BURST_USEC + delay_usec)
     inbound.append(None)
     at.append(BURST_USEC + answers[-1][1])
@@ -132,6 +138,52 @@ class AnAnswerThatIsNotOurs(unittest.TestCase):
         _, out, metrics = burst_run(answers=((99, 2_000, 6_001_000),))
         self.assertEqual(clock_rows(metrics), [])
         self.assertIn("no TIMESYNC answer came back", out)
+
+    def test_an_answer_from_another_component_is_not_read_as_an_answer(self):
+        result, out, metrics = burst_run(
+            answers=((1, 2_000, 6_001_000, (3, 17)),))
+        self.assertEqual(clock_rows(metrics), [])
+        self.assertIn("no TIMESYNC answer came back", out)
+        self.assertIn("sys 3 comp 17",
+                      result.timesync.rejections[result.timesync.SOURCE])
+
+    def test_a_foreign_answer_on_the_same_marker_leaves_the_probe_open(self):
+        # The collision the dialect spec names: another component answers the
+        # probe from its own clock with the same mirrored ts1, and the device
+        # answering afterwards on that same marker still counts.
+        result, _out, metrics = burst_run(
+            answers=((1, 2_000, 6_001_000, (3, 17)),
+                     (1, 3_000, 6_002_000)))
+        row = clock_rows(metrics)[-1]
+        self.assertEqual(row["samples"], 1)
+        self.assertEqual(row["offset_usec"], 5_000_500.0)
+        self.assertIn("sys 3 comp 17",
+                      result.timesync.rejections[result.timesync.SOURCE])
+
+    def test_a_foreign_echo_of_a_recycled_marker_does_not_contaminate(self):
+        # The recycled-marker sequence (#125): the device answers and its
+        # marker resolves, then a foreign responder that keeps echoing
+        # mirrored markers reaches the next request's value. Its late echo of
+        # the resolved marker is a plain marker reject, not a spurious SOURCE
+        # one, and its echo of the outstanding marker is left unaccepted, so
+        # the device's own answer on that marker still lands and the estimate
+        # stays the device's clock rather than the foreign one.
+        result, _out, metrics = burst_run(
+            answers=((1, 4_000, 6_001_000),
+                     (1, 4_500, 9_999_000, (3, 17)),
+                     (2, 5_500, 9_999_500, (3, 17)),
+                     (2, 6_000, 6_002_000)))
+        rows = clock_rows(metrics)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[-1]["round_trip_usec"], 4_000.0)
+        self.assertEqual(rows[-1]["offset_usec"], 4_999_000.0)
+        # The two counted round trips are the device's own 4.0 ms and 6.0 ms,
+        # not the foreign echo's 5.5 ms.
+        self.assertEqual(rows[-1]["spread_usec"], 2_000.0)
+        # The first SOURCE rejection names ts1 2, the outstanding marker -
+        # the late echo of resolved marker 1 was rejected as a marker.
+        self.assertIn("ts1 2",
+                      result.timesync.rejections[result.timesync.SOURCE])
 
 
 if __name__ == "__main__":
