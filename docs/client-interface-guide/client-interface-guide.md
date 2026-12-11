@@ -450,6 +450,15 @@ reply     TIMESYNC tc1=1784683000000 ts1=4660     (device clock in ns, then the 
 
 There is no `tc2` field, whatever an older draft of the contract said.
 
+A Client that stamps its own requests owes the library spec two more clauses, which the
+bench client implements. The uncertainty taken off a stamp is at least half the round trip
+of the exchange it rests on plus an allowance for the drift since it — the bench client
+grows its bound at 50 ppm of host time since the answer landed. And a generic stop,
+`DISARM` or `DEACTIVATE`, pressed before the first answer lands goes out on the `UNKNOWN`
+basis with `request_time_usec` 0, the pair ICD §7 names for a requester with no clock
+estimate. Both readings are small on the bench: `EXPIRED` is not yet enforced on this
+device (firmware issue #31), so the stamps change the field today, not the answer.
+
 ## 10. Faults on the wire
 
 `<svg>/10-monitoring.svg` again: a fault arrives as a state report and an inhibit record together,

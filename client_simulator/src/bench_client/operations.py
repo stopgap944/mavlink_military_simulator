@@ -36,6 +36,11 @@ OPERATIONS = {
     "DISARM": mav.PAYLOAD_OPERATION_DISARM,
 }
 
+# The protocol's definition of a stop: a generic DISARM or DEACTIVATE. A
+# stop is what may go out on the UNKNOWN basis when the requester holds no
+# clock estimate.
+STOPS = frozenset(["DISARM", "DEACTIVATE"])
+
 def new_session_id():
     """A session id this requester has not used before.
 
@@ -123,7 +128,8 @@ def refusal_owner(result):
 
 def operation_request(request_id, operation, payload_id, function_id,
                       instance_epoch, descriptor_revision, target, requester,
-                      request_usec, session_id=None):
+                      request_usec, session_id=None,
+                      time_basis=mav.PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC):
     """One generic operation: every profile field and every input byte zero."""
     session_id = new_session_id() if session_id is None else session_id
     return mav.MAVLink_payload_operation_request_message(
@@ -140,7 +146,7 @@ def operation_request(request_id, operation, payload_id, function_id,
         target_system=target[0], target_component=target[1],
         requester_system_id=requester[0],
         requester_component_id=requester[1],
-        time_basis=mav.PAYLOAD_TIME_BASIS_INSTANCE_MONOTONIC,
+        time_basis=time_basis,
         operation=OPERATIONS[operation],
         input=[0] * 64)
 
