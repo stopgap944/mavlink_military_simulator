@@ -125,25 +125,47 @@ static uint64_t renewal_interval_usec(const struct pm_function_config *fn)
 #define PM_RENEWAL_TAIL_VALIDITY_PERIODS 3
 
 /* Whether the renewal duty for this Function has an end at all.
- * § Report Renewal and Display lists the conditions the manager keeps a
- * function's PAYLOAD_STATE current through; the tail applies only once the
- * function "leaves these conditions", and a Function advertising
- * SELF_ACTIVATING never leaves one of them — "it advertises SELF_ACTIVATING,
- * in any state". So the live rungs keep the duty running for everyone, and the
- * advertised capability keeps it running in the states that are not live,
- * DISARMED and COMPLETED included, because a Client can never tell when that
- * Function means to act on its own and a stale report of it is no use at all.
- * The tail still ends the duty for a Function without the capability. */
+ * § Report Renewal and Display lists the three conditions the manager keeps a
+ * function's PAYLOAD_STATE current through, and the tail applies only once the
+ * function "leaves these conditions". The live rungs keep the duty running for
+ * everyone, and UNKNOWN is one of them "for a function that can report ARMED
+ * or ACTIVE" — the dialect puts that ability on the row's flags, since a
+ * function that can report ARMED advertises DISARM and one that can report
+ * ACTIVE advertises DEACTIVATE (PAYLOAD_CAPABILITY_FLAGS); the flags can
+ * overstate the ability but never understate it, so the worst case is a report
+ * kept fresher than the clause asks. A Function advertising PROTECTIVE keeps
+ * the duty through its resting states, DISARMED, INACTIVE, COMPLETED and
+ * UNKNOWN included, "whether or not the vehicle is airborne", because a Client
+ * can never tell when that protection is relied on; and one advertising
+ * SELF_ACTIVATING never leaves one of the conditions at all — "it advertises
+ * SELF_ACTIVATING, in any state" — because a Client can never tell when it
+ * means to act on its own. The tail still ends the duty for a Function that
+ * answers none of the three. */
 static bool renewal_duty_is_open(const struct pm_function_config *fn,
                                  uint8_t activation_state)
 {
-    return activation_state_is_live(activation_state) ||
-           (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0;
+    if (activation_state_is_live(activation_state)) {
+        return true;
+    }
+    if (activation_state == PAYLOAD_ACTIVATION_STATE_UNKNOWN &&
+        (fn->capability_flags &
+         (PAYLOAD_CAPABILITY_FLAGS_DISARM |
+          PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE)) != 0) {
+        return true;
+    }
+    if ((fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE) != 0 &&
+        (activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED ||
+         activation_state == PAYLOAD_ACTIVATION_STATE_INACTIVE ||
+         activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED ||
+         activation_state == PAYLOAD_ACTIVATION_STATE_UNKNOWN)) {
+        return true;
+    }
+    return (fn->capability_flags & PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING) != 0;
 }
 
 /* Any state change re-anchors the renewal duty at the moment of the change:
- * indefinitely while the new state is live or the Function advertises
- * self-activation, for the tail window after it. */
+ * indefinitely while the new state keeps the duty open (renewal_duty_is_open),
+ * for the tail window after it. */
 void pm_renewal_on_change(struct payload_manager *pm, uint8_t fn_index,
                        uint64_t now_usec)
 {

@@ -12,6 +12,10 @@
  * without waiting in real time.
  */
 #include "pm_test_helpers.h"
+/* The renewal anchor, for the cases that open the duty on a state the seam
+ * cannot put a Function into; the module's priv header is where it is
+ * declared. */
+#include "payload_manager_priv.h"
 
 /* The session this suite's Client has always sent its operations under. */
 #define TEST_RENEWAL_SESSION 55
@@ -611,6 +615,112 @@ static void test_zero_validity_row_sets_the_record_cadence_to_the_floor(void)
     CHECK(emit_count_inhibit(&out, PM_INHIBIT_ID_LINK_LOSS) == 2);
 }
 
+/* ---- The PROTECTIVE branch and the UNKNOWN clause (issue #130) ----
+ *
+ * § Report Renewal and Display keeps the duty open beyond the tail for two
+ * readings no shipped row exercises: a Function advertising PROTECTIVE is on
+ * duty through its resting states, "whether or not the vehicle is airborne",
+ * and UNKNOWN is a live state for a Function that can report ARMED or ACTIVE.
+ * No shipped row advertises PROTECTIVE (ADR-0007) and the core never emits
+ * UNKNOWN (ICD §15), so these cases seed the flag on their own copy of the
+ * bomb row and place an UNKNOWN state directly, as the heartbeat ladder case
+ * in the per-function arming suite places its unreachable states. INACTIVE is
+ * left untested: no shipped row reports it (ICD §15), and the branch reads it
+ * exactly as DISARMED. */
+
+/* A PROTECTIVE row stays current through DISARMED, COMPLETED and UNKNOWN: the
+ * three-period tail that quiets an ordinary row does not end its duty. */
+static void test_protective_row_renews_past_the_tail(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    cfg.functions[0].capability_flags |= PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE;
+    payload_manager_init(&pm, &cfg);
+
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 391, TEST_RENEWAL_SESSION, 2000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_DISARM, 1, 392, TEST_RENEWAL_SESSION, 3000000ULL, &out);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+
+    /* Well past the tail (which ended at 6000000): the disarmed protection
+     * is still reporting, and a stale one would hide whether it holds. */
+    payload_manager_tick(&pm, 10000000ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 1);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_DISARMED);
+
+    /* The COMPLETED leg: arm and activate, spending the row's one Unit, and
+     * the duty stays open past where the tail would have ended. */
+    inject_operation_request(PAYLOAD_OPERATION_ARM, 1, 393, TEST_RENEWAL_SESSION, 11000000ULL, &out);
+    inject_operation_request(PAYLOAD_OPERATION_ACTIVATE, 1, 394, TEST_RENEWAL_SESSION, 11200000ULL, &out);
+    payload_manager_tick(&pm, 11300000ULL, &out);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED);
+
+    payload_manager_tick(&pm, 16500000ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 1);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_COMPLETED);
+
+    /* UNKNOWN is a state a protection may be relied on in too: place the
+     * row there, anchor the duty as a change would, and it stays open. */
+    pm.functions[0].activation_state = PAYLOAD_ACTIVATION_STATE_UNKNOWN;
+    pm_renewal_on_change(&pm, 0, 17000000ULL);
+    payload_manager_tick(&pm, 21000000ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 1);
+    CHECK(find_payload_state(&out, 1, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_UNKNOWN);
+}
+
+/* What keeps the duty open through UNKNOWN: the first bullet's clause — a
+ * Function that can report ARMED or ACTIVE, which is what its DISARM and
+ * DEACTIVATE flags declare (PAYLOAD_CAPABILITY_FLAGS) — and PROTECTIVE on its
+ * own, the recovery-chute row that protects without ever reporting ARMED.
+ * The tail still ends it for a Function that can neither report nor protect. */
+static void test_unknown_keeps_the_duty_only_for_reporting_or_protective_rows(void)
+{
+    struct pm_emit out;
+    struct pm_config cfg = pm_config_bomb;
+    /* Function 1 advertises DISARM and DEACTIVATE on the shipped row; strip
+     * both from Function 2, with the self-activation that would keep its duty
+     * open by another clause. */
+    cfg.functions[1].capability_flags &=
+        ~(PAYLOAD_CAPABILITY_FLAGS_DISARM |
+          PAYLOAD_CAPABILITY_FLAGS_DEACTIVATE |
+          PAYLOAD_CAPABILITY_FLAGS_SELF_ACTIVATING);
+    payload_manager_init(&pm, &cfg);
+
+    /* The core never emits UNKNOWN (ICD §15), so the states are placed and
+     * the duty anchored as a state change anchors it. */
+    pm.functions[0].activation_state = PAYLOAD_ACTIVATION_STATE_UNKNOWN;
+    pm.functions[1].activation_state = PAYLOAD_ACTIVATION_STATE_UNKNOWN;
+    pm_renewal_on_change(&pm, 0, 2000000ULL);
+    pm_renewal_on_change(&pm, 1, 2000000ULL);
+
+    /* Well past where the tail ran out (5000000): the row that could report
+     * ARMED or ACTIVE is still renewing its unknown state; the other is
+     * quiet. */
+    payload_manager_tick(&pm, 6500000ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 1) == 1);
+    CHECK(emit_count_state_for_function(&out, 2) == 0);
+
+    /* The PROTECTIVE leg on its own: give that quiet row the flag without
+     * returning DISARM or DEACTIVATE — the chute that protects but cannot
+     * report ARMED — and UNKNOWN keeps renewing on the second bullet alone,
+     * not on the first clause hiding inside it. */
+    cfg.functions[1].capability_flags |= PAYLOAD_CAPABILITY_FLAGS_PROTECTIVE;
+    payload_manager_init(&pm, &cfg);
+    pm.functions[1].activation_state = PAYLOAD_ACTIVATION_STATE_UNKNOWN;
+    pm_renewal_on_change(&pm, 1, 2000000ULL);
+
+    payload_manager_tick(&pm, 6500000ULL, &out);
+    CHECK(emit_count_state_for_function(&out, 2) == 1);
+    mavlink_payload_state_t st;
+    CHECK(find_payload_state(&out, 2, &st));
+    CHECK(st.activation_state == PAYLOAD_ACTIVATION_STATE_UNKNOWN);
+}
+
 int main(void)
 {
     test_armed_function_renews_at_half_the_validity_period();
@@ -628,6 +738,8 @@ int main(void)
     test_inhibit_close_and_scheduled_rule_collide_into_one_copy();
     test_zero_validity_row_reports_the_floor_and_renews_at_it();
     test_zero_validity_row_sets_the_record_cadence_to_the_floor();
+    test_protective_row_renews_past_the_tail();
+    test_unknown_keeps_the_duty_only_for_reporting_or_protective_rows();
 
     if (g_failures == 0) {
         printf("ALL TESTS PASSED\n");
