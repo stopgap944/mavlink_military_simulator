@@ -525,9 +525,9 @@ static void release_record_key(struct payload_manager *pm,
  * profile_version difference answers PROFILE_MISMATCH instead (checked before
  * this), and any difference here answers UNKNOWN + DUPLICATE (Repeated Requests
  * and Records). request_time_usec and time_basis are not compared — a resend
- * re-stamps when it left, so they differ on every genuine repeat — and input is
- * compared only over its first input_len bytes (all 64 when input_len exceeds
- * 64), exactly as the clause reads. */
+ * re-stamps when it left, so they differ on every genuine repeat (ICD §10) —
+ * and input is compared only over its first input_len bytes (all 64 when
+ * input_len exceeds 64), exactly as the clause reads. */
 static bool request_matches_record(const mavlink_payload_operation_request_t *req,
                                    const struct pm_operation_record *rec)
 {
