@@ -2,6 +2,8 @@
 
 A bench device that speaks the MAVLink-M generic payload protocol over one link — USB CDC,
 UART, or Ethernet, chosen at build time — presenting a simulated ESAD store to a control server.
+Where a term here conflicts with MAVLink-Military spec vocabulary, the spec is the authority;
+the firmware depends on the spec, not the other way around.
 
 ## Language
 
@@ -138,3 +140,8 @@ state; and re-reporting every raised Inhibit record in the same way, so a Client
 as that inhibition being clear. It comes from the safety reserve and is independent of any Stream
 rule the Client installed.
 _Avoid_: heartbeat, keep-alive, polling
+
+**Flow step**:
+One named stage of the Client ↔ Payload Manager communication flow in the docs' communication-flow
+page, realized by zero or more message exchanges; documentation vocabulary, not protocol vocabulary.
+_Avoid_: event, transaction (for this concept)
